@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block title %}Aulas y Laboratorios{% endblock %}
+{% block page_title %}Aulas y Laboratorios{% endblock %}
+{% block content %}
+<div class="page-header">
+    <h2><i class="fas fa-door-open"></i> Aulas y Laboratorios</h2>
+    <div class="d-flex flex-wrap gap-2">
+        <form method="get" class="d-flex gap-2">
+            <select name="sede" class="form-select form-select-sm" onchange="this.form.submit()">
+                <option value="">Todas las sedes</option>
+                {% for s in sedes %}<option value="{{ s.pk }}" {% if sede_filtro == s.pk|stringformat:"s" %}selected{% endif %}>{{ s.nombre }}</option>{% endfor %}
+            </select>
+            <select name="tipo" class="form-select form-select-sm" onchange="this.form.submit()">
+                <option value="">Aulas y Labs</option>
+                {% for val, lbl in tipos %}<option value="{{ val }}" {% if tipo_filtro == val %}selected{% endif %}>{{ lbl }}</option>{% endfor %}
+            </select>
+        </form>
+        {% if user.es_admin %}
+        <a href="{% url 'espacios:espacio_crear' %}?tipo=aula" class="btn btn-primary btn-sm"><i class="fas fa-plus me-1"></i> Nueva Aula</a>
+        <a href="{% url 'espacios:espacio_crear' %}?tipo=laboratorio" class="btn btn-warning btn-sm text-dark"><i class="fas fa-flask me-1"></i> Nuevo Laboratorio</a>
+        {% endif %}
+    </div>
+</div>
+<div class="card">
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table table-hover mb-0" id="tabla-espacios">
+                <thead>
+                    <tr>
+                        <th>#</th>
+                        <th>Nombre del Espacio</th>
+                        <th>Tipo</th>
+                        <th>Sede</th>
+                        <th>Capacidad</th>
+                        <th>Descripción / Equipamiento</th>
+                        <th>Estado</th>
+                        <th>Acciones</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for e in espacios %}
+                    <tr>
+                        <td>{{ forloop.counter }}</td>
+                        <td><strong>{{ e.nombre }}</strong></td>
+                        <td>
+                            {% if e.es_laboratorio %}
+                            <span class="badge bg-warning text-dark"><i class="fas fa-flask me-1"></i>Laboratorio</span>
+                            {% else %}
+                            <span class="badge bg-secondary"><i class="fas fa-door-open me-1"></i>Aula</span>
+                            {% endif %}
+                        </td>
+                        <td>{{ e.sede.nombre }}</td>
+                        <td>{{ e.capacidad }} personas</td>
+                        <td><small class="text-muted">{{ e.descripcion|default:"-" }}</small></td>
+                        <td>{% if e.activo %}<span class="badge-activo">Activo</span>{% else %}<span class="badge-inactivo">Inactivo</span>{% endif %}</td>
+                        <td>
+                            <a href="{% url 'asignaciones:horario_espacio_detalle' e.pk %}" class="btn btn-sm btn-outline-success btn-icon" title="Ver ocupación"><i class="fas fa-calendar-alt"></i></a>
+                            {% if user.es_admin %}
+                            <a href="{% url 'espacios:espacio_editar' e.pk %}" class="btn btn-sm btn-outline-primary btn-icon" title="Editar"><i class="fas fa-edit"></i></a>
+                            <a href="{% url 'espacios:espacio_eliminar' e.pk %}" class="btn btn-sm btn-outline-danger btn-icon" title="Eliminar"><i class="fas fa-trash"></i></a>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% empty %}
+                    <tr><td colspan="8" class="text-center text-muted py-4">No hay espacios físicos registrados.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}
+{% block extra_js %}
+<script>$(document).ready(function(){$('#tabla-espacios').DataTable({language:{url:'https://cdn.datatables.net/plug-ins/1.13.8/i18n/es-CO.json'},pageLength:15});});</script>
+{% endblock %}

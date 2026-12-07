@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Eliminar Asignación{% endblock %}
+{% block page_title %}Eliminar Asignación{% endblock %}
+{% block content %}
+<div class="card border-danger" style="max-width:600px;">
+    <div class="card-header bg-danger text-white"><i class="fas fa-exclamation-triangle me-2"></i>Confirmar Eliminación</div>
+    <div class="card-body">
+        <p>¿Está seguro de eliminar la siguiente asignación?</p>
+        <ul>
+            <li><strong>Curso:</strong> {{ asignacion.materia.codigo }} - {{ asignacion.materia.nombre }} ({{ asignacion.grupo|default:"-" }})</li>
+            <li><strong>Profesor:</strong> {{ asignacion.profesor.nombres }}</li>
+            <li><strong>Espacio:</strong> {{ asignacion.espacio }}</li>
+            <li><strong>Horario:</strong> {{ asignacion.horario_display }} (Periodo {{ asignacion.periodo }})</li>
+            <li><strong>Coordinación:</strong> {{ asignacion.get_area_coordinacion_display }}</li>
+        </ul>
+        <form method="post">{% csrf_token %}
+            <button type="submit" class="btn btn-danger"><i class="fas fa-trash me-1"></i> Sí, eliminar</button>
+            <a href="{% url 'asignaciones:lista' %}" class="btn btn-outline-secondary ms-2">Cancelar</a>
+        </form>
+    </div>
+</div>
+{% endblock %}

@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block title %}Profesores{% endblock %}
+{% block page_title %}Profesores{% endblock %}
+{% block content %}
+<div class="page-header">
+    <h2><i class="fas fa-user-tie"></i> Profesores</h2>
+    <div class="d-flex flex-wrap gap-2 align-items-center">
+        <form method="get" class="d-flex gap-2">
+            <select name="area" class="form-select form-select-sm" style="max-width:300px;" onchange="this.form.submit()">
+                <option value="">Todas las áreas</option>
+                {% for val, lbl in areas %}
+                <option value="{{ val }}" {% if area_filtro == val %}selected{% endif %}>{{ lbl }}</option>
+                {% endfor %}
+            </select>
+        </form>
+        {% if user.es_admin %}
+        <a href="{% url 'profesores:crear' %}" class="btn btn-primary"><i class="fas fa-plus me-1"></i> Nuevo Profesor</a>
+        {% endif %}
+    </div>
+</div>
+<div class="card">
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table table-hover mb-0" id="tabla-profesores">
+                <thead>
+                    <tr>
+                        <th>#</th>
+                        <th>Nombres y Apellidos</th>
+                        <th>Documento</th>
+                        <th>Área</th>
+                        <th>Vinculación</th>
+                        <th>Nivel de Formación</th>
+                        <th>Categoría 894-833</th>
+                        <th>Contacto</th>
+                        <th>Estado</th>
+                        <th>Acciones</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for p in profesores %}
+                    <tr>
+                        <td>{{ forloop.counter }}</td>
+                        <td>
+                            <strong>{{ p.nombres }}</strong>
+                            {% if p.especialidad %}<br><small class="text-muted">{{ p.especialidad }}</small>{% endif %}
+                        </td>
+                        <td class="text-nowrap"><span class="badge bg-light text-dark border me-1">{{ p.get_tipo_documento_display }}</span>{{ p.identificacion }}</td>
+                        <td><small class="fw-semibold">{{ p.get_area_display }}</small></td>
+                        <td><span class="badge bg-primary">{{ p.get_tipo_vinculacion_display }}</span></td>
+                        <td>{{ p.get_nivel_formacion_display }}</td>
+                        <td>
+                            <span class="badge {% if p.categoria_894_833 == 'no_categorizado' %}bg-secondary{% else %}bg-success{% endif %}">
+                                {{ p.get_categoria_894_833_display }}
+                            </span>
+                        </td>
+                        <td>
+                            <small>{{ p.correo|default:"-" }}{% if p.telefono %}<br>{{ p.telefono }}{% endif %}</small>
+                        </td>
+                        <td>{% if p.activo %}<span class="badge-activo">Activo</span>{% else %}<span class="badge-inactivo">Inactivo</span>{% endif %}</td>
+                        <td class="text-nowrap">
+                            <a href="{% url 'asignaciones:horario_docente_detalle' p.pk %}" class="btn btn-sm btn-outline-success btn-icon" title="Ver horario"><i class="fas fa-calendar-week"></i></a>
+                            {% if user.es_admin %}
+                            <a href="{% url 'profesores:editar' p.pk %}" class="btn btn-sm btn-outline-primary btn-icon" title="Editar"><i class="fas fa-edit"></i></a>
+                            <a href="{% url 'profesores:eliminar' p.pk %}" class="btn btn-sm btn-outline-danger btn-icon" title="Eliminar"><i class="fas fa-trash"></i></a>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% empty %}
+                    <tr><td colspan="10" class="text-center text-muted py-4">No hay profesores registrados.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}
+{% block extra_js %}
+<script>$(document).ready(function(){$('#tabla-profesores').DataTable({language:{url:'https://cdn.datatables.net/plug-ins/1.13.8/i18n/es-CO.json'},pageLength:15});});</script>
+{% endblock %}

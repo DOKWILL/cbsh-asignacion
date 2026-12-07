@@ -1,0 +1,204 @@
+{% extends "base.html" %}
+{% block title %}Reportes Académicos{% endblock %}
+{% block page_title %}Reportes — Asignaciones y Horarios{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h2><i class="fas fa-file-export"></i> Reportes de Asignación Académica</h2>
+    <div class="d-flex flex-wrap gap-2">
+        <a href="{% url 'reportes:general_excel' %}{% if query_string %}?{{ query_string }}{% endif %}" class="btn btn-success">
+            <i class="fas fa-file-excel me-1"></i> Descargar General Excel
+        </a>
+        <a href="{% url 'reportes:general_pdf' %}{% if query_string %}?{{ query_string }}{% endif %}" class="btn btn-danger">
+            <i class="fas fa-file-pdf me-1"></i> Descargar General PDF
+        </a>
+    </div>
+</div>
+
+<!-- Sección: Horario Individual por Profesor -->
+<div class="card mb-4 border-primary">
+    <div class="card-header bg-light fw-bold">
+        <i class="fas fa-chalkboard-teacher text-primary me-2"></i> Descargar o Ver Horario Individual por Profesor
+    </div>
+    <div class="card-body">
+        <div class="row g-2 align-items-end">
+            <div class="col-md-5">
+                <label class="form-label small fw-semibold mb-1">Seleccione un Profesor</label>
+                <select id="select-prof-reporte" class="form-select">
+                    <option value="">-- Seleccione un profesor --</option>
+                    {% for p in profesores %}
+                    <option value="{{ p.pk }}">{{ p.nombres }} ({{ p.identificacion }})</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label small fw-semibold mb-1">Periodo (opcional)</label>
+                <select id="select-periodo-prof" class="form-select">
+                    <option value="">Todos los periodos</option>
+                    {% for per in periodos %}<option value="{{ per }}">{{ per }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-md-4 d-flex gap-2">
+                <button type="button" id="btn-ver-horario-prof" class="btn btn-primary flex-grow-1"><i class="fas fa-eye me-1"></i> Ver Horario</button>
+                <button type="button" id="btn-excel-prof" class="btn btn-success"><i class="fas fa-file-excel me-1"></i> Excel</button>
+                <button type="button" id="btn-pdf-prof" class="btn btn-danger"><i class="fas fa-file-pdf me-1"></i> PDF</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Filtros del Reporte General -->
+<div class="card mb-3">
+    <div class="card-header fw-bold">
+        <i class="fas fa-filter text-primary me-2"></i> Filtros del Reporte General de Asignaciones
+    </div>
+    <div class="card-body">
+        <form method="get" class="row g-2 align-items-end">
+            <div class="col-md-2">
+                <label class="form-label small fw-semibold mb-1">Periodo</label>
+                <select name="periodo" class="form-select form-select-sm">
+                    <option value="">Todos</option>
+                    {% for per in periodos %}<option value="{{ per }}" {% if filtros.periodo == per %}selected{% endif %}>{{ per }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small fw-semibold mb-1">Coordinación</label>
+                <select name="area" class="form-select form-select-sm">
+                    <option value="">Todas</option>
+                    {% for val, lbl in areas %}<option value="{{ val }}" {% if filtros.area == val %}selected{% endif %}>{{ lbl }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small fw-semibold mb-1">Profesor</label>
+                <select name="profesor" class="form-select form-select-sm">
+                    <option value="">Todos</option>
+                    {% for p in profesores %}<option value="{{ p.pk }}" {% if filtros.profesor == p.pk|stringformat:"s" %}selected{% endif %}>{{ p.nombres }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small fw-semibold mb-1">Sede</label>
+                <select name="sede" class="form-select form-select-sm">
+                    <option value="">Todas</option>
+                    {% for s in sedes %}<option value="{{ s.pk }}" {% if filtros.sede == s.pk|stringformat:"s" %}selected{% endif %}>{{ s.nombre }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small fw-semibold mb-1">Tipo Espacio</label>
+                <select name="tipo_espacio" class="form-select form-select-sm">
+                    <option value="">Aulas y Labs</option>
+                    {% for val, lbl in tipos_espacio %}<option value="{{ val }}" {% if filtros.tipo_espacio == val %}selected{% endif %}>{{ lbl }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small fw-semibold mb-1">Día</label>
+                <select name="dia" class="form-select form-select-sm">
+                    <option value="">Todos</option>
+                    {% for val, lbl in dias %}<option value="{{ val }}" {% if filtros.dia == val %}selected{% endif %}>{{ lbl }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label small fw-semibold mb-1">Jornada</label>
+                <select name="jornada" class="form-select form-select-sm">
+                    <option value="">Todas las jornadas</option>
+                    {% for val, lbl in jornadas %}<option value="{{ val }}" {% if filtros.jornada == val %}selected{% endif %}>{{ lbl }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-md-9 d-flex justify-content-between align-items-end mt-3">
+                <small class="text-muted"><strong>Vista actual:</strong> {{ filtros_texto }} ({{ asignaciones|length }} registro(s))</small>
+                <div class="d-flex gap-2">
+                    <a href="{% url 'reportes:panel' %}" class="btn btn-outline-secondary btn-sm"><i class="fas fa-undo me-1"></i> Limpiar filtros</a>
+                    <button type="submit" class="btn btn-primary btn-sm"><i class="fas fa-search me-1"></i> Aplicar Filtros</button>
+                </div>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Tabla General de Asignaciones -->
+<div class="card">
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table table-hover mb-0" id="tabla-reporte-general">
+                <thead>
+                    <tr>
+                        <th>#</th>
+                        <th>Periodo</th>
+                        <th>Código</th>
+                        <th>Curso</th>
+                        <th>Grupo</th>
+                        <th>Coordinación</th>
+                        <th>Profesor</th>
+                        <th>Sede</th>
+                        <th>Espacio Físico</th>
+                        <th>Día</th>
+                        <th>Horario</th>
+                        <th>Jornada y Particularidad</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for a in asignaciones %}
+                    <tr>
+                        <td>{{ forloop.counter }}</td>
+                        <td>{{ a.periodo }}</td>
+                        <td><span class="badge bg-dark">{{ a.materia.codigo }}</span></td>
+                        <td><strong>{{ a.materia.nombre }}</strong></td>
+                        <td>{{ a.grupo|default:"-" }}</td>
+                        <td><span class="badge {{ a.area_badge_class }}">{{ a.get_area_coordinacion_display }}</span></td>
+                        <td><a href="{% url 'asignaciones:horario_docente_detalle' a.profesor_id %}">{{ a.profesor.nombres }}</a></td>
+                        <td>{{ a.espacio.sede.nombre }}</td>
+                        <td>
+                            {% if a.espacio.es_laboratorio %}
+                            <span class="badge bg-warning text-dark">Lab</span>
+                            {% else %}
+                            <span class="badge bg-secondary">Aula</span>
+                            {% endif %}
+                            {{ a.espacio.nombre }}
+                        </td>
+                        <td>{{ a.get_dia_semana_display }}</td>
+                        <td><span class="badge bg-dark">{{ a.hora_inicio|time:"H:i" }} - {{ a.hora_fin|time:"H:i" }}</span></td>
+                        <td style="max-width:230px;">
+                            <span class="badge {{ a.jornada_badge_class }}">{{ a.jornada_nombre }}</span>
+                            <br><small class="text-muted">{{ a.jornada_particularidad }}</small>
+                        </td>
+                    </tr>
+                    {% empty %}
+                    <tr><td colspan="12" class="text-center text-muted py-4">No hay asignaciones que coincidan con los filtros seleccionados.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+$(document).ready(function(){
+    $('#tabla-reporte-general').DataTable({
+        language: { url: 'https://cdn.datatables.net/plug-ins/1.13.8/i18n/es-CO.json' },
+        pageLength: 20
+    });
+
+    function irAReporteProfesor(tipo) {
+        const profId = document.getElementById('select-prof-reporte').value;
+        if (!profId) {
+            alert('Por favor seleccione un profesor primero.');
+            return;
+        }
+        const periodo = document.getElementById('select-periodo-prof').value;
+        const qs = periodo ? `?periodo=${encodeURIComponent(periodo)}` : '';
+        if (tipo === 'ver') {
+            window.location.href = `/asignaciones/horarios/${profId}/${qs}`;
+        } else if (tipo === 'excel') {
+            window.location.href = `/reportes/profesor/${profId}/excel/${qs}`;
+        } else if (tipo === 'pdf') {
+            window.location.href = `/reportes/profesor/${profId}/pdf/${qs}`;
+        }
+    }
+
+    document.getElementById('btn-ver-horario-prof').addEventListener('click', () => irAReporteProfesor('ver'));
+    document.getElementById('btn-excel-prof').addEventListener('click', () => irAReporteProfesor('excel'));
+    document.getElementById('btn-pdf-prof').addEventListener('click', () => irAReporteProfesor('pdf'));
+});
+</script>
+{% endblock %}

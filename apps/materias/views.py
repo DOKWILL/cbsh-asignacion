@@ -1,0 +1,144 @@
+"""Vistas del módulo de Programas y Cursos (solo Admin crea/edita/elimina)."""
+from django.shortcuts import render, redirect, get_object_or_404
+from django.contrib import messages
+from django.db.models import Q, ProtectedError
+
+from .models import Programa, Materia
+from .forms import ProgramaForm, MateriaForm
+from apps.auth_app.decorators import admin_required, login_required_custom
+
+
+# ==============================================================================
+# PROGRAMAS
+# ==============================================================================
+
+@login_required_custom
+def programa_lista(request):
+    programas = Programa.objects.all()
+    return render(request, 'materias/programa_lista.html', {'programas': programas})
+
+
+@admin_required
+def programa_crear(request):
+    if request.method == 'POST':
+        form = ProgramaForm(request.POST)
+        if form.is_valid():
+            form.save()
+            messages.success(request, 'Programa registrado exitosamente.')
+            return redirect('materias:programa_lista')
+    else:
+        form = ProgramaForm()
+    return render(request, 'materias/programa_form.html', {
+        'form': form, 'titulo': 'Registrar Programa', 'accion': 'Guardar'
+    })
+
+
+@admin_required
+def programa_editar(request, pk):
+    programa = get_object_or_404(Programa, pk=pk)
+    if request.method == 'POST':
+        form = ProgramaForm(request.POST, instance=programa)
+        if form.is_valid():
+            form.save()
+            messages.success(request, 'Programa actualizado exitosamente.')
+            return redirect('materias:programa_lista')
+    else:
+        form = ProgramaForm(instance=programa)
+    return render(request, 'materias/programa_form.html', {
+        'form': form, 'titulo': 'Editar Programa', 'accion': 'Actualizar'
+    })
+
+
+@admin_required
+def programa_eliminar(request, pk):
+    programa = get_object_or_404(Programa, pk=pk)
+    if request.method == 'POST':
+        try:
+            programa.delete()
+            messages.success(request, 'Programa eliminado exitosamente.')
+        except ProtectedError:
+            messages.error(
+                request,
+                f'No se puede eliminar el programa "{programa}" porque tiene cursos asociados. '
+                'Puede editarlo y desactivar su estado.'
+            )
+        return redirect('materias:programa_lista')
+    return render(request, 'materias/programa_confirmar_eliminar.html', {'programa': programa})
+
+
+# ==============================================================================
+# CURSOS
+# ==============================================================================
+
+@login_required_custom
+def materia_lista(request):
+    query = request.GET.get('q', '')
+    programa_id = request.GET.get('programa', '')
+    semestre = request.GET.get('semestre', '')
+    materias = Materia.objects.select_related('programa').all()
+    if query:
+        materias = materias.filter(
+            Q(codigo__icontains=query) |
+            Q(nombre__icontains=query) |
+            Q(programa__nombre__icontains=query)
+        )
+    if programa_id and programa_id.isdigit():
+        materias = materias.filter(programa_id=int(programa_id))
+    if semestre and semestre.isdigit():
+        materias = materias.filter(semestre=int(semestre))
+    return render(request, 'materias/materia_lista.html', {
+        'materias': materias,
+        'query': query,
+        'programa_filtro': programa_id,
+        'semestre_filtro': semestre,
+        'programas': Programa.objects.filter(activo=True),
+        'semestres': Materia.SEMESTRE_CHOICES,
+    })
+
+
+@admin_required
+def materia_crear(request):
+    if request.method == 'POST':
+        form = MateriaForm(request.POST)
+        if form.is_valid():
+            form.save()
+            messages.success(request, 'Curso registrado exitosamente.')
+            return redirect('materias:lista')
+    else:
+        form = MateriaForm()
+    return render(request, 'materias/materia_form.html', {
+        'form': form, 'titulo': 'Registrar Curso', 'accion': 'Guardar'
+    })
+
+
+@admin_required
+def materia_editar(request, pk):
+    materia = get_object_or_404(Materia, pk=pk)
+    if request.method == 'POST':
+        form = MateriaForm(request.POST, instance=materia)
+        if form.is_valid():
+            form.save()
+            messages.success(request, 'Curso actualizado exitosamente.')
+            return redirect('materias:lista')
+    else:
+        form = MateriaForm(instance=materia)
+    return render(request, 'materias/materia_form.html', {
+        'form': form, 'titulo': 'Editar Curso', 'accion': 'Actualizar'
+    })
+
+
+@admin_required
+def materia_eliminar(request, pk):
+    materia = get_object_or_404(Materia, pk=pk)
+    if request.method == 'POST':
+        try:
+            materia.delete()
+            messages.success(request, 'Curso eliminado exitosamente.')
+        except ProtectedError:
+            messages.error(
+                request,
+                f'No se puede eliminar el curso "{materia}" porque tiene asignaciones registradas. '
+                'Puede editarlo y desactivar su estado.'
+            )
+        return redirect('materias:lista')
+    return render(request, 'materias/materia_confirmar_eliminar.html', {'materia': materia})

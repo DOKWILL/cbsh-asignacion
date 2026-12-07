@@ -1,0 +1,307 @@
+{% extends "base.html" %}
+
+{% block title %}Dashboard{% endblock %}
+{% block page_title %}Dashboard — Asignación Académica{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+    <div>
+        <h5 class="mb-0 fw-bold">Panel de Control — CBSH</h5>
+        <small class="text-muted">Periodo activo configurado: <strong>{{ periodo_activo }}</strong> | Control global de cruces de horario y espacios físicos</small>
+    </div>
+    <form method="get" class="d-flex align-items-center gap-2">
+        <select name="periodo" class="form-select form-select-sm" style="min-width:160px;" onchange="this.form.submit()">
+            <option value="">Todos los periodos</option>
+            {% for p in periodos %}
+            <option value="{{ p }}" {% if periodo_filtro == p %}selected{% endif %}>Periodo {{ p }}</option>
+            {% endfor %}
+        </select>
+        <a href="{% url 'asignaciones:crear' %}" class="btn btn-primary btn-sm">
+            <i class="fas fa-plus me-1"></i> Nueva Asignación
+        </a>
+    </form>
+</div>
+
+<!-- KPI Cards -->
+<div class="row g-3 mb-4">
+    <div class="col-xl-2 col-md-4 col-sm-6">
+        <div class="card kpi-card kpi-primary">
+            <div class="card-body d-flex align-items-center gap-3">
+                <div class="kpi-icon"><i class="fas fa-calendar-check"></i></div>
+                <div>
+                    <div class="kpi-value">{{ total_asignaciones }}</div>
+                    <div class="kpi-label">Asignaciones</div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="col-xl-2 col-md-4 col-sm-6">
+        <div class="card kpi-card kpi-info">
+            <div class="card-body d-flex align-items-center gap-3">
+                <div class="kpi-icon"><i class="fas fa-user-tie"></i></div>
+                <div>
+                    <div class="kpi-value">{{ total_profesores }}</div>
+                    <div class="kpi-label">Profesores</div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="col-xl-2 col-md-4 col-sm-6">
+        <div class="card kpi-card kpi-secondary">
+            <div class="card-body d-flex align-items-center gap-3">
+                <div class="kpi-icon"><i class="fas fa-book"></i></div>
+                <div>
+                    <div class="kpi-value">{{ total_materias }}</div>
+                    <div class="kpi-label">Cursos</div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="col-xl-2 col-md-4 col-sm-6">
+        <div class="card kpi-card kpi-success">
+            <div class="card-body d-flex align-items-center gap-3">
+                <div class="kpi-icon"><i class="fas fa-door-open"></i></div>
+                <div>
+                    <div class="kpi-value">{{ total_aulas }}</div>
+                    <div class="kpi-label">Aulas</div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="col-xl-2 col-md-4 col-sm-6">
+        <div class="card kpi-card kpi-warning">
+            <div class="card-body d-flex align-items-center gap-3">
+                <div class="kpi-icon"><i class="fas fa-flask"></i></div>
+                <div>
+                    <div class="kpi-value">{{ total_laboratorios }}</div>
+                    <div class="kpi-label">Laboratorios</div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="col-xl-2 col-md-4 col-sm-6">
+        <div class="card kpi-card {% if total_cruces > 0 %}kpi-danger{% else %}kpi-success{% endif %}">
+            <div class="card-body d-flex align-items-center gap-3">
+                <div class="kpi-icon"><i class="fas {% if total_cruces > 0 %}fa-exclamation-triangle{% else %}fa-shield-alt{% endif %}"></i></div>
+                <div>
+                    <div class="kpi-value">{{ total_cruces }}</div>
+                    <div class="kpi-label">Cruces Activos</div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Charts Row -->
+<div class="row g-3 mb-4">
+    <div class="col-lg-5">
+        <div class="card h-100">
+            <div class="card-header d-flex align-items-center gap-2">
+                <i class="fas fa-chart-pie text-primary"></i> Asignaciones por Coordinación
+            </div>
+            <div class="card-body chart-container" style="height:270px;">
+                <canvas id="chartAreas"></canvas>
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-7">
+        <div class="card h-100">
+            <div class="card-header d-flex align-items-center gap-2">
+                <i class="fas fa-chart-bar text-primary"></i> Distribución de Bloques por Día de la Semana
+            </div>
+            <div class="card-body chart-container" style="height:270px;">
+                <canvas id="chartDias"></canvas>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Row 2: Uso de Espacios + Accesos Rápidos -->
+<div class="row g-3 mb-4">
+    <div class="col-lg-5">
+        <div class="card h-100">
+            <div class="card-header d-flex align-items-center gap-2">
+                <i class="fas fa-building text-primary"></i> Uso de Aulas vs Laboratorios
+            </div>
+            <div class="card-body chart-container" style="height:230px;">
+                <canvas id="chartEspacios"></canvas>
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-7">
+        <div class="card h-100">
+            <div class="card-header d-flex align-items-center gap-2">
+                <i class="fas fa-bolt text-primary"></i> Accesos Rápidos
+            </div>
+            <div class="card-body">
+                <div class="row g-2">
+                    <div class="col-md-6">
+                        <a href="{% url 'asignaciones:crear' %}" class="btn btn-primary w-100">
+                            <i class="fas fa-plus-circle me-1"></i> Nueva Asignación
+                        </a>
+                    </div>
+                    <div class="col-md-6">
+                        <a href="{% url 'asignaciones:horario_docentes' %}" class="btn btn-outline-primary w-100">
+                            <i class="fas fa-calendar-week me-1"></i> Ver Horario por Profesor
+                        </a>
+                    </div>
+                    <div class="col-md-6">
+                        <a href="{% url 'reportes:panel' %}" class="btn btn-outline-success w-100">
+                            <i class="fas fa-file-excel me-1"></i> Reportes General (Excel / PDF)
+                        </a>
+                    </div>
+                    <div class="col-md-6">
+                        <a href="{% url 'asignaciones:horario_espacios' %}" class="btn btn-outline-primary w-100">
+                            <i class="fas fa-flask me-1"></i> Ocupación Aulas y Labs
+                        </a>
+                    </div>
+                    {% if user.es_admin %}
+                    <div class="col-md-6">
+                        <a href="{% url 'profesores:crear' %}" class="btn btn-outline-secondary w-100">
+                            <i class="fas fa-user-plus me-1"></i> Registrar Profesor
+                        </a>
+                    </div>
+                    <div class="col-md-6">
+                        <a href="{% url 'materias:crear' %}" class="btn btn-outline-secondary w-100">
+                            <i class="fas fa-book-medical me-1"></i> Registrar Curso
+                        </a>
+                    </div>
+                    <div class="col-md-6">
+                        <a href="{% url 'espacios:espacio_crear' %}" class="btn btn-outline-secondary w-100">
+                            <i class="fas fa-door-open me-1"></i> Registrar Aula / Lab
+                        </a>
+                    </div>
+                    <div class="col-md-6">
+                        <a href="{% url 'auth_app:usuario_lista' %}" class="btn btn-outline-secondary w-100">
+                            <i class="fas fa-users-cog me-1"></i> Gestionar Usuarios y Roles
+                        </a>
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Últimas asignaciones -->
+<div class="card">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <span><i class="fas fa-clock text-primary me-2"></i>Últimas Asignaciones Registradas</span>
+        <a href="{% url 'asignaciones:lista' %}" class="btn btn-sm btn-outline-primary">Ver todas</a>
+    </div>
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table table-hover mb-0">
+                <thead>
+                    <tr>
+                        <th>Curso</th>
+                        <th>Coordinación</th>
+                        <th>Profesor</th>
+                        <th>Espacio Físico</th>
+                        <th>Horario</th>
+                        <th>Jornada y Particularidad</th>
+                        <th>Periodo</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for asig in ultimas_asignaciones %}
+                    <tr>
+                        <td><strong>{{ asig.materia.codigo }}</strong> — {{ asig.materia.nombre }} {% if asig.grupo %}<span class="badge bg-light text-dark border">{{ asig.grupo }}</span>{% endif %}</td>
+                        <td><span class="badge {{ asig.area_badge_class }}">{{ asig.get_area_coordinacion_display }}</span></td>
+                        <td><a href="{% url 'asignaciones:horario_docente_detalle' asig.profesor_id %}">{{ asig.profesor.nombres }}</a></td>
+                        <td>
+                            <span class="badge {% if asig.espacio.es_laboratorio %}bg-warning text-dark{% else %}bg-secondary{% endif %}">{{ asig.espacio.get_tipo_display }}</span>
+                            {{ asig.espacio.nombre }} <small class="text-muted">({{ asig.espacio.sede.nombre }})</small>
+                        </td>
+                        <td><span class="badge bg-dark">{{ asig.horario_display }}</span></td>
+                        <td style="max-width:220px;">
+                            <span class="badge {{ asig.jornada_badge_class }}">{{ asig.jornada_nombre }}</span>
+                            <br><small class="text-muted">{{ asig.jornada_particularidad }}</small>
+                        </td>
+                        <td>{{ asig.periodo }}</td>
+                    </tr>
+                    {% empty %}
+                    <tr><td colspan="7" class="text-center text-muted py-4">No hay asignaciones registradas aún.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const areasData = JSON.parse('{{ por_area_json|escapejs }}');
+    const diasData = JSON.parse('{{ por_dia_json|escapejs }}');
+
+    const ctxAreas = document.getElementById('chartAreas');
+    if (ctxAreas && areasData.length > 0) {
+        new Chart(ctxAreas, {
+            type: 'doughnut',
+            data: {
+                labels: areasData.map(d => d.area),
+                datasets: [{
+                    data: areasData.map(d => d.total),
+                    backgroundColor: ['#0d6efd', '#09843B', '#f59e0b', '#334155'],
+                    borderWidth: 2,
+                    borderColor: '#fff',
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                cutout: '60%',
+                plugins: { legend: { position: 'bottom' } }
+            }
+        });
+    }
+
+    const ctxDias = document.getElementById('chartDias');
+    if (ctxDias) {
+        new Chart(ctxDias, {
+            type: 'bar',
+            data: {
+                labels: diasData.map(d => d.dia),
+                datasets: [{
+                    label: 'Bloques asignados',
+                    data: diasData.map(d => d.total),
+                    backgroundColor: 'rgba(9, 132, 59, 0.78)',
+                    borderColor: '#09843B',
+                    borderWidth: 1,
+                    borderRadius: 6,
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } },
+                plugins: { legend: { display: false } }
+            }
+        });
+    }
+
+    const ctxEsp = document.getElementById('chartEspacios');
+    if (ctxEsp) {
+        new Chart(ctxEsp, {
+            type: 'pie',
+            data: {
+                labels: ['Aulas', 'Laboratorios'],
+                datasets: [{
+                    data: [{{ asig_aulas }}, {{ asig_labs }}],
+                    backgroundColor: ['#23987E', '#f59e0b'],
+                    borderWidth: 2,
+                    borderColor: '#fff',
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: { legend: { position: 'bottom' } }
+            }
+        });
+    }
+});
+</script>
+{% endblock %}

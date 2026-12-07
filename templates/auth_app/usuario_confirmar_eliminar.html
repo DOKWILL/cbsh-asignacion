@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Eliminar Usuario{% endblock %}
+{% block page_title %}Eliminar Usuario{% endblock %}
+{% block content %}
+<div class="card border-danger" style="max-width:560px;">
+    <div class="card-header bg-danger text-white"><i class="fas fa-exclamation-triangle me-2"></i>Confirmar Eliminación</div>
+    <div class="card-body">
+        <p>¿Está seguro de eliminar el usuario <strong>{{ usuario.username }}</strong> ({{ usuario.rol }})?</p>
+        <form method="post">{% csrf_token %}
+            <button type="submit" class="btn btn-danger"><i class="fas fa-trash me-1"></i> Sí, eliminar</button>
+            <a href="{% url 'auth_app:usuario_lista' %}" class="btn btn-outline-secondary ms-2">Cancelar</a>
+        </form>
+    </div>
+</div>
+{% endblock %}

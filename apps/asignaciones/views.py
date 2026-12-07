@@ -1,0 +1,485 @@
+"""
+Vistas del módulo de Asignación Académica.
+
+Incluye:
+- CRUD completo para Administrador y los 3 roles Coordinadores
+- API AJAX en tiempo real para detectar cruces globales antes de guardar
+- Vista de Horarios por Profesor (con carga horaria y detección de cruces)
+- Vista de Ocupación por Espacio Físico (Aulas y Laboratorios)
+"""
+from datetime import datetime
+from django.shortcuts import render, redirect, get_object_or_404
+from django.http import JsonResponse
+from django.contrib import messages
+from django.db.models import Q
+
+from .models import Asignacion
+from .forms import AsignacionForm
+from .jornadas import JORNADAS_CATALOGO, JORNADA_FILTER_CHOICES, obtener_jornada_info
+from apps.profesores.models import Profesor
+from apps.espacios.models import EspacioFisico, Sede
+from apps.auth_app.models import ConfiguracionSistema
+from apps.auth_app.decorators import login_required_custom, asignacion_required
+
+
+DIAS_SEMANA_ORDEN = [
+    ('lunes', 'Lunes'),
+    ('martes', 'Martes'),
+    ('miercoles', 'Miércoles'),
+    ('jueves', 'Jueves'),
+    ('viernes', 'Viernes'),
+    ('sabado', 'Sábado'),
+    ('domingo', 'Domingo'),
+]
+
+
+def detectar_cruces_en_lista(asignaciones):
+    """Detecta cruces entre un conjunto de asignaciones activas."""
+    cruces = []
+    ids_con_cruce = set()
+    activas = [a for a in asignaciones if a.activa and a.dia_semana and a.hora_inicio and a.hora_fin]
+
+    for i, a in enumerate(activas):
+        for b in activas[i + 1:]:
+            if a.periodo != b.periodo or a.dia_semana != b.dia_semana:
+                continue
+            if a.hora_inicio < b.hora_fin and a.hora_fin > b.hora_inicio:
+                if a.profesor_id == b.profesor_id:
+                    cruces.append({
+                        'tipo': 'profesor',
+                        'profesor': a.profesor.nombres,
+                        'materia1': f"{a.materia.codigo} - {a.materia.nombre}",
+                        'area1': a.get_area_coordinacion_display(),
+                        'horario1': f"{a.hora_inicio.strftime('%H:%M')}-{a.hora_fin.strftime('%H:%M')}",
+                        'espacio1': str(a.espacio),
+                        'materia2': f"{b.materia.codigo} - {b.materia.nombre}",
+                        'area2': b.get_area_coordinacion_display(),
+                        'horario2': f"{b.hora_inicio.strftime('%H:%M')}-{b.hora_fin.strftime('%H:%M')}",
+                        'espacio2': str(b.espacio),
+                        'dia': a.get_dia_semana_display(),
+                        'periodo': a.periodo,
+                    })
+                    ids_con_cruce.update([a.pk, b.pk])
+
+                if a.espacio_id == b.espacio_id:
+                    cruces.append({
+                        'tipo': 'espacio',
+                        'espacio': str(a.espacio),
+                        'materia1': f"{a.materia.codigo} - {a.materia.nombre}",
+                        'area1': a.get_area_coordinacion_display(),
+                        'horario1': f"{a.hora_inicio.strftime('%H:%M')}-{a.hora_fin.strftime('%H:%M')}",
+                        'profesor1': a.profesor.nombres,
+                        'materia2': f"{b.materia.codigo} - {b.materia.nombre}",
+                        'area2': b.get_area_coordinacion_display(),
+                        'horario2': f"{b.hora_inicio.strftime('%H:%M')}-{b.hora_fin.strftime('%H:%M')}",
+                        'profesor2': b.profesor.nombres,
+                        'dia': a.get_dia_semana_display(),
+                        'periodo': a.periodo,
+                    })
+                    ids_con_cruce.update([a.pk, b.pk])
+
+    return cruces, ids_con_cruce
+
+
+def calcular_horas_asignaciones(asignaciones):
+    """Suma la duración total en horas y minutos de un listado de asignaciones."""
+    total_min = sum(a.duracion_minutos() for a in asignaciones)
+    return total_min // 60, total_min % 60, total_min
+
+
+@asignacion_required
+def asignacion_lista(request):
+    query = request.GET.get('q', '').strip()
+    periodo = request.GET.get('periodo', '').strip()
+    area = request.GET.get('area', '').strip()
+    tipo_espacio = request.GET.get('tipo_espacio', '').strip()
+    dia = request.GET.get('dia', '').strip()
+    jornada = request.GET.get('jornada', '').strip()
+
+    asignaciones_qs = Asignacion.objects.select_related(
+        'profesor', 'materia', 'espacio', 'espacio__sede', 'creado_por'
+    ).all()
+
+    if query:
+        asignaciones_qs = asignaciones_qs.filter(
+            Q(materia__nombre__icontains=query) |
+            Q(materia__codigo__icontains=query) |
+            Q(profesor__nombres__icontains=query) |
+            Q(espacio__nombre__icontains=query) |
+            Q(espacio__sede__nombre__icontains=query) |
+            Q(grupo__icontains=query)
+        )
+    if periodo:
+        asignaciones_qs = asignaciones_qs.filter(periodo=periodo)
+    if area:
+        asignaciones_qs = asignaciones_qs.filter(area_coordinacion=area)
+    if tipo_espacio:
+        asignaciones_qs = asignaciones_qs.filter(espacio__tipo=tipo_espacio)
+    if dia:
+        asignaciones_qs = asignaciones_qs.filter(dia_semana=dia)
+
+    asignaciones_list = list(asignaciones_qs)
+    if jornada:
+        asignaciones_list = [a for a in asignaciones_list if a.jornada_codigo == jornada]
+
+    cruces_detectados, ids_con_cruce = detectar_cruces_en_lista(asignaciones_list)
+
+    for asig in asignaciones_list:
+        asig.tiene_cruce = asig.pk in ids_con_cruce
+
+    periodos = list(
+        Asignacion.objects.values_list('periodo', flat=True).distinct().order_by('-periodo')
+    )
+
+    return render(request, 'asignaciones/asignacion_lista.html', {
+        'asignaciones': asignaciones_list,
+        'cruces_detectados': cruces_detectados,
+        'query': query,
+        'periodo_filtro': periodo,
+        'area_filtro': area,
+        'tipo_espacio_filtro': tipo_espacio,
+        'dia_filtro': dia,
+        'jornada_filtro': jornada,
+        'periodos': periodos,
+        'areas': Asignacion.AREA_CHOICES,
+        'tipos_espacio': EspacioFisico.TIPO_CHOICES,
+        'dias': Asignacion.DIA_CHOICES,
+        'jornadas': JORNADA_FILTER_CHOICES,
+    })
+
+
+@asignacion_required
+def asignacion_crear(request):
+    initial = {
+        'periodo': ConfiguracionSistema.get_periodo_activo(),
+        'area_coordinacion': request.user.area_coordinacion_default if request.user.es_coordinador else Asignacion.AREA_EXACTAS,
+    }
+    if request.method == 'POST':
+        form = AsignacionForm(request.POST)
+        if form.is_valid():
+            asig = form.save(commit=False)
+            asig.creado_por = request.user
+            asig.actualizado_por = request.user
+            asig.save()
+            messages.success(request, 'Asignación registrada exitosamente sin cruces de horario.')
+            return redirect('asignaciones:lista')
+    else:
+        form = AsignacionForm(initial=initial)
+
+    return render(request, 'asignaciones/asignacion_form.html', {
+        'form': form,
+        'titulo': 'Nueva Asignación Académica',
+        'accion': 'Guardar Asignación',
+        'exclude_pk': '',
+        'jornadas_catalogo': JORNADAS_CATALOGO,
+    })
+
+
+@asignacion_required
+def asignacion_editar(request, pk):
+    asignacion = get_object_or_404(Asignacion, pk=pk)
+    if request.method == 'POST':
+        form = AsignacionForm(request.POST, instance=asignacion)
+        if form.is_valid():
+            asig = form.save(commit=False)
+            asig.actualizado_por = request.user
+            asig.save()
+            messages.success(request, 'Asignación actualizada exitosamente.')
+            return redirect('asignaciones:lista')
+    else:
+        form = AsignacionForm(instance=asignacion)
+
+    return render(request, 'asignaciones/asignacion_form.html', {
+        'form': form,
+        'titulo': 'Editar Asignación Académica',
+        'accion': 'Actualizar Asignación',
+        'exclude_pk': asignacion.pk,
+        'jornadas_catalogo': JORNADAS_CATALOGO,
+    })
+
+
+@asignacion_required
+def asignacion_eliminar(request, pk):
+    asignacion = get_object_or_404(
+        Asignacion.objects.select_related('profesor', 'materia', 'espacio', 'espacio__sede'),
+        pk=pk
+    )
+    if request.method == 'POST':
+        asignacion.delete()
+        messages.success(request, 'Asignación eliminada exitosamente.')
+        return redirect('asignaciones:lista')
+    return render(request, 'asignaciones/asignacion_confirmar_eliminar.html', {
+        'asignacion': asignacion
+    })
+
+
+@asignacion_required
+def verificar_cruce_api(request):
+    """
+    Endpoint JSON en tiempo real para alertar sobre cruces de profesor o espacio físico
+    sin importar qué coordinador haya creado la asignación previa.
+    """
+    profesor_id = request.GET.get('profesor_id') or None
+    espacio_id = request.GET.get('espacio_id') or None
+    dia_semana = request.GET.get('dia_semana', '').strip()
+    hora_inicio_str = request.GET.get('hora_inicio', '').strip()
+    hora_fin_str = request.GET.get('hora_fin', '').strip()
+    periodo = request.GET.get('periodo', '').strip()
+    exclude_pk = request.GET.get('exclude_pk') or None
+
+    if not (hora_inicio_str and hora_fin_str):
+        return JsonResponse({'valido': True, 'incompleto': True, 'cruces_profesor': [], 'cruces_espacio': [], 'jornada': None})
+
+    try:
+        hora_inicio = datetime.strptime(hora_inicio_str, '%H:%M').time()
+        hora_fin = datetime.strptime(hora_fin_str, '%H:%M').time()
+    except ValueError:
+        return JsonResponse({'valido': False, 'error': 'Formato de hora inválido.', 'jornada': None})
+
+    if hora_inicio >= hora_fin:
+        return JsonResponse({
+            'valido': False,
+            'error': 'La hora de inicio debe ser anterior a la hora de fin.',
+            'cruces_profesor': [],
+            'cruces_espacio': [],
+            'jornada': None,
+        })
+
+    info_jornada = obtener_jornada_info(dia_semana, hora_inicio, hora_fin)
+
+    if not (dia_semana and periodo):
+        return JsonResponse({
+            'valido': info_jornada['es_valida'],
+            'incompleto': True,
+            'cruces_profesor': [],
+            'cruces_espacio': [],
+            'jornada': info_jornada,
+        })
+
+    cruces = Asignacion.buscar_cruces_globales(
+        profesor_id=int(profesor_id) if profesor_id and profesor_id.isdigit() else None,
+        espacio_id=int(espacio_id) if espacio_id and espacio_id.isdigit() else None,
+        dia_semana=dia_semana,
+        hora_inicio=hora_inicio,
+        hora_fin=hora_fin,
+        periodo=periodo,
+        exclude_pk=int(exclude_pk) if exclude_pk and exclude_pk.isdigit() else None,
+    )
+
+    def serializar(c):
+        return {
+            'id': c.pk,
+            'materia': f"{c.materia.codigo} - {c.materia.nombre}",
+            'grupo': c.grupo or '-',
+            'profesor': c.profesor.nombres,
+            'espacio': str(c.espacio),
+            'dia': c.get_dia_semana_display(),
+            'horario': f"{c.hora_inicio.strftime('%H:%M')} - {c.hora_fin.strftime('%H:%M')}",
+            'area': c.get_area_coordinacion_display(),
+            'creado_por': c.creado_por.username if c.creado_por else 'Sistema',
+            'periodo': c.periodo,
+        }
+
+    cp = [serializar(c) for c in cruces['cruces_profesor']]
+    ce = [serializar(c) for c in cruces['cruces_espacio']]
+
+    return JsonResponse({
+        'valido': len(cp) == 0 and len(ce) == 0 and info_jornada['es_valida'],
+        'incompleto': False,
+        'cruces_profesor': cp,
+        'cruces_espacio': ce,
+        'jornada': info_jornada,
+    })
+
+
+@login_required_custom
+def horario_docentes(request):
+    """Lista de todos los profesores con su resumen de carga horaria semanal."""
+    periodo = request.GET.get('periodo', '').strip()
+    profesores = Profesor.objects.filter(activo=True).order_by('nombres')
+    periodos = list(
+        Asignacion.objects.values_list('periodo', flat=True).distinct().order_by('-periodo')
+    )
+
+    resumen = []
+    for profesor in profesores:
+        qs = Asignacion.objects.filter(profesor=profesor, activa=True).select_related(
+            'materia', 'espacio', 'espacio__sede'
+        )
+        if periodo:
+            qs = qs.filter(periodo=periodo)
+        asigs = list(qs)
+        horas, minutos, _ = calcular_horas_asignaciones(asigs)
+        dias_set = sorted({a.dia_semana for a in asigs if a.dia_semana})
+        areas_set = sorted({a.get_area_coordinacion_display() for a in asigs})
+        cruces, _ = detectar_cruces_en_lista(asigs)
+
+        resumen.append({
+            'profesor': profesor,
+            'total_asignaciones': len(asigs),
+            'total_horas': horas,
+            'total_minutos': minutos,
+            'num_dias': len(dias_set),
+            'areas': areas_set,
+            'num_cruces': len(cruces),
+        })
+
+    return render(request, 'asignaciones/horario_docentes.html', {
+        'resumen': resumen,
+        'periodos': periodos,
+        'periodo_filtro': periodo,
+    })
+
+
+@login_required_custom
+def horario_docente_detalle(request, profesor_id):
+    """Vista detallada del horario semanal de un docente (todas las coordinaciones)."""
+    profesor = get_object_or_404(Profesor, pk=profesor_id)
+    periodo = request.GET.get('periodo', '').strip()
+
+    qs = Asignacion.objects.filter(profesor=profesor, activa=True).select_related(
+        'materia', 'espacio', 'espacio__sede', 'creado_por'
+    ).order_by('hora_inicio')
+    if periodo:
+        qs = qs.filter(periodo=periodo)
+
+    asignaciones = list(qs)
+    periodos = list(
+        Asignacion.objects.filter(profesor=profesor).values_list('periodo', flat=True).distinct().order_by('-periodo')
+    )
+
+    horario_semanal = []
+    cruces_horario = []
+
+    for dia_key, dia_nombre in DIAS_SEMANA_ORDEN:
+        asigs_dia = [a for a in asignaciones if a.dia_semana == dia_key]
+        asigs_dia.sort(key=lambda a: a.hora_inicio)
+        horas_dia, minutos_dia, _ = calcular_horas_asignaciones(asigs_dia)
+
+        for i, a in enumerate(asigs_dia):
+            for b in asigs_dia[i + 1:]:
+                if a.periodo == b.periodo and a.hora_inicio < b.hora_fin and a.hora_fin > b.hora_inicio:
+                    a.tiene_cruce = True
+                    b.tiene_cruce = True
+                    cruces_horario.append({
+                        'dia': dia_nombre,
+                        'periodo': a.periodo,
+                        'materia1': f"{a.materia.codigo} - {a.materia.nombre}",
+                        'area1': a.get_area_coordinacion_display(),
+                        'horario1': f"{a.hora_inicio.strftime('%H:%M')}-{a.hora_fin.strftime('%H:%M')}",
+                        'espacio1': str(a.espacio),
+                        'materia2': f"{b.materia.codigo} - {b.materia.nombre}",
+                        'area2': b.get_area_coordinacion_display(),
+                        'horario2': f"{b.hora_inicio.strftime('%H:%M')}-{b.hora_fin.strftime('%H:%M')}",
+                        'espacio2': str(b.espacio),
+                    })
+
+        horario_semanal.append({
+            'dia_key': dia_key,
+            'dia_nombre': dia_nombre,
+            'asignaciones': asigs_dia,
+            'horas': horas_dia,
+            'minutos': minutos_dia,
+            'tiene_clases': len(asigs_dia) > 0,
+        })
+
+    horas_total, minutos_total, _ = calcular_horas_asignaciones(asignaciones)
+    dias_activos = sum(1 for d in horario_semanal if d['tiene_clases'])
+
+    return render(request, 'asignaciones/horario_docente_detalle.html', {
+        'profesor': profesor,
+        'horario_semanal': horario_semanal,
+        'total_asignaciones': len(asignaciones),
+        'total_horas': horas_total,
+        'total_minutos': minutos_total,
+        'dias_activos': dias_activos,
+        'cruces_horario': cruces_horario,
+        'periodos': periodos,
+        'periodo_filtro': periodo,
+    })
+
+
+@login_required_custom
+def horario_espacios(request):
+    """Vista de ocupación semanal de Aulas y Laboratorios."""
+    periodo = request.GET.get('periodo', '').strip()
+    tipo = request.GET.get('tipo', '').strip()
+    sede_id = request.GET.get('sede', '').strip()
+
+    espacios_qs = EspacioFisico.objects.filter(activo=True).select_related('sede')
+    if tipo:
+        espacios_qs = espacios_qs.filter(tipo=tipo)
+    if sede_id:
+        espacios_qs = espacios_qs.filter(sede_id=sede_id)
+
+    periodos = list(
+        Asignacion.objects.values_list('periodo', flat=True).distinct().order_by('-periodo')
+    )
+
+    resumen = []
+    for esp in espacios_qs:
+        qs = Asignacion.objects.filter(espacio=esp, activa=True).select_related('materia', 'profesor')
+        if periodo:
+            qs = qs.filter(periodo=periodo)
+        asigs = list(qs)
+        horas, minutos, _ = calcular_horas_asignaciones(asigs)
+        resumen.append({
+            'espacio': esp,
+            'total_asignaciones': len(asigs),
+            'total_horas': horas,
+            'total_minutos': minutos,
+            'dias_ocupados': len({a.dia_semana for a in asigs}),
+        })
+
+    return render(request, 'asignaciones/horario_espacios.html', {
+        'resumen': resumen,
+        'periodos': periodos,
+        'periodo_filtro': periodo,
+        'tipo_filtro': tipo,
+        'sede_filtro': sede_id,
+        'sedes': Sede.objects.filter(activa=True),
+        'tipos': EspacioFisico.TIPO_CHOICES,
+    })
+
+
+@login_required_custom
+def horario_espacio_detalle(request, espacio_id):
+    """Detalle del horario semanal ocupado en un Aula o Laboratorio específico."""
+    espacio = get_object_or_404(EspacioFisico.objects.select_related('sede'), pk=espacio_id)
+    periodo = request.GET.get('periodo', '').strip()
+
+    qs = Asignacion.objects.filter(espacio=espacio, activa=True).select_related(
+        'materia', 'profesor', 'creado_por'
+    ).order_by('hora_inicio')
+    if periodo:
+        qs = qs.filter(periodo=periodo)
+    asignaciones = list(qs)
+
+    periodos = list(
+        Asignacion.objects.filter(espacio=espacio).values_list('periodo', flat=True).distinct().order_by('-periodo')
+    )
+
+    horario_semanal = []
+    for dia_key, dia_nombre in DIAS_SEMANA_ORDEN:
+        asigs_dia = [a for a in asignaciones if a.dia_semana == dia_key]
+        asigs_dia.sort(key=lambda a: a.hora_inicio)
+        horas_dia, minutos_dia, _ = calcular_horas_asignaciones(asigs_dia)
+        horario_semanal.append({
+            'dia_key': dia_key,
+            'dia_nombre': dia_nombre,
+            'asignaciones': asigs_dia,
+            'horas': horas_dia,
+            'minutos': minutos_dia,
+            'tiene_clases': len(asigs_dia) > 0,
+        })
+
+    horas_total, minutos_total, _ = calcular_horas_asignaciones(asignaciones)
+    return render(request, 'asignaciones/horario_espacio_detalle.html', {
+        'espacio': espacio,
+        'horario_semanal': horario_semanal,
+        'total_asignaciones': len(asignaciones),
+        'total_horas': horas_total,
+        'total_minutos': minutos_total,
+        'periodos': periodos,
+        'periodo_filtro': periodo,
+    })

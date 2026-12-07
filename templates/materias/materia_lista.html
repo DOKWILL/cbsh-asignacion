@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block title %}Cursos{% endblock %}
+{% block page_title %}Cursos con Código{% endblock %}
+{% block content %}
+<div class="page-header">
+    <h2><i class="fas fa-book"></i> Cursos</h2>
+    <div class="d-flex flex-wrap gap-2 align-items-center">
+        <form method="get" class="d-flex gap-2">
+            <select name="programa" class="form-select form-select-sm" onchange="this.form.submit()">
+                <option value="">Todos los programas</option>
+                {% for prog in programas %}
+                <option value="{{ prog.pk }}" {% if programa_filtro == prog.pk|stringformat:"s" %}selected{% endif %}>{{ prog.nombre }}</option>
+                {% endfor %}
+            </select>
+            <select name="semestre" class="form-select form-select-sm" onchange="this.form.submit()">
+                <option value="">Todos los semestres</option>
+                {% for val, lbl in semestres %}
+                <option value="{{ val }}" {% if semestre_filtro == val|stringformat:"s" %}selected{% endif %}>Semestre {{ lbl }}</option>
+                {% endfor %}
+            </select>
+        </form>
+        {% if user.es_admin %}
+        <a href="{% url 'materias:crear' %}" class="btn btn-primary"><i class="fas fa-plus me-1"></i> Nuevo Curso</a>
+        {% endif %}
+    </div>
+</div>
+<div class="card">
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table table-hover mb-0" id="tabla-materias">
+                <thead>
+                    <tr>
+                        <th>#</th>
+                        <th>Código</th>
+                        <th>Nombre del Curso</th>
+                        <th>Programa</th>
+                        <th class="text-center">Semestre</th>
+                        <th class="text-center">Créditos</th>
+                        <th>Estado</th>
+                        {% if user.es_admin %}<th>Acciones</th>{% endif %}
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for m in materias %}
+                    <tr>
+                        <td>{{ forloop.counter }}</td>
+                        <td><span class="badge bg-dark">{{ m.codigo }}</span></td>
+                        <td><strong>{{ m.nombre }}</strong></td>
+                        <td>{{ m.programa.nombre|default:"-" }}</td>
+                        <td class="text-center"><span class="badge bg-info text-dark">{{ m.semestre }}</span></td>
+                        <td class="text-center">{{ m.creditos }}</td>
+                        <td>{% if m.activo %}<span class="badge-activo">Activo</span>{% else %}<span class="badge-inactivo">Inactivo</span>{% endif %}</td>
+                        {% if user.es_admin %}
+                        <td>
+                            <a href="{% url 'materias:editar' m.pk %}" class="btn btn-sm btn-outline-primary btn-icon" title="Editar"><i class="fas fa-edit"></i></a>
+                            <a href="{% url 'materias:eliminar' m.pk %}" class="btn btn-sm btn-outline-danger btn-icon" title="Eliminar"><i class="fas fa-trash"></i></a>
+                        </td>
+                        {% endif %}
+                    </tr>
+                    {% empty %}
+                    <tr><td colspan="8" class="text-center text-muted py-4">No hay cursos registrados.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}
+{% block extra_js %}
+<script>$(document).ready(function(){$('#tabla-materias').DataTable({language:{url:'https://cdn.datatables.net/plug-ins/1.13.8/i18n/es-CO.json'},pageLength:15});});</script>
+{% endblock %}

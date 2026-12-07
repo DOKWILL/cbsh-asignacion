@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block title %}{{ titulo }}{% endblock %}
+{% block page_title %}{{ titulo }}{% endblock %}
+{% block content %}
+<div class="page-header">
+    <h2><i class="fas fa-user-tie"></i> {{ titulo }}</h2>
+    <a href="{% url 'profesores:lista' %}" class="btn btn-outline-primary"><i class="fas fa-arrow-left me-1"></i> Volver</a>
+</div>
+<div class="card">
+    <div class="card-body">
+        <form method="post" novalidate>{% csrf_token %}
+            <h6 class="fw-bold text-primary mb-3"><i class="fas fa-id-card me-2"></i>Datos Personales y Contacto</h6>
+            <div class="row g-3 mb-4">
+                <div class="col-md-5">
+                    <label class="form-label">{{ form.nombres.label }}</label>{{ form.nombres }}
+                    {% if form.nombres.errors %}<div class="text-danger small">{{ form.nombres.errors.0 }}</div>{% endif %}
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">{{ form.tipo_documento.label }}</label>{{ form.tipo_documento }}
+                    {% if form.tipo_documento.errors %}<div class="text-danger small">{{ form.tipo_documento.errors.0 }}</div>{% endif %}
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label">{{ form.identificacion.label }}</label>{{ form.identificacion }}
+                    {% if form.identificacion.errors %}<div class="text-danger small">{{ form.identificacion.errors.0 }}</div>{% endif %}
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label">{{ form.telefono.label }}</label>{{ form.telefono }}
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label">{{ form.correo.label }}</label>{{ form.correo }}
+                    {% if form.correo.errors %}<div class="text-danger small">{{ form.correo.errors.0 }}</div>{% endif %}
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label">{{ form.especialidad.label }}</label>{{ form.especialidad }}
+                </div>
+            </div>
+
+            <hr>
+            <h6 class="fw-bold text-primary mb-3"><i class="fas fa-graduation-cap me-2"></i>Área, Vinculación, Formación y Categoría</h6>
+            <div class="row g-3">
+                <div class="col-md-6">
+                    <label class="form-label">{{ form.area.label }}</label>{{ form.area }}
+                    {% if form.area.errors %}<div class="text-danger small">{{ form.area.errors.0 }}</div>{% endif %}
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label">{{ form.tipo_vinculacion.label }}</label>{{ form.tipo_vinculacion }}
+                    {% if form.tipo_vinculacion.errors %}<div class="text-danger small">{{ form.tipo_vinculacion.errors.0 }}</div>{% endif %}
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label">{{ form.nivel_formacion.label }}</label>{{ form.nivel_formacion }}
+                    {% if form.nivel_formacion.errors %}<div class="text-danger small">{{ form.nivel_formacion.errors.0 }}</div>{% endif %}
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label">{{ form.categoria_894_833.label }}</label>{{ form.categoria_894_833 }}
+                    {% if form.categoria_894_833.errors %}<div class="text-danger small">{{ form.categoria_894_833.errors.0 }}</div>{% endif %}
+                </div>
+                <div class="col-12 mt-3">
+                    <div class="form-check">{{ form.activo }} <label class="form-check-label ms-2">{{ form.activo.label }}</label></div>
+                </div>
+            </div>
+            <div class="mt-4">
+                <button type="submit" class="btn btn-primary"><i class="fas fa-save me-1"></i> {{ accion }}</button>
+                <a href="{% url 'profesores:lista' %}" class="btn btn-outline-secondary ms-2">Cancelar</a>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}

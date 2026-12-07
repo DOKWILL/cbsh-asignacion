@@ -1,0 +1,179 @@
+{% extends "base.html" %}
+{% block title %}Horario — {{ profesor.nombres }}{% endblock %}
+{% block page_title %}Horario Semanal — {{ profesor.nombres }}{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h2><i class="fas fa-calendar-week"></i> Horario Semanal del Profesor</h2>
+    <div class="d-flex flex-wrap gap-2">
+        <form method="get" class="d-inline">
+            <select name="periodo" class="form-select form-select-sm d-inline-block" style="width:auto;" onchange="this.form.submit()">
+                <option value="">Todos los periodos</option>
+                {% for p in periodos %}<option value="{{ p }}" {% if periodo_filtro == p %}selected{% endif %}>Periodo {{ p }}</option>{% endfor %}
+            </select>
+        </form>
+        <a href="{% url 'reportes:profesor_excel' profesor.pk %}{% if periodo_filtro %}?periodo={{ periodo_filtro }}{% endif %}" class="btn btn-success btn-sm">
+            <i class="fas fa-file-excel me-1"></i> Descargar Excel
+        </a>
+        <a href="{% url 'reportes:profesor_pdf' profesor.pk %}{% if periodo_filtro %}?periodo={{ periodo_filtro }}{% endif %}" class="btn btn-danger btn-sm">
+            <i class="fas fa-file-pdf me-1"></i> Descargar PDF
+        </a>
+        <button onclick="window.print()" class="btn btn-outline-primary btn-sm"><i class="fas fa-print me-1"></i> Imprimir</button>
+        <a href="{% url 'asignaciones:horario_docentes' %}" class="btn btn-outline-secondary btn-sm"><i class="fas fa-arrow-left me-1"></i> Volver</a>
+    </div>
+</div>
+
+{% if cruces_horario %}
+<div class="alert alert-danger border-danger">
+    <h6 class="fw-bold mb-2"><i class="fas fa-exclamation-triangle me-2"></i>Cruces de Horario Detectados para {{ profesor.nombres }}</h6>
+    {% for cruce in cruces_horario %}
+    <div class="mb-2 p-2 bg-white rounded border border-danger text-dark">
+        <strong>{{ cruce.dia }} ({{ cruce.periodo }}):</strong>
+        <span class="text-danger fw-bold">{{ cruce.materia1 }}</span> [{{ cruce.area1 }}] ({{ cruce.horario1 }} — {{ cruce.espacio1 }})
+        <i class="fas fa-exchange-alt mx-2 text-danger"></i>
+        <span class="text-danger fw-bold">{{ cruce.materia2 }}</span> [{{ cruce.area2 }}] ({{ cruce.horario2 }} — {{ cruce.espacio2 }})
+    </div>
+    {% endfor %}
+</div>
+{% endif %}
+
+<!-- Ficha del profesor -->
+<div class="card mb-4 border-0 shadow-sm">
+    <div class="card-body">
+        <div class="row align-items-center">
+            <div class="col-md-1 text-center">
+                <div class="rounded-circle d-flex align-items-center justify-content-center mx-auto"
+                     style="width:58px; height:58px; background: linear-gradient(135deg, #09843B, #23987E); color:white; font-size:1.4rem;">
+                    <i class="fas fa-chalkboard-teacher"></i>
+                </div>
+            </div>
+            <div class="col-md-5">
+                <h4 class="fw-bold mb-1">{{ profesor.nombres }}</h4>
+                <p class="text-muted mb-1 small">
+                    <i class="fas fa-id-card me-1"></i> {{ profesor.documento_completo }}
+                    {% if profesor.correo %} | <i class="fas fa-envelope me-1"></i> {{ profesor.correo }}{% endif %}
+                </p>
+                <div class="d-flex flex-wrap gap-1">
+                    <span class="badge bg-dark">{{ profesor.get_area_display }}</span>
+                    <span class="badge bg-primary">{{ profesor.get_tipo_vinculacion_display }}</span>
+                    <span class="badge bg-info text-dark">{{ profesor.get_nivel_formacion_display }}</span>
+                    <span class="badge bg-secondary">Cat. 894-833: {{ profesor.get_categoria_894_833_display }}</span>
+                </div>
+            </div>
+            <div class="col-md-6">
+                <div class="row g-2 text-center">
+                    <div class="col-3">
+                        <div class="p-2 rounded border">
+                            <div class="fw-bold text-primary fs-4">{{ total_asignaciones }}</div>
+                            <small class="text-muted">Bloques</small>
+                        </div>
+                    </div>
+                    <div class="col-3">
+                        <div class="p-2 rounded border">
+                            <div class="fw-bold text-success fs-4">{{ total_horas }}{% if total_minutos %}:{{ total_minutos|stringformat:"02d" }}{% endif %}h</div>
+                            <small class="text-muted">Horas/Sem</small>
+                        </div>
+                    </div>
+                    <div class="col-3">
+                        <div class="p-2 rounded border">
+                            <div class="fw-bold text-info fs-4">{{ dias_activos }}</div>
+                            <small class="text-muted">Días</small>
+                        </div>
+                    </div>
+                    <div class="col-3">
+                        <div class="p-2 rounded border">
+                            <div class="fw-bold {% if cruces_horario %}text-danger{% else %}text-success{% endif %} fs-4">{{ cruces_horario|length }}</div>
+                            <small class="text-muted">Cruces</small>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Grilla Semanal -->
+<div class="card border-0 shadow-sm">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <h6 class="mb-0 fw-bold"><i class="fas fa-table me-2 text-primary"></i>Horario Consolidado (Todas las Coordinaciones)</h6>
+        {% if cruces_horario %}
+        <span class="badge bg-danger"><i class="fas fa-exclamation-triangle me-1"></i>{{ cruces_horario|length }} cruce(s)</span>
+        {% else %}
+        <span class="badge bg-success"><i class="fas fa-check me-1"></i>Sin cruces de horario</span>
+        {% endif %}
+    </div>
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table table-bordered mb-0">
+                <thead>
+                    <tr style="background: linear-gradient(135deg, #09843B, #23987E); color: white;">
+                        <th class="text-center" style="width:10%">Día</th>
+                        <th class="text-center" style="width:12%">Horario</th>
+                        <th style="width:20%">Jornada y Particularidad</th>
+                        <th style="width:19%">Curso (Código)</th>
+                        <th class="text-center" style="width:11%">Coordinación</th>
+                        <th style="width:17%">Espacio Físico y Sede</th>
+                        <th class="text-center" style="width:6%">Duración</th>
+                        <th class="text-center" style="width:5%">Periodo</th>
+                    </tr>
+                </thead>
+                <tbody>
+                {% for dia in horario_semanal %}
+                    {% if dia.tiene_clases %}
+                        {% for asig in dia.asignaciones %}
+                        <tr class="{% if asig.tiene_cruce %}table-danger{% endif %}">
+                            {% if forloop.first %}
+                            <td rowspan="{{ dia.asignaciones|length }}" class="align-middle text-center fw-bold" style="background-color:#f0f7f4; color:#065C28;">
+                                <div>{{ dia.dia_nombre }}</div>
+                                <small class="text-muted">{{ dia.horas }}{% if dia.minutos %}:{{ dia.minutos|stringformat:"02d" }}{% endif %}h</small>
+                            </td>
+                            {% endif %}
+                            <td class="text-center align-middle">
+                                <span class="badge {% if asig.tiene_cruce %}bg-danger{% else %}bg-dark{% endif %}">
+                                    {{ asig.hora_inicio|time:"H:i" }} - {{ asig.hora_fin|time:"H:i" }}
+                                </span>
+                            </td>
+                            <td class="align-middle">
+                                <span class="badge {{ asig.jornada_badge_class }}">{{ asig.jornada_nombre }}</span>
+                                <br><small class="text-muted">{{ asig.jornada_particularidad }}</small>
+                            </td>
+                            <td class="align-middle">
+                                <span class="badge bg-secondary">{{ asig.materia.codigo }}</span>
+                                <strong>{{ asig.materia.nombre }}</strong>
+                                {% if asig.grupo %}<span class="badge bg-light text-dark border ms-1">{{ asig.grupo }}</span>{% endif %}
+                            </td>
+                            <td class="text-center align-middle">
+                                <span class="badge {{ asig.area_badge_class }}">{{ asig.get_area_coordinacion_display }}</span>
+                            </td>
+                            <td class="align-middle">
+                                {% if asig.espacio.es_laboratorio %}
+                                <span class="badge bg-warning text-dark"><i class="fas fa-flask"></i> Lab</span>
+                                {% else %}
+                                <span class="badge bg-secondary"><i class="fas fa-door-open"></i> Aula</span>
+                                {% endif %}
+                                <strong>{{ asig.espacio.nombre }}</strong>
+                                <br><small class="text-muted">{{ asig.espacio.sede.nombre }}</small>
+                            </td>
+                            <td class="text-center align-middle fw-bold">{{ asig.duracion_display }}</td>
+                            <td class="text-center align-middle">{{ asig.periodo }}</td>
+                        </tr>
+                        {% endfor %}
+                    {% else %}
+                        <tr>
+                            <td class="text-center fw-bold align-middle text-muted" style="background-color:#fafafa;">{{ dia.dia_nombre }}</td>
+                            <td colspan="7" class="text-center text-muted py-2 small"><i class="fas fa-coffee me-1"></i>Sin bloques programados</td>
+                        </tr>
+                    {% endif %}
+                {% endfor %}
+                </tbody>
+                <tfoot>
+                    <tr style="background-color:#e8f5e9;">
+                        <td colspan="6" class="text-end fw-bold text-dark">Total de horas semanales:</td>
+                        <td colspan="2" class="text-center fw-bold fs-5 text-success">{{ total_horas }}{% if total_minutos %}:{{ total_minutos|stringformat:"02d" }}{% endif %}h</td>
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}

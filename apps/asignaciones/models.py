@@ -1,0 +1,231 @@
+"""
+Modelos del módulo de Asignación Académica.
+
+Vincula Profesor + Materia (con código) + Espacio Físico (Aula o Laboratorio) + Horario.
+Incluye detección GLOBAL de cruces de horario por docente y espacio físico
+sin importar qué coordinador o rol realizó la asignación.
+"""
+from datetime import timedelta
+from django.db import models
+from django.core.exceptions import ValidationError
+
+from .jornadas import obtener_jornada_info
+
+
+class Asignacion(models.Model):
+    """Asignación de horario y espacio físico para un profesor y una materia."""
+    DIA_CHOICES = [
+        ('lunes', 'Lunes'),
+        ('martes', 'Martes'),
+        ('miercoles', 'Miércoles'),
+        ('jueves', 'Jueves'),
+        ('viernes', 'Viernes'),
+        ('sabado', 'Sábado'),
+        ('domingo', 'Domingo'),
+    ]
+
+    AREA_EXACTAS = 'ciencias_exactas'
+    AREA_NATURALES = 'ciencias_naturales'
+    AREA_LABORATORIOS = 'laboratorios'
+    AREA_ADMIN = 'administrador'
+
+    AREA_CHOICES = [
+        (AREA_EXACTAS, 'Ciencias Exactas'),
+        (AREA_NATURALES, 'Ciencias Naturales'),
+        (AREA_LABORATORIOS, 'Laboratorios'),
+        (AREA_ADMIN, 'Administración'),
+    ]
+
+    profesor = models.ForeignKey(
+        'profesores.Profesor', on_delete=models.PROTECT,
+        related_name='asignaciones', verbose_name='Profesor'
+    )
+    materia = models.ForeignKey(
+        'materias.Materia', on_delete=models.PROTECT,
+        related_name='asignaciones', verbose_name='Curso'
+    )
+    grupo = models.CharField(
+        max_length=20, blank=True, default='G01',
+        verbose_name='Grupo / Sección',
+        help_text='Ej: G01, G02, T01, L01'
+    )
+    espacio = models.ForeignKey(
+        'espacios.EspacioFisico', on_delete=models.PROTECT,
+        related_name='asignaciones', verbose_name='Aula / Laboratorio'
+    )
+    area_coordinacion = models.CharField(
+        max_length=25, choices=AREA_CHOICES, default=AREA_EXACTAS,
+        verbose_name='Coordinación que asigna'
+    )
+    dia_semana = models.CharField(
+        max_length=12, choices=DIA_CHOICES,
+        verbose_name='Día de la semana'
+    )
+    hora_inicio = models.TimeField(verbose_name='Hora de inicio')
+    hora_fin = models.TimeField(verbose_name='Hora de fin')
+    periodo = models.CharField(max_length=20, verbose_name='Periodo académico')
+    observaciones = models.TextField(blank=True, verbose_name='Observaciones')
+    creado_por = models.ForeignKey(
+        'auth_app.Usuario', on_delete=models.SET_NULL,
+        null=True, blank=True, related_name='asignaciones_creadas',
+        verbose_name='Registrado por'
+    )
+    actualizado_por = models.ForeignKey(
+        'auth_app.Usuario', on_delete=models.SET_NULL,
+        null=True, blank=True, related_name='asignaciones_actualizadas',
+        verbose_name='Última modificación por'
+    )
+    fecha_creacion = models.DateTimeField(auto_now_add=True, verbose_name='Fecha de creación')
+    fecha_actualizacion = models.DateTimeField(auto_now=True, verbose_name='Fecha de actualización')
+    activa = models.BooleanField(default=True, verbose_name='Activa')
+
+    class Meta:
+        db_table = 'asignaciones'
+        verbose_name = 'Asignación Académica'
+        verbose_name_plural = 'Asignaciones Académicas'
+        ordering = ['periodo', 'dia_semana', 'hora_inicio', 'profesor__nombres']
+
+    def __str__(self):
+        grp = f" ({self.grupo})" if self.grupo else ""
+        return f"{self.materia.codigo} {self.materia.nombre}{grp} - {self.profesor} [{self.horario_display()}]"
+
+    def horario_display(self):
+        if self.dia_semana and self.hora_inicio and self.hora_fin:
+            return f"{self.get_dia_semana_display()} {self.hora_inicio.strftime('%H:%M')}-{self.hora_fin.strftime('%H:%M')}"
+        return '-'
+
+    def duracion_minutos(self):
+        if self.hora_inicio and self.hora_fin:
+            ini = timedelta(hours=self.hora_inicio.hour, minutes=self.hora_inicio.minute)
+            fin = timedelta(hours=self.hora_fin.hour, minutes=self.hora_fin.minute)
+            diff = fin - ini
+            return max(0, int(diff.total_seconds() // 60))
+        return 0
+
+    def duracion_display(self):
+        total_min = self.duracion_minutos()
+        if total_min <= 0:
+            return '-'
+        horas = total_min // 60
+        minutos = total_min % 60
+        if horas and minutos:
+            return f"{horas}h {minutos}min"
+        if horas:
+            return f"{horas}h"
+        return f"{minutos}min"
+
+    @property
+    def area_badge_class(self):
+        return {
+            self.AREA_EXACTAS: 'bg-primary',
+            self.AREA_NATURALES: 'bg-success',
+            self.AREA_LABORATORIOS: 'bg-warning text-dark',
+            self.AREA_ADMIN: 'bg-dark',
+        }.get(self.area_coordinacion, 'bg-secondary')
+
+    @property
+    def jornada_info(self):
+        return obtener_jornada_info(self.dia_semana, self.hora_inicio, self.hora_fin)
+
+    @property
+    def jornada_codigo(self):
+        return self.jornada_info['codigo']
+
+    @property
+    def jornada_nombre(self):
+        return self.jornada_info['nombre']
+
+    @property
+    def jornada_particularidad(self):
+        return self.jornada_info['particularidad']
+
+    @property
+    def jornada_badge_class(self):
+        return self.jornada_info['badge_class']
+
+    @classmethod
+    def buscar_cruces_globales(
+        cls,
+        profesor_id,
+        espacio_id,
+        dia_semana,
+        hora_inicio,
+        hora_fin,
+        periodo,
+        exclude_pk=None
+    ):
+        """
+        Detecta cruces de horario GLOBALMENTE entre TODAS las coordinaciones y roles.
+        Regla de solapamiento: A.inicio < B.fin AND A.fin > B.inicio.
+
+        Sin importar qué coordinador esté asignando, valida contra todas las
+        asignaciones activas del mismo periodo y día.
+        """
+        resultado = {'cruces_profesor': [], 'cruces_espacio': []}
+
+        if not (dia_semana and hora_inicio and hora_fin and periodo):
+            return resultado
+
+        qs = cls.objects.filter(
+            activa=True,
+            periodo=periodo.strip(),
+            dia_semana=dia_semana,
+            hora_inicio__lt=hora_fin,
+            hora_fin__gt=hora_inicio,
+        ).select_related('profesor', 'materia', 'espacio', 'espacio__sede', 'creado_por', 'creado_por__rol')
+
+        if exclude_pk:
+            qs = qs.exclude(pk=exclude_pk)
+
+        if profesor_id:
+            resultado['cruces_profesor'] = list(qs.filter(profesor_id=profesor_id))
+
+        if espacio_id:
+            resultado['cruces_espacio'] = list(qs.filter(espacio_id=espacio_id))
+
+        return resultado
+
+    def clean(self):
+        """Validación a nivel de modelo para integridad de horarios y cruces globales."""
+        super().clean()
+        if self.hora_inicio and self.hora_fin and self.hora_inicio >= self.hora_fin:
+            raise ValidationError('La hora de inicio debe ser anterior a la hora de fin.')
+
+        if self.dia_semana and self.hora_inicio and self.hora_fin:
+            info_jornada = obtener_jornada_info(self.dia_semana, self.hora_inicio, self.hora_fin)
+            if info_jornada['error_regla']:
+                raise ValidationError(info_jornada['error_regla'])
+
+        if self.activa and self.dia_semana and self.hora_inicio and self.hora_fin and self.periodo:
+            cruces = self.buscar_cruces_globales(
+                profesor_id=self.profesor_id,
+                espacio_id=self.espacio_id,
+                dia_semana=self.dia_semana,
+                hora_inicio=self.hora_inicio,
+                hora_fin=self.hora_fin,
+                periodo=self.periodo,
+                exclude_pk=self.pk,
+            )
+            errores = []
+            for c in cruces['cruces_profesor']:
+                coord_info = c.get_area_coordinacion_display()
+                if c.creado_por:
+                    coord_info += f" (usuario: {c.creado_por.username})"
+                errores.append(
+                    f'CRUCE DE DOCENTE: El profesor "{c.profesor}" ya fue asignado por {coord_info} '
+                    f'en "{c.materia.codigo} - {c.materia.nombre}" (Grupo {c.grupo or "N/A"}) '
+                    f'el {c.get_dia_semana_display()} de {c.hora_inicio.strftime("%H:%M")} a '
+                    f'{c.hora_fin.strftime("%H:%M")} en {c.espacio} (periodo {c.periodo}).'
+                )
+            for c in cruces['cruces_espacio']:
+                coord_info = c.get_area_coordinacion_display()
+                if c.creado_por:
+                    coord_info += f" (usuario: {c.creado_por.username})"
+                errores.append(
+                    f'CRUCE DE ESPACIO FÍSICO: "{c.espacio}" ya está ocupado por {coord_info} '
+                    f'con "{c.materia.codigo} - {c.materia.nombre}" (Prof. {c.profesor}) '
+                    f'el {c.get_dia_semana_display()} de {c.hora_inicio.strftime("%H:%M")} a '
+                    f'{c.hora_fin.strftime("%H:%M")} (periodo {c.periodo}).'
+                )
+            if errores:
+                raise ValidationError(errores)

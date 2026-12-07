@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}Programas{% endblock %}
+{% block page_title %}Programas Académicos{% endblock %}
+{% block content %}
+<div class="page-header">
+    <h2><i class="fas fa-project-diagram"></i> Programas</h2>
+    <div class="d-flex gap-2">
+        <a href="{% url 'materias:lista' %}" class="btn btn-outline-primary"><i class="fas fa-book me-1"></i> Ver Cursos</a>
+        {% if user.es_admin %}
+        <a href="{% url 'materias:programa_crear' %}" class="btn btn-primary"><i class="fas fa-plus me-1"></i> Nuevo Programa</a>
+        {% endif %}
+    </div>
+</div>
+<div class="card">
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table table-hover mb-0" id="tabla-programas">
+                <thead>
+                    <tr>
+                        <th>#</th>
+                        <th>Código</th>
+                        <th>Nombre del Programa</th>
+                        <th>Estado</th>
+                        {% if user.es_admin %}<th>Acciones</th>{% endif %}
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for p in programas %}
+                    <tr>
+                        <td>{{ forloop.counter }}</td>
+                        <td><span class="badge bg-dark">{{ p.codigo }}</span></td>
+                        <td><strong>{{ p.nombre }}</strong></td>
+                        <td>{% if p.activo %}<span class="badge-activo">Activo</span>{% else %}<span class="badge-inactivo">Inactivo</span>{% endif %}</td>
+                        {% if user.es_admin %}
+                        <td>
+                            <a href="{% url 'materias:programa_editar' p.pk %}" class="btn btn-sm btn-outline-primary btn-icon" title="Editar"><i class="fas fa-edit"></i></a>
+                            <a href="{% url 'materias:programa_eliminar' p.pk %}" class="btn btn-sm btn-outline-danger btn-icon" title="Eliminar"><i class="fas fa-trash"></i></a>
+                        </td>
+                        {% endif %}
+                    </tr>
+                    {% empty %}
+                    <tr><td colspan="5" class="text-center text-muted py-4">No hay programas registrados.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}
+{% block extra_js %}
+<script>$(document).ready(function(){$('#tabla-programas').DataTable({language:{url:'https://cdn.datatables.net/plug-ins/1.13.8/i18n/es-CO.json'},pageLength:15});});</script>
+{% endblock %}

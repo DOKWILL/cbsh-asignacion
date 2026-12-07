@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block title %}Ocupación — {{ espacio.nombre }}{% endblock %}
+{% block page_title %}Ocupación — {{ espacio.nombre }}{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h2>
+        <i class="fas {% if espacio.es_laboratorio %}fa-flask{% else %}fa-door-open{% endif %}"></i>
+        {{ espacio.nombre }} <small class="text-muted fs-6">({{ espacio.get_tipo_display }} — {{ espacio.sede.nombre }})</small>
+    </h2>
+    <div class="d-flex gap-2">
+        <form method="get">
+            <select name="periodo" class="form-select form-select-sm" onchange="this.form.submit()">
+                <option value="">Todos los periodos</option>
+                {% for p in periodos %}<option value="{{ p }}" {% if periodo_filtro == p %}selected{% endif %}>Periodo {{ p }}</option>{% endfor %}
+            </select>
+        </form>
+        <button onclick="window.print()" class="btn btn-outline-primary btn-sm"><i class="fas fa-print me-1"></i> Imprimir</button>
+        <a href="{% url 'asignaciones:horario_espacios' %}" class="btn btn-outline-secondary btn-sm"><i class="fas fa-arrow-left me-1"></i> Volver</a>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <span><strong>Capacidad:</strong> {{ espacio.capacidad }} personas | <strong>Total ocupación:</strong> {{ total_horas }}{% if total_minutos %}:{{ total_minutos|stringformat:"02d" }}{% endif %}h ({{ total_asignaciones }} bloque(s))</span>
+        <a href="{% url 'asignaciones:crear' %}" class="btn btn-primary btn-sm"><i class="fas fa-plus me-1"></i> Asignar aquí</a>
+    </div>
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table table-bordered mb-0">
+                <thead>
+                    <tr style="background: linear-gradient(135deg, #09843B, #23987E); color: white;">
+                        <th class="text-center" style="width:12%">Día</th>
+                        <th class="text-center" style="width:13%">Horario</th>
+                        <th style="width:22%">Jornada y Particularidad</th>
+                        <th style="width:21%">Curso (Código)</th>
+                        <th style="width:15%">Profesor</th>
+                        <th class="text-center" style="width:11%">Coordinación</th>
+                        <th class="text-center" style="width:6%">Periodo</th>
+                    </tr>
+                </thead>
+                <tbody>
+                {% for dia in horario_semanal %}
+                    {% if dia.tiene_clases %}
+                        {% for asig in dia.asignaciones %}
+                        <tr>
+                            {% if forloop.first %}
+                            <td rowspan="{{ dia.asignaciones|length }}" class="align-middle text-center fw-bold" style="background-color:#f0f7f4; color:#065C28;">
+                                {{ dia.dia_nombre }}<br><small class="text-muted">{{ dia.horas }}{% if dia.minutos %}:{{ dia.minutos|stringformat:"02d" }}{% endif %}h</small>
+                            </td>
+                            {% endif %}
+                            <td class="text-center align-middle"><span class="badge bg-dark">{{ asig.hora_inicio|time:"H:i" }} - {{ asig.hora_fin|time:"H:i" }}</span></td>
+                            <td class="align-middle">
+                                <span class="badge {{ asig.jornada_badge_class }}">{{ asig.jornada_nombre }}</span>
+                                <br><small class="text-muted">{{ asig.jornada_particularidad }}</small>
+                            </td>
+                            <td class="align-middle"><span class="badge bg-secondary">{{ asig.materia.codigo }}</span> <strong>{{ asig.materia.nombre }}</strong> {% if asig.grupo %}({{ asig.grupo }}){% endif %}</td>
+                            <td class="align-middle"><a href="{% url 'asignaciones:horario_docente_detalle' asig.profesor_id %}">{{ asig.profesor.nombres }}</a></td>
+                            <td class="text-center align-middle"><span class="badge {{ asig.area_badge_class }}">{{ asig.get_area_coordinacion_display }}</span></td>
+                            <td class="text-center align-middle">{{ asig.periodo }}</td>
+                        </tr>
+                        {% endfor %}
+                    {% else %}
+                        <tr>
+                            <td class="text-center fw-bold text-muted" style="background-color:#fafafa;">{{ dia.dia_nombre }}</td>
+                            <td colspan="6" class="text-center text-muted py-2 small">Disponible todo el día</td>
+                        </tr>
+                    {% endif %}
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}

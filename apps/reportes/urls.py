@@ -1,0 +1,12 @@
+from django.urls import path
+from . import views
+
+app_name = 'reportes'
+
+urlpatterns = [
+    path('', views.panel_reportes, name='panel'),
+    path('general/excel/', views.descargar_general_excel, name='general_excel'),
+    path('general/pdf/', views.descargar_general_pdf, name='general_pdf'),
+    path('profesor/<int:profesor_id>/excel/', views.descargar_profesor_excel, name='profesor_excel'),
+    path('profesor/<int:profesor_id>/pdf/', views.descargar_profesor_pdf, name='profesor_pdf'),
+]

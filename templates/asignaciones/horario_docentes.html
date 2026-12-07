@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% block title %}Horario por Profesor{% endblock %}
+{% block page_title %}Horario por Profesor{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h2><i class="fas fa-chalkboard-teacher"></i> Horarios por Profesor</h2>
+    <form method="get" class="d-flex gap-2 align-items-center">
+        <select name="periodo" class="form-select form-select-sm" style="min-width:170px;" onchange="this.form.submit()">
+            <option value="">Todos los periodos</option>
+            {% for p in periodos %}<option value="{{ p }}" {% if periodo_filtro == p %}selected{% endif %}>Periodo {{ p }}</option>{% endfor %}
+        </select>
+    </form>
+</div>
+
+<div class="card">
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table table-hover mb-0" id="tabla-horarios-prof">
+                <thead>
+                    <tr>
+                        <th>#</th>
+                        <th>Profesor</th>
+                        <th>Identificación</th>
+                        <th>Coordinaciones</th>
+                        <th class="text-center">Bloques</th>
+                        <th class="text-center">Horas/Sem</th>
+                        <th class="text-center">Días</th>
+                        <th class="text-center">Estado</th>
+                        <th class="text-center">Acciones</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for item in resumen %}
+                    <tr>
+                        <td>{{ forloop.counter }}</td>
+                        <td><strong>{{ item.profesor.nombres }}</strong><br><small class="text-muted">{{ item.profesor.especialidad|default:"" }}</small></td>
+                        <td>{{ item.profesor.identificacion }}</td>
+                        <td>
+                            {% for area in item.areas %}
+                            <span class="badge bg-secondary me-1">{{ area }}</span>
+                            {% empty %}<span class="text-muted small">Sin asignaciones</span>{% endfor %}
+                        </td>
+                        <td class="text-center"><span class="badge bg-primary">{{ item.total_asignaciones }}</span></td>
+                        <td class="text-center fw-bold text-success">{{ item.total_horas }}{% if item.total_minutos %}:{{ item.total_minutos|stringformat:"02d" }}{% endif %}h</td>
+                        <td class="text-center">{{ item.num_dias }}</td>
+                        <td class="text-center">
+                            {% if item.num_cruces > 0 %}
+                            <span class="badge bg-danger"><i class="fas fa-exclamation-triangle me-1"></i>{{ item.num_cruces }} cruce(s)</span>
+                            {% else %}
+                            <span class="badge bg-success"><i class="fas fa-check me-1"></i>OK</span>
+                            {% endif %}
+                        </td>
+                        <td class="text-center">
+                            <a href="{% url 'asignaciones:horario_docente_detalle' item.profesor.pk %}{% if periodo_filtro %}?periodo={{ periodo_filtro }}{% endif %}" class="btn btn-sm btn-primary" title="Ver horario">
+                                <i class="fas fa-calendar-week me-1"></i> Ver
+                            </a>
+                            <a href="{% url 'reportes:profesor_excel' item.profesor.pk %}{% if periodo_filtro %}?periodo={{ periodo_filtro }}{% endif %}" class="btn btn-sm btn-outline-success" title="Descargar Excel">
+                                <i class="fas fa-file-excel"></i>
+                            </a>
+                            <a href="{% url 'reportes:profesor_pdf' item.profesor.pk %}{% if periodo_filtro %}?periodo={{ periodo_filtro }}{% endif %}" class="btn btn-sm btn-outline-danger" title="Descargar PDF">
+                                <i class="fas fa-file-pdf"></i>
+                            </a>
+                        </td>
+                    </tr>
+                    {% empty %}
+                    <tr><td colspan="9" class="text-center text-muted py-4">No hay profesores activos registrados.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}
+{% block extra_js %}
+<script>$(document).ready(function(){$('#tabla-horarios-prof').DataTable({language:{url:'https://cdn.datatables.net/plug-ins/1.13.8/i18n/es-CO.json'},pageLength:15});});</script>
+{% endblock %}

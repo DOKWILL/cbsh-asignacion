@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block title %}Ocupación de Aulas y Laboratorios{% endblock %}
+{% block page_title %}Ocupación de Aulas y Laboratorios{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h2><i class="fas fa-flask"></i> Ocupación de Aulas y Laboratorios</h2>
+    <form method="get" class="d-flex flex-wrap gap-2">
+        <select name="periodo" class="form-select form-select-sm" style="width:auto;" onchange="this.form.submit()">
+            <option value="">Todos los periodos</option>
+            {% for p in periodos %}<option value="{{ p }}" {% if periodo_filtro == p %}selected{% endif %}>Periodo {{ p }}</option>{% endfor %}
+        </select>
+        <select name="sede" class="form-select form-select-sm" style="width:auto;" onchange="this.form.submit()">
+            <option value="">Todas las sedes</option>
+            {% for s in sedes %}<option value="{{ s.pk }}" {% if sede_filtro == s.pk|stringformat:"s" %}selected{% endif %}>{{ s.nombre }}</option>{% endfor %}
+        </select>
+        <select name="tipo" class="form-select form-select-sm" style="width:auto;" onchange="this.form.submit()">
+            <option value="">Aulas y Labs</option>
+            {% for val, lbl in tipos %}<option value="{{ val }}" {% if tipo_filtro == val %}selected{% endif %}>{{ lbl }}</option>{% endfor %}
+        </select>
+    </form>
+</div>
+
+<div class="card">
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table table-hover mb-0" id="tabla-ocupacion">
+                <thead>
+                    <tr>
+                        <th>#</th>
+                        <th>Espacio Físico</th>
+                        <th>Tipo</th>
+                        <th>Sede</th>
+                        <th class="text-center">Capacidad</th>
+                        <th class="text-center">Bloques Asignados</th>
+                        <th class="text-center">Horas Ocupadas/Sem</th>
+                        <th class="text-center">Días en Uso</th>
+                        <th class="text-center">Horario</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for item in resumen %}
+                    <tr>
+                        <td>{{ forloop.counter }}</td>
+                        <td><strong>{{ item.espacio.nombre }}</strong></td>
+                        <td>
+                            {% if item.espacio.es_laboratorio %}
+                            <span class="badge bg-warning text-dark"><i class="fas fa-flask me-1"></i>Laboratorio</span>
+                            {% else %}
+                            <span class="badge bg-secondary"><i class="fas fa-door-open me-1"></i>Aula</span>
+                            {% endif %}
+                        </td>
+                        <td>{{ item.espacio.sede.nombre }}</td>
+                        <td class="text-center">{{ item.espacio.capacidad }}</td>
+                        <td class="text-center"><span class="badge bg-primary">{{ item.total_asignaciones }}</span></td>
+                        <td class="text-center fw-bold text-success">{{ item.total_horas }}{% if item.total_minutos %}:{{ item.total_minutos|stringformat:"02d" }}{% endif %}h</td>
+                        <td class="text-center">{{ item.dias_ocupados }}</td>
+                        <td class="text-center">
+                            <a href="{% url 'asignaciones:horario_espacio_detalle' item.espacio.pk %}{% if periodo_filtro %}?periodo={{ periodo_filtro }}{% endif %}" class="btn btn-sm btn-outline-primary">
+                                <i class="fas fa-calendar-alt me-1"></i> Ver ocupación
+                            </a>
+                        </td>
+                    </tr>
+                    {% empty %}
+                    <tr><td colspan="9" class="text-center text-muted py-4">No hay espacios físicos activos.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}
+{% block extra_js %}
+<script>$(document).ready(function(){$('#tabla-ocupacion').DataTable({language:{url:'https://cdn.datatables.net/plug-ins/1.13.8/i18n/es-CO.json'},pageLength:15});});</script>
+{% endblock %}

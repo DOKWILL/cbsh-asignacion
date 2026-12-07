@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}{{ titulo }}{% endblock %}
+{% block page_title %}{{ titulo }}{% endblock %}
+{% block content %}
+<div class="page-header">
+    <h2><i class="fas fa-project-diagram"></i> {{ titulo }}</h2>
+    <a href="{% url 'materias:programa_lista' %}" class="btn btn-outline-primary"><i class="fas fa-arrow-left me-1"></i> Volver</a>
+</div>
+<div class="card" style="max-width:640px;">
+    <div class="card-body">
+        <form method="post" novalidate>{% csrf_token %}
+            <div class="row g-3">
+                <div class="col-md-4"><label class="form-label">{{ form.codigo.label }}</label>{{ form.codigo }}{% if form.codigo.errors %}<div class="text-danger small">{{ form.codigo.errors.0 }}</div>{% endif %}</div>
+                <div class="col-md-8"><label class="form-label">{{ form.nombre.label }}</label>{{ form.nombre }}{% if form.nombre.errors %}<div class="text-danger small">{{ form.nombre.errors.0 }}</div>{% endif %}</div>
+                <div class="col-12"><div class="form-check">{{ form.activo }} <label class="form-check-label ms-2">{{ form.activo.label }}</label></div></div>
+            </div>
+            <div class="mt-4">
+                <button type="submit" class="btn btn-primary"><i class="fas fa-save me-1"></i> {{ accion }}</button>
+                <a href="{% url 'materias:programa_lista' %}" class="btn btn-outline-secondary ms-2">Cancelar</a>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}

@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}{{ titulo }}{% endblock %}
+{% block page_title %}{{ titulo }}{% endblock %}
+{% block content %}
+<div class="page-header">
+    <h2><i class="fas fa-building"></i> {{ titulo }}</h2>
+    <a href="{% url 'espacios:sede_lista' %}" class="btn btn-outline-primary"><i class="fas fa-arrow-left me-1"></i> Volver</a>
+</div>
+<div class="card" style="max-width:640px;">
+    <div class="card-body">
+        <form method="post" novalidate>{% csrf_token %}
+            <div class="mb-3"><label class="form-label">{{ form.nombre.label }}</label>{{ form.nombre }}{% if form.nombre.errors %}<div class="text-danger small">{{ form.nombre.errors.0 }}</div>{% endif %}</div>
+            <div class="mb-3"><label class="form-label">{{ form.direccion.label }}</label>{{ form.direccion }}</div>
+            <div class="form-check mb-4">{{ form.activa }} <label class="form-check-label ms-2">{{ form.activa.label }}</label></div>
+            <button type="submit" class="btn btn-primary"><i class="fas fa-save me-1"></i> {{ accion }}</button>
+            <a href="{% url 'espacios:sede_lista' %}" class="btn btn-outline-secondary ms-2">Cancelar</a>
+        </form>
+    </div>
+</div>
+{% endblock %}

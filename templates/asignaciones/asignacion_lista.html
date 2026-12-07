@@ -1,0 +1,183 @@
+{% extends "base.html" %}
+{% block title %}Asignaciones Académicas{% endblock %}
+{% block page_title %}Asignaciones Académicas{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h2><i class="fas fa-calendar-check"></i> Asignaciones Académicas</h2>
+    <div class="d-flex gap-2">
+        <a href="{% url 'reportes:general_excel' %}?{{ request.GET.urlencode }}" class="btn btn-outline-success btn-sm">
+            <i class="fas fa-file-excel me-1"></i> Excel
+        </a>
+        <a href="{% url 'reportes:general_pdf' %}?{{ request.GET.urlencode }}" class="btn btn-outline-danger btn-sm">
+            <i class="fas fa-file-pdf me-1"></i> PDF
+        </a>
+        <a href="{% url 'asignaciones:crear' %}" class="btn btn-primary">
+            <i class="fas fa-plus me-1"></i> Nueva Asignación
+        </a>
+    </div>
+</div>
+
+<!-- Filtros -->
+<div class="card mb-3">
+    <div class="card-body py-3">
+        <form method="get" class="row g-2 align-items-end">
+            <div class="col-md-2">
+                <label class="form-label small fw-semibold mb-1">Periodo</label>
+                <select name="periodo" class="form-select form-select-sm">
+                    <option value="">Todos</option>
+                    {% for p in periodos %}<option value="{{ p }}" {% if periodo_filtro == p %}selected{% endif %}>{{ p }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small fw-semibold mb-1">Coordinación</label>
+                <select name="area" class="form-select form-select-sm">
+                    <option value="">Todas</option>
+                    {% for val, lbl in areas %}<option value="{{ val }}" {% if area_filtro == val %}selected{% endif %}>{{ lbl }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small fw-semibold mb-1">Tipo Espacio</label>
+                <select name="tipo_espacio" class="form-select form-select-sm">
+                    <option value="">Aulas y Labs</option>
+                    {% for val, lbl in tipos_espacio %}<option value="{{ val }}" {% if tipo_espacio_filtro == val %}selected{% endif %}>{{ lbl }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small fw-semibold mb-1">Día</label>
+                <select name="dia" class="form-select form-select-sm">
+                    <option value="">Todos</option>
+                    {% for val, lbl in dias %}<option value="{{ val }}" {% if dia_filtro == val %}selected{% endif %}>{{ lbl }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small fw-semibold mb-1">Jornada</label>
+                <select name="jornada" class="form-select form-select-sm">
+                    <option value="">Todas</option>
+                    {% for val, lbl in jornadas %}<option value="{{ val }}" {% if jornada_filtro == val %}selected{% endif %}>{{ lbl }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small fw-semibold mb-1">Buscar</label>
+                <input type="text" name="q" value="{{ query }}" class="form-control form-control-sm" placeholder="Código, profe, aula...">
+            </div>
+            <div class="col-md-12 col-lg-2 d-flex gap-1">
+                <button type="submit" class="btn btn-primary btn-sm flex-grow-1"><i class="fas fa-filter me-1"></i> Filtrar</button>
+                <a href="{% url 'asignaciones:lista' %}" class="btn btn-outline-secondary btn-sm" title="Limpiar"><i class="fas fa-undo"></i></a>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Alerta de cruces globales -->
+{% if cruces_detectados %}
+<div class="alert alert-danger border-danger">
+    <h6 class="fw-bold mb-3"><i class="fas fa-exclamation-triangle me-2"></i>Cruces de Horario Detectados ({{ cruces_detectados|length }})</h6>
+    {% for cruce in cruces_detectados %}
+    <div class="mb-2 p-2 bg-white rounded border border-danger text-dark">
+        {% if cruce.tipo == 'profesor' %}
+        <strong><i class="fas fa-chalkboard-teacher text-danger me-1"></i>Docente: {{ cruce.profesor }}</strong> — {{ cruce.dia }} (Periodo {{ cruce.periodo }})<br>
+        <span class="badge bg-dark">{{ cruce.horario1 }}</span> <strong>{{ cruce.materia1 }}</strong> <span class="badge bg-secondary">{{ cruce.area1 }}</span> ({{ cruce.espacio1 }})
+        <i class="fas fa-exchange-alt text-danger mx-2"></i>
+        <span class="badge bg-dark">{{ cruce.horario2 }}</span> <strong>{{ cruce.materia2 }}</strong> <span class="badge bg-secondary">{{ cruce.area2 }}</span> ({{ cruce.espacio2 }})
+        {% else %}
+        <strong><i class="fas fa-door-open text-warning me-1"></i>Espacio Físico: {{ cruce.espacio }}</strong> — {{ cruce.dia }} (Periodo {{ cruce.periodo }})<br>
+        <span class="badge bg-dark">{{ cruce.horario1 }}</span> <strong>{{ cruce.materia1 }}</strong> ({{ cruce.profesor1 }} — {{ cruce.area1 }})
+        <i class="fas fa-exchange-alt text-warning mx-2"></i>
+        <span class="badge bg-dark">{{ cruce.horario2 }}</span> <strong>{{ cruce.materia2 }}</strong> ({{ cruce.profesor2 }} — {{ cruce.area2 }})
+        {% endif %}
+    </div>
+    {% endfor %}
+</div>
+{% endif %}
+
+<div class="card">
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table table-hover mb-0" id="tabla-asignaciones">
+                <thead>
+                    <tr>
+                        <th>#</th>
+                        <th>Curso (Código)</th>
+                        <th>Grupo</th>
+                        <th>Coordinación</th>
+                        <th>Profesor</th>
+                        <th>Sede / Espacio</th>
+                        <th>Día</th>
+                        <th>Horario</th>
+                        <th>Jornada y Particularidad</th>
+                        <th>Periodo</th>
+                        <th>Estado</th>
+                        <th>Acciones</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for asig in asignaciones %}
+                    <tr class="{% if asig.tiene_cruce %}table-danger{% endif %}">
+                        <td>{{ forloop.counter }}</td>
+                        <td>
+                            <span class="badge bg-dark">{{ asig.materia.codigo }}</span>
+                            <strong>{{ asig.materia.nombre }}</strong>
+                            <br><small class="text-muted">{% if asig.materia.programa %}{{ asig.materia.programa.nombre }} · {% endif %}Sem. {{ asig.materia.semestre }}</small>
+                        </td>
+                        <td>{{ asig.grupo|default:"-" }}</td>
+                        <td>
+                            <span class="badge {{ asig.area_badge_class }}">{{ asig.get_area_coordinacion_display }}</span>
+                            {% if asig.creado_por %}<br><small class="text-muted">por {{ asig.creado_por.username }}</small>{% endif %}
+                        </td>
+                        <td>
+                            <a href="{% url 'asignaciones:horario_docente_detalle' asig.profesor_id %}" title="Ver horario del profesor">
+                                {{ asig.profesor.nombres }}
+                            </a>
+                        </td>
+                        <td>
+                            {% if asig.espacio.es_laboratorio %}
+                            <span class="badge bg-warning text-dark"><i class="fas fa-flask"></i> Lab</span>
+                            {% else %}
+                            <span class="badge bg-secondary"><i class="fas fa-door-open"></i> Aula</span>
+                            {% endif %}
+                            <strong>{{ asig.espacio.nombre }}</strong>
+                            <br><small class="text-muted">{{ asig.espacio.sede.nombre }}</small>
+                        </td>
+                        <td>{{ asig.get_dia_semana_display }}</td>
+                        <td>
+                            <span class="badge {% if asig.tiene_cruce %}bg-danger{% else %}bg-dark{% endif %}">
+                                {{ asig.hora_inicio|time:"H:i" }} - {{ asig.hora_fin|time:"H:i" }}
+                            </span>
+                            <br><small class="text-muted">{{ asig.duracion_display }}</small>
+                        </td>
+                        <td style="max-width:220px;">
+                            <span class="badge {{ asig.jornada_badge_class }}">{{ asig.jornada_nombre }}</span>
+                            <br><small class="text-muted">{{ asig.jornada_particularidad }}</small>
+                        </td>
+                        <td>{{ asig.periodo }}</td>
+                        <td>
+                            {% if asig.activa %}<span class="badge-activo">Activa</span>{% else %}<span class="badge-inactivo">Inactiva</span>{% endif %}
+                            {% if asig.tiene_cruce %}<br><span class="badge bg-danger mt-1"><i class="fas fa-exclamation-triangle"></i> Cruce</span>{% endif %}
+                        </td>
+                        <td>
+                            <a href="{% url 'asignaciones:editar' asig.pk %}" class="btn btn-sm btn-outline-primary btn-icon" title="Editar"><i class="fas fa-edit"></i></a>
+                            <a href="{% url 'asignaciones:eliminar' asig.pk %}" class="btn btn-sm btn-outline-danger btn-icon" title="Eliminar"><i class="fas fa-trash"></i></a>
+                        </td>
+                    </tr>
+                    {% empty %}
+                    <tr><td colspan="12" class="text-center text-muted py-4">No hay asignaciones registradas.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+$(document).ready(function(){
+    $('#tabla-asignaciones').DataTable({
+        language: { url: 'https://cdn.datatables.net/plug-ins/1.13.8/i18n/es-CO.json' },
+        pageLength: 15,
+        order: [[0, 'asc']]
+    });
+});
+</script>
+{% endblock %}
