@@ -10,6 +10,8 @@ urlpatterns = [
     path('programas/<int:pk>/eliminar/', views.programa_eliminar, name='programa_eliminar'),
     path('', views.materia_lista, name='lista'),
     path('crear/', views.materia_crear, name='crear'),
+    path('importar/', views.materia_importar, name='importar'),
+    path('plantilla-excel/', views.materia_plantilla_excel, name='plantilla_excel'),
     path('<int:pk>/editar/', views.materia_editar, name='editar'),
     path('<int:pk>/eliminar/', views.materia_eliminar, name='eliminar'),
 ]

@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% block title %}Importar Cursos desde Excel{% endblock %}
+{% block page_title %}Importación Masiva de Cursos{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h2><i class="fas fa-file-excel text-success"></i> Importar Cursos desde Excel</h2>
+    <div class="d-flex gap-2">
+        <a href="{% url 'materias:plantilla_excel' %}" class="btn btn-outline-success">
+            <i class="fas fa-download me-1"></i> Descargar Plantilla Excel
+        </a>
+        <a href="{% url 'materias:lista' %}" class="btn btn-outline-primary">
+            <i class="fas fa-arrow-left me-1"></i> Volver
+        </a>
+    </div>
+</div>
+
+<div class="row g-4">
+    <div class="col-lg-6">
+        <div class="card">
+            <div class="card-header fw-bold"><i class="fas fa-upload text-primary me-2"></i>Cargar archivo (.xlsx)</div>
+            <div class="card-body">
+                <form method="post" enctype="multipart/form-data">
+                    {% csrf_token %}
+                    <div class="mb-3">
+                        <label for="archivo_excel" class="form-label fw-semibold">Seleccione el archivo Excel de Cursos</label>
+                        <input type="file" name="archivo_excel" id="archivo_excel" class="form-control" accept=".xlsx" required>
+                        <div class="form-text">
+                            Compatible con <code>Mallas_Activas_Consolidadas.xlsx</code>, <code>Cursos.xlsx</code> y la plantilla oficial.
+                            Si un código de curso ya existe, sus datos se actualizarán automáticamente.
+                        </div>
+                    </div>
+                    <div class="mb-4">
+                        <label for="programa_default" class="form-label fw-semibold">Programa por defecto (opcional)</label>
+                        <select name="programa_default" id="programa_default" class="form-select">
+                            <option value="">-- Usar la columna Programa del Excel (si existe) --</option>
+                            {% for p in programas %}
+                            <option value="{{ p.pk }}">{{ p.nombre }}</option>
+                            {% endfor %}
+                        </select>
+                        <div class="form-text">
+                            Solo se aplica si el Excel no trae columna de programa. Si el Excel sí incluye columna de programa, los programas faltantes se crean automáticamente.
+                        </div>
+                    </div>
+                    <button type="submit" class="btn btn-success btn-lg w-100">
+                        <i class="fas fa-file-import me-2"></i> Importar Cursos
+                    </button>
+                </form>
+
+                {% if resultado and resultado.ok %}
+                <hr>
+                <div class="alert alert-success mb-0">
+                    <h6 class="fw-bold mb-2"><i class="fas fa-check-circle me-1"></i> Resumen de Importación</h6>
+                    <ul class="mb-0">
+                        <li><strong>Cursos creados:</strong> {{ resultado.creados }}</li>
+                        <li><strong>Cursos actualizados:</strong> {{ resultado.actualizados }}</li>
+                        <li><strong>Programas creados automáticamente:</strong> {{ resultado.programas_creados }}</li>
+                        <li><strong>Filas vacías / omitidas:</strong> {{ resultado.omitidos }}</li>
+                    </ul>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-6">
+        <div class="card">
+            <div class="card-header fw-bold"><i class="fas fa-info-circle text-primary me-2"></i>Columnas reconocidas automáticamente</div>
+            <div class="card-body small">
+                <p class="text-muted">El importador detecta automáticamente la fila de encabezados y reconoce:</p>
+                <ul class="mb-2">
+                    <li><strong>Obligatorias:</strong> <code>codigo_curso</code> (o <code>CÓDIGO DEL CURSO</code>) y <code>Curso</code> (o <code>NOMBRE DEL CURSO</code>).</li>
+                    <li><strong>Opcionales:</strong> <code>Nombre del programa</code> (o <code>Programa</code> — se crea automáticamente si no existe), <code>Semestre</code> (número 1 a 10) y <code>Creditos</code>.</li>
+                </ul>
+                <a href="{% url 'materias:plantilla_excel' %}" class="btn btn-sm btn-outline-success mt-2">
+                    <i class="fas fa-file-excel me-1"></i> Descargar plantilla de ejemplo
+                </a>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

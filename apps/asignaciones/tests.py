@@ -1,7 +1,10 @@
 """Pruebas automatizadas de roles, detección global de cruces y reportes Excel/PDF."""
+import io
 from datetime import time
 from django.test import TestCase, Client
 from django.urls import reverse
+from django.core.files.uploadedfile import SimpleUploadedFile
+from openpyxl import Workbook
 
 from apps.auth_app.models import Rol, Usuario
 from apps.profesores.models import Profesor
@@ -346,4 +349,85 @@ class AsignacionAcademicaTests(TestCase):
         self.assertEqual(prof.get_tipo_vinculacion_display(), 'MT Planta')
         self.assertEqual(prof.get_nivel_formacion_display(), 'Enfermero(a) profesional')
         self.assertEqual(prof.get_categoria_894_833_display(), 'Asociado')
+
+    def test_importacion_masiva_excel_profesores_y_cursos(self):
+        # Coordinador no puede importar
+        self.client.force_login(self.coord_exactas)
+        self.assertEqual(self.client.get(reverse('profesores:importar')).status_code, 302)
+        self.assertEqual(self.client.get(reverse('materias:importar')).status_code, 302)
+
+        # Admin descarga plantillas Excel válidas
+        self.client.force_login(self.admin)
+        rp = self.client.get(reverse('profesores:plantilla_excel'))
+        self.assertEqual(rp.status_code, 200)
+        self.assertTrue(rp.content.startswith(b'PK'))
+
+        rc = self.client.get(reverse('materias:plantilla_excel'))
+        self.assertEqual(rc.status_code, 200)
+        self.assertTrue(rc.content.startswith(b'PK'))
+
+        # 1. Excel de profesores con encabezado en fila 6 (como el archivo institucional)
+        wb_p = Workbook()
+        ws_p = wb_p.active
+        ws_p.append(['TITULO INSTITUCIONAL'])
+        ws_p.append([])
+        ws_p.append([])
+        ws_p.append([])
+        ws_p.append([])
+        ws_p.append([
+            'N°', 'AREA', 'PROFESOR', 'TIPO DE DOCUMENTO', 'N° DE DOCUMENTO DE IDENTIDAD',
+            'CELULAR', 'CORREO ELECTRONICO', 'TIPO DE VINCULACIÓN', 'NIVEL DE FORMACIÓN', 'CATEGORIA 894-833'
+        ])
+        ws_p.append([
+            1, 'CIENCIAS NATURALES', 'DOCENTE EXCEL UNO', 'CÉDULA', '55443322',
+            '3009998877', 'uno@unisimon.edu.co', 'TCPLANTA', 'DOCTOR', 'SENIOR'
+        ])
+        ws_p.append([
+            2, 'NTIC', 'DOCENTE EXCEL DOS', 'CE', '66554433',
+            '3101112233', 'dos@unisimon.edu.co', 'CATEDRA', 'ENFERMERA PROFESIONAL', 'No Categorizado'
+        ])
+        buf_p = io.BytesIO()
+        wb_p.save(buf_p)
+        buf_p.seek(0)
+
+        upload_p = SimpleUploadedFile(
+            'profesores.xlsx', buf_p.read(),
+            content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+        )
+        resp_imp_p = self.client.post(reverse('profesores:importar'), {'archivo_excel': upload_p})
+        self.assertEqual(resp_imp_p.status_code, 200)
+        p1 = Profesor.objects.get(identificacion='55443322')
+        self.assertEqual(p1.get_area_display(), 'ÁREA CIENCIAS NATURALES')
+        self.assertEqual(p1.get_tipo_documento_display(), 'C.C')
+        self.assertEqual(p1.get_tipo_vinculacion_display(), 'TC Planta')
+        self.assertEqual(p1.get_nivel_formacion_display(), 'Doctor(a)')
+        self.assertEqual(p1.get_categoria_894_833_display(), 'Senior')
+
+        p2 = Profesor.objects.get(identificacion='66554433')
+        self.assertEqual(p2.get_area_display(), 'ÁREA NTIC')
+        self.assertEqual(p2.get_tipo_documento_display(), 'C.E')
+        self.assertEqual(p2.get_tipo_vinculacion_display(), 'Cátedra')
+        self.assertEqual(p2.get_nivel_formacion_display(), 'Enfermero(a) profesional')
+
+        # 2. Excel de cursos (como Mallas_Activas_Consolidadas.xlsx) creando Programa automáticamente
+        wb_c = Workbook()
+        ws_c = wb_c.active
+        ws_c.append(['Nombre del programa', 'Semestre', 'codigo_curso', 'Curso', 'Creditos'])
+        ws_c.append(['ADMINISTRACIÓN DE EMPRESAS', 3, '5364', 'ÁLGEBRA Y TRIGONOMETRÍA', 3])
+        ws_c.append(['ADMINISTRACIÓN DE EMPRESAS', 1, '5362', 'PROCESOS COMUNICATIVOS I', 2])
+        buf_c = io.BytesIO()
+        wb_c.save(buf_c)
+        buf_c.seek(0)
+
+        upload_c = SimpleUploadedFile(
+            'cursos.xlsx', buf_c.read(),
+            content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+        )
+        resp_imp_c = self.client.post(reverse('materias:importar'), {'archivo_excel': upload_c})
+        self.assertEqual(resp_imp_c.status_code, 200)
+        c1 = Materia.objects.get(codigo='5364')
+        self.assertEqual(c1.semestre, 3)
+        self.assertEqual(c1.creditos, 3)
+        self.assertIsNotNone(c1.programa)
+        self.assertEqual(c1.programa.nombre, 'ADMINISTRACIÓN DE EMPRESAS')
 
