@@ -97,6 +97,7 @@ def asignacion_lista(request):
     tipo_espacio = request.GET.get('tipo_espacio', '').strip()
     dia = request.GET.get('dia', '').strip()
     jornada = request.GET.get('jornada', '').strip()
+    malla = request.GET.get('malla', '').strip()
 
     asignaciones_qs = Asignacion.objects.select_related(
         'profesor', 'materia', 'materia__programa', 'espacio', 'espacio__sede', 'creado_por'
@@ -121,6 +122,8 @@ def asignacion_lista(request):
         asignaciones_qs = asignaciones_qs.filter(espacio__tipo=tipo_espacio)
     if dia:
         asignaciones_qs = asignaciones_qs.filter(dia_semana=dia)
+    if malla:
+        asignaciones_qs = asignaciones_qs.filter(materia__tipo_malla=malla)
 
     asignaciones_list = list(asignaciones_qs)
     if jornada:
@@ -134,6 +137,9 @@ def asignacion_lista(request):
     periodos = list(
         Asignacion.objects.values_list('periodo', flat=True).distinct().order_by('-periodo')
     )
+    mallas = list(
+        Materia.objects.exclude(tipo_malla='').values_list('tipo_malla', flat=True).distinct().order_by('tipo_malla')
+    )
 
     return render(request, 'asignaciones/asignacion_lista.html', {
         'asignaciones': asignaciones_list,
@@ -144,7 +150,9 @@ def asignacion_lista(request):
         'tipo_espacio_filtro': tipo_espacio,
         'dia_filtro': dia,
         'jornada_filtro': jornada,
+        'malla_filtro': malla,
         'periodos': periodos,
+        'mallas': mallas,
         'areas': Asignacion.AREA_CHOICES,
         'tipos_espacio': EspacioFisico.TIPO_CHOICES,
         'dias': Asignacion.DIA_CHOICES,
@@ -419,7 +427,7 @@ def horario_docente_detalle(request, profesor_id):
     })
 
 
-@login_required_custom
+@asignacion_required
 def horario_espacios(request):
     """Vista de ocupación semanal de Aulas y Laboratorios."""
     periodo = request.GET.get('periodo', '').strip()
@@ -462,7 +470,7 @@ def horario_espacios(request):
     })
 
 
-@login_required_custom
+@asignacion_required
 def horario_espacio_detalle(request, espacio_id):
     """Detalle del horario semanal ocupado en un Aula o Laboratorio específico."""
     espacio = get_object_or_404(EspacioFisico.objects.select_related('sede'), pk=espacio_id)

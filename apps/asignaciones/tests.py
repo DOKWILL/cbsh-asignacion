@@ -20,6 +20,7 @@ class AsignacionAcademicaTests(TestCase):
         self.rol_exactas = Rol.objects.create(nombre=Rol.CIENCIAS_EXACTAS)
         self.rol_naturales = Rol.objects.create(nombre=Rol.CIENCIAS_NATURALES)
         self.rol_labs = Rol.objects.create(nombre=Rol.LABORATORIOS)
+        self.rol_asistente = Rol.objects.create(nombre=Rol.ASISTENTE)
 
         self.admin = Usuario.objects.create_superuser(
             username='admin_t', password='password123', email='a@u.co', rol=self.rol_admin
@@ -32,6 +33,9 @@ class AsignacionAcademicaTests(TestCase):
         )
         self.coord_labs = Usuario.objects.create_user(
             username='labs_t', password='password123', email='l@u.co', rol=self.rol_labs
+        )
+        self.asistente = Usuario.objects.create_user(
+            username='asistente_t', password='password123', email='as@u.co', rol=self.rol_asistente
         )
 
         self.sede = Sede.objects.create(nombre='Sede Principal', direccion='Cra 54')
@@ -464,4 +468,55 @@ class AsignacionAcademicaTests(TestCase):
         e_lab = EspacioFisico.objects.get(nombre='Lab. Bioquímica', sede__nombre='Sede Cúcuta')
         self.assertEqual(e_lab.tipo, EspacioFisico.TIPO_LABORATORIO)
         self.assertEqual(e_lab.capacidad, 22)
+
+    def test_rol_asistente_y_consolidado_profesores_excel_pdf(self):
+        self.client.force_login(self.asistente)
+
+        # Permitido: Reportes, Profesores lista, Editar profesor, Consolidado Profesores Excel/PDF
+        self.assertEqual(self.client.get(reverse('reportes:panel')).status_code, 200)
+        self.assertEqual(self.client.get(reverse('profesores:lista')).status_code, 200)
+        self.assertEqual(self.client.get(reverse('profesores:editar', args=[self.prof1.pk])).status_code, 200)
+
+        resp_edit = self.client.post(reverse('profesores:editar', args=[self.prof1.pk]), {
+            'nombres': 'Dr. Carlos Mendoza Actualizado',
+            'tipo_documento': Profesor.TIPO_DOC_CC,
+            'identificacion': self.prof1.identificacion,
+            'area': Profesor.AREA_CIENCIAS_EXACTAS,
+            'tipo_vinculacion': Profesor.VINC_TC_PLANTA,
+            'nivel_formacion': Profesor.FORM_DOCTOR,
+            'categoria_894_833': Profesor.CAT_SENIOR,
+            'especialidad': 'Física',
+            'telefono': '3001234567',
+            'correo': 'cmendoza@unisimon.edu.co',
+            'activo': True,
+        })
+        self.assertEqual(resp_edit.status_code, 302)
+        self.prof1.refresh_from_db()
+        self.assertEqual(self.prof1.nombres, 'Dr. Carlos Mendoza Actualizado')
+
+        r_xlsx = self.client.get(reverse('reportes:profesores_excel'))
+        self.assertEqual(r_xlsx.status_code, 200)
+        self.assertTrue(r_xlsx.content.startswith(b'PK'))
+
+        r_pdf = self.client.get(reverse('reportes:profesores_pdf'))
+        self.assertEqual(r_pdf.status_code, 200)
+        self.assertTrue(r_pdf.content.startswith(b'%PDF'))
+
+        # Bloqueado para Asistente: asignaciones, crear/eliminar/importar profesores, cursos, programas, espacios, usuarios
+        bloqueadas = [
+            reverse('asignaciones:lista'),
+            reverse('asignaciones:crear'),
+            reverse('asignaciones:horario_espacios'),
+            reverse('profesores:crear'),
+            reverse('profesores:importar'),
+            reverse('profesores:eliminar', args=[self.prof1.pk]),
+            reverse('materias:lista'),
+            reverse('materias:programa_lista'),
+            reverse('espacios:espacio_lista'),
+            reverse('espacios:sede_lista'),
+            reverse('auth_app:usuario_lista'),
+        ]
+        for url in bloqueadas:
+            resp = self.client.get(url)
+            self.assertEqual(resp.status_code, 302, f'Asistente NO debería poder entrar a {url}')
 

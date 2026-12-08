@@ -29,7 +29,7 @@
                         <td>{{ u.get_full_name|default:"-" }}</td>
                         <td>{{ u.email|default:"-" }}</td>
                         <td>
-                            <span class="badge {% if u.es_admin %}bg-dark{% elif u.es_ciencias_exactas %}bg-primary{% elif u.es_ciencias_naturales %}bg-success{% else %}bg-warning text-dark{% endif %}">
+                            <span class="badge {% if u.es_admin %}bg-dark{% elif u.es_ciencias_exactas %}bg-primary{% elif u.es_ciencias_naturales %}bg-success{% elif u.es_asistente %}bg-info text-dark{% else %}bg-warning text-dark{% endif %}">
                                 {{ u.rol|default:"Sin rol" }}
                             </span>
                         </td>

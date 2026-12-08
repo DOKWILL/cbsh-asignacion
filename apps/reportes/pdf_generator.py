@@ -294,3 +294,96 @@ def generar_pdf_horario_profesor(profesor, asignaciones, periodo_texto='Todos lo
     doc.build(elements)
     buffer.seek(0)
     return buffer
+
+
+def generar_pdf_consolidado_profesores(profesores_info, filtros_texto='Todos los profesores', buffer=None):
+    """Genera el Consolidado General de Profesores en PDF horizontal."""
+    if buffer is None:
+        buffer = io.BytesIO()
+
+    doc = SimpleDocTemplate(
+        buffer,
+        pagesize=landscape(letter),
+        rightMargin=0.8 * cm,
+        leftMargin=0.8 * cm,
+        topMargin=0.8 * cm,
+        bottomMargin=0.8 * cm,
+    )
+    styles = getSampleStyleSheet()
+    elements = []
+
+    _encabezado_institucional(elements, styles, 'Consolidado General de Profesores')
+
+    info_style = ParagraphStyle('InfoP', parent=styles['Normal'], fontSize=8.5, spaceAfter=2)
+    cell_style = ParagraphStyle('CellP', parent=styles['Normal'], fontSize=6.8, leading=8.5, alignment=TA_LEFT)
+    cell_center = ParagraphStyle('CellPC', parent=styles['Normal'], fontSize=6.8, leading=8.5, alignment=TA_CENTER)
+
+    info_table = Table([
+        [
+            Paragraph(f'<b>Filtros:</b> {filtros_texto}', info_style),
+            Paragraph(f'<b>Total profesores:</b> {len(profesores_info)} &nbsp;|&nbsp; <b>Fecha:</b> {date.today().strftime("%d/%m/%Y")}', info_style),
+        ]
+    ], colWidths=[doc.width * 0.65, doc.width * 0.35])
+    info_table.setStyle(TableStyle([
+        ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+        ('BOTTOMPADDING', (0, 0), (-1, -1), 6),
+    ]))
+    elements.append(info_table)
+
+    headers = [
+        '#', 'Nombres y Apellidos', 'Documento', 'Área',
+        'Vinculación', 'Formación', 'Cat. 894-833',
+        'Contacto', 'Carga Sem.', 'Estado'
+    ]
+    table_data = [headers]
+
+    if not profesores_info:
+        table_data.append(['', 'No hay profesores para los filtros seleccionados.', '', '', '', '', '', '', '', ''])
+    else:
+        for idx, item in enumerate(profesores_info, 1):
+            p = item['profesor']
+            h, m = item['horas'], item['minutos']
+            horas_str = f"{h}h {m:02d}m" if m else f"{h}h"
+            contacto = '<br/>'.join(v for v in [p.correo, p.telefono] if v) or '-'
+            table_data.append([
+                str(idx),
+                Paragraph(f"<b>{p.nombres}</b>", cell_style),
+                Paragraph(p.documento_completo, cell_center),
+                Paragraph(p.get_area_display(), cell_style),
+                Paragraph(p.get_tipo_vinculacion_display(), cell_center),
+                Paragraph(p.get_nivel_formacion_display(), cell_center),
+                Paragraph(p.get_categoria_894_833_display(), cell_center),
+                Paragraph(contacto, cell_style),
+                Paragraph(f"{horas_str}<br/>({item['bloques']} blq)", cell_center),
+                'Activo' if p.activo else 'Inactivo',
+            ])
+
+    col_widths = [
+        0.28*inch, 1.55*inch, 0.90*inch, 1.85*inch,
+        0.75*inch, 0.95*inch, 0.80*inch,
+        1.75*inch, 0.72*inch, 0.55*inch
+    ]
+    tabla = Table(table_data, colWidths=col_widths, repeatRows=1)
+    tabla.setStyle(TableStyle([
+        ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#09843B')),
+        ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
+        ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+        ('FONTSIZE', (0, 0), (-1, 0), 7.0),
+        ('ALIGN', (0, 0), (-1, 0), 'CENTER'),
+        ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+        ('FONTNAME', (0, 1), (-1, -1), 'Helvetica'),
+        ('FONTSIZE', (0, 1), (-1, -1), 6.8),
+        ('ALIGN', (0, 1), (0, -1), 'CENTER'),
+        ('ALIGN', (9, 1), (9, -1), 'CENTER'),
+        ('GRID', (0, 0), (-1, -1), 0.4, colors.HexColor('#cccccc')),
+        ('LINEBELOW', (0, 0), (-1, 0), 1.2, colors.HexColor('#065C28')),
+        ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, colors.HexColor('#f4f8f6')]),
+        ('TOPPADDING', (0, 0), (-1, -1), 3.5),
+        ('BOTTOMPADDING', (0, 0), (-1, -1), 3.5),
+    ]))
+    elements.append(tabla)
+
+    _pie_pagina(elements, styles)
+    doc.build(elements)
+    buffer.seek(0)
+    return buffer

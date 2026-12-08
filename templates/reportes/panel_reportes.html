@@ -15,6 +15,34 @@
     </div>
 </div>
 
+<!-- Sección: Consolidado General de Profesores -->
+<div class="card mb-4 border-success">
+    <div class="card-header bg-light fw-bold">
+        <i class="fas fa-user-tie text-success me-2"></i> Consolidado General de Profesores (Excel y PDF)
+    </div>
+    <div class="card-body">
+        <div class="row g-2 align-items-end">
+            <div class="col-md-6">
+                <label class="form-label small fw-semibold mb-1">Filtrar profesores por Área (opcional)</label>
+                <select id="select-area-profesores" class="form-select">
+                    <option value="">Todas las áreas</option>
+                    {% for val, lbl in profesores_areas %}
+                    <option value="{{ val }}">{{ lbl }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-6 d-flex flex-wrap gap-2">
+                <button type="button" id="btn-consolidado-prof-excel" class="btn btn-success flex-grow-1">
+                    <i class="fas fa-file-excel me-1"></i> Descargar Consolidado Excel
+                </button>
+                <button type="button" id="btn-consolidado-prof-pdf" class="btn btn-danger flex-grow-1">
+                    <i class="fas fa-file-pdf me-1"></i> Descargar Consolidado PDF
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
 <!-- Sección: Horario Individual por Profesor -->
 <div class="card mb-4 border-primary">
     <div class="card-header bg-light fw-bold">
@@ -103,7 +131,14 @@
                     {% for val, lbl in jornadas %}<option value="{{ val }}" {% if filtros.jornada == val %}selected{% endif %}>{{ lbl }}</option>{% endfor %}
                 </select>
             </div>
-            <div class="col-md-9 d-flex justify-content-between align-items-end mt-3">
+            <div class="col-md-3">
+                <label class="form-label small fw-semibold mb-1">Tipo de Malla</label>
+                <select name="malla" class="form-select form-select-sm">
+                    <option value="">Todas las mallas</option>
+                    {% for ml in mallas %}<option value="{{ ml }}" {% if filtros.malla == ml %}selected{% endif %}>{{ ml }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-md-6 d-flex justify-content-between align-items-end mt-3">
                 <small class="text-muted"><strong>Vista actual:</strong> {{ filtros_texto }} ({{ asignaciones|length }} registro(s))</small>
                 <div class="d-flex gap-2">
                     <a href="{% url 'reportes:panel' %}" class="btn btn-outline-secondary btn-sm"><i class="fas fa-undo me-1"></i> Limpiar filtros</a>
@@ -125,6 +160,7 @@
                         <th>Periodo</th>
                         <th>Código</th>
                         <th>Curso</th>
+                        <th>Malla</th>
                         <th>Grupo</th>
                         <th>Coordinación</th>
                         <th>Profesor</th>
@@ -144,10 +180,14 @@
                         <td>
                             <strong>{{ a.materia.nombre }}</strong>
                             <br><small class="text-muted">
-                                {% if a.materia.programa %}{{ a.materia.programa.nombre }}{% endif %}
-                                {% if a.materia.tipo_malla %} · {{ a.materia.tipo_malla }}{% endif %}
-                                · Sem. {{ a.materia.semestre }}
+                                {% if a.materia.programa %}{{ a.materia.programa.nombre }} · {% endif %}
+                                Sem. {{ a.materia.semestre }}
                             </small>
+                        </td>
+                        <td>
+                            {% if a.materia.tipo_malla %}
+                            <span class="badge bg-light text-dark border">{{ a.materia.tipo_malla }}</span>
+                            {% else %}<span class="text-muted">-</span>{% endif %}
                         </td>
                         <td>{{ a.grupo|default:"-" }}</td>
                         <td><span class="badge {{ a.area_badge_class }}">{{ a.get_area_coordinacion_display }}</span></td>
@@ -169,7 +209,7 @@
                         </td>
                     </tr>
                     {% empty %}
-                    <tr><td colspan="12" class="text-center text-muted py-4">No hay asignaciones que coincidan con los filtros seleccionados.</td></tr>
+                    <tr><td colspan="13" class="text-center text-muted py-4">No hay asignaciones que coincidan con los filtros seleccionados.</td></tr>
                     {% endfor %}
                 </tbody>
             </table>
@@ -206,6 +246,14 @@ $(document).ready(function(){
     document.getElementById('btn-ver-horario-prof').addEventListener('click', () => irAReporteProfesor('ver'));
     document.getElementById('btn-excel-prof').addEventListener('click', () => irAReporteProfesor('excel'));
     document.getElementById('btn-pdf-prof').addEventListener('click', () => irAReporteProfesor('pdf'));
+
+    function descargarConsolidadoProfesores(formato) {
+        const area = document.getElementById('select-area-profesores').value;
+        const qs = area ? `?area=${encodeURIComponent(area)}` : '';
+        window.location.href = `/reportes/profesores/${formato}/${qs}`;
+    }
+    document.getElementById('btn-consolidado-prof-excel').addEventListener('click', () => descargarConsolidadoProfesores('excel'));
+    document.getElementById('btn-consolidado-prof-pdf').addEventListener('click', () => descargarConsolidadoProfesores('pdf'));
 });
 </script>
 {% endblock %}

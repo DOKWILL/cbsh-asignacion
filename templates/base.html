@@ -38,34 +38,39 @@
                 </a>
             </li>
 
-            <li class="menu-header">Asignación y Horarios</li>
+            <li class="menu-header">{% if user.puede_asignar %}Asignación y Horarios{% else %}Reportes y Horarios{% endif %}</li>
+            {% if user.puede_asignar %}
             <li class="menu-item">
                 <a href="{% url 'asignaciones:lista' %}" class="{% if request.resolver_match.app_name == 'asignaciones' and request.resolver_match.url_name in 'lista,crear,editar,eliminar' %}active{% endif %}">
                     <i class="fas fa-calendar-check"></i> Asignaciones
                 </a>
             </li>
+            {% endif %}
             <li class="menu-item">
                 <a href="{% url 'asignaciones:horario_docentes' %}" class="{% if request.resolver_match.url_name == 'horario_docentes' or request.resolver_match.url_name == 'horario_docente_detalle' %}active{% endif %}">
                     <i class="fas fa-chalkboard-teacher"></i> Horario por Profesor
                 </a>
             </li>
+            {% if user.puede_asignar %}
             <li class="menu-item">
                 <a href="{% url 'asignaciones:horario_espacios' %}" class="{% if request.resolver_match.url_name == 'horario_espacios' or request.resolver_match.url_name == 'horario_espacio_detalle' %}active{% endif %}">
                     <i class="fas fa-flask"></i> Horario Aulas y Labs
                 </a>
             </li>
+            {% endif %}
             <li class="menu-item">
                 <a href="{% url 'reportes:panel' %}" class="{% if request.resolver_match.app_name == 'reportes' %}active{% endif %}">
                     <i class="fas fa-file-export"></i> Reportes (PDF/Excel)
                 </a>
             </li>
 
-            <li class="menu-header">{% if user.es_admin %}Catálogos (Admin){% else %}Catálogos (Consulta){% endif %}</li>
+            <li class="menu-header">{% if user.es_admin %}Catálogos (Admin){% elif user.es_asistente %}Profesores{% else %}Catálogos (Consulta){% endif %}</li>
             <li class="menu-item">
                 <a href="{% url 'profesores:lista' %}" class="{% if request.resolver_match.app_name == 'profesores' %}active{% endif %}">
                     <i class="fas fa-user-tie"></i> Profesores
                 </a>
             </li>
+            {% if not user.es_asistente %}
             <li class="menu-item">
                 <a href="{% url 'materias:programa_lista' %}" class="{% if request.resolver_match.app_name == 'materias' and 'programa' in request.resolver_match.url_name %}active{% endif %}">
                     <i class="fas fa-project-diagram"></i> Programas
@@ -86,6 +91,7 @@
                     <i class="fas fa-door-open"></i> Aulas y Laboratorios
                 </a>
             </li>
+            {% endif %}
 
             {% if user.es_admin %}
             <li class="menu-header">Sistema</li>
@@ -121,7 +127,7 @@
             <div class="topbar-user">
                 <i class="fas fa-user-circle"></i>
                 <span>{{ user.get_full_name|default:user.username }}</span>
-                <span class="badge {% if user.es_admin %}bg-dark{% elif user.es_ciencias_exactas %}bg-primary{% elif user.es_ciencias_naturales %}bg-success{% else %}bg-warning text-dark{% endif %}" style="font-size:0.68rem;">
+                <span class="badge {% if user.es_admin %}bg-dark{% elif user.es_ciencias_exactas %}bg-primary{% elif user.es_ciencias_naturales %}bg-success{% elif user.es_asistente %}bg-info text-dark{% else %}bg-warning text-dark{% endif %}" style="font-size:0.68rem;">
                     {{ user.rol|default:"Admin" }}
                 </span>
             </div>

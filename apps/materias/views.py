@@ -7,14 +7,14 @@ from django.db.models import Q, ProtectedError
 from .models import Programa, Materia
 from .forms import ProgramaForm, MateriaForm
 from .excel_importer import importar_cursos_desde_excel, generar_plantilla_cursos_excel
-from apps.auth_app.decorators import admin_required, login_required_custom
+from apps.auth_app.decorators import admin_required, asignacion_required
 
 
 # ==============================================================================
 # PROGRAMAS
 # ==============================================================================
 
-@login_required_custom
+@asignacion_required
 def programa_lista(request):
     programas = Programa.objects.all()
     return render(request, 'materias/programa_lista.html', {'programas': programas})
@@ -87,7 +87,7 @@ def _mallas_sugeridas():
     return sorted(set(MALLAS_BASE + existentes))
 
 
-@login_required_custom
+@asignacion_required
 def materia_lista(request):
     query = request.GET.get('q', '')
     programa_id = request.GET.get('programa', '')

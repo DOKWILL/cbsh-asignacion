@@ -63,3 +63,23 @@ def asignacion_required(view_func):
             return redirect('dashboard:index')
         return view_func(request, *args, **kwargs)
     return wrapper
+
+
+def admin_o_asistente_required(view_func):
+    """Permite acceso a Administrador y Asistente (ej. edición de profesores)."""
+    @wraps(view_func)
+    def wrapper(request, *args, **kwargs):
+        if not request.user.is_authenticated:
+            messages.warning(request, 'Debe iniciar sesión para acceder.')
+            return redirect('auth_app:login')
+        if request.user.bloqueado:
+            messages.error(request, 'Su cuenta ha sido bloqueada.')
+            return redirect('auth_app:login')
+        if request.user.debe_cambiar_password and request.resolver_match.url_name != 'mi_password':
+            messages.warning(request, 'Debe cambiar su contraseña antes de continuar.')
+            return redirect('auth_app:mi_password')
+        if not request.user.puede_editar_profesores:
+            messages.error(request, 'No tiene permisos para editar profesores.')
+            return redirect('dashboard:index')
+        return view_func(request, *args, **kwargs)
+    return wrapper

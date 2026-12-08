@@ -316,3 +316,96 @@ def generar_excel_horario_profesor(profesor, asignaciones, periodo_texto='Todos 
     wb.save(buffer)
     buffer.seek(0)
     return buffer
+
+
+def generar_excel_consolidado_profesores(profesores_info, filtros_texto='Todos los profesores', buffer=None):
+    """Genera el Consolidado General de Profesores en Excel."""
+    if buffer is None:
+        buffer = io.BytesIO()
+
+    est = _estilos_base()
+    wb = Workbook()
+    ws = wb.active
+    ws.title = 'Consolidado Profesores'
+
+    ws.merge_cells('A1:N1')
+    ws['A1'] = 'UNIVERSIDAD SIMÓN BOLÍVAR'
+    ws['A1'].font = est['titulo']
+    ws['A1'].alignment = est['center']
+
+    ws.merge_cells('A2:N2')
+    ws['A2'] = 'CONSOLIDADO DE PROFESORES — CBSH'
+    ws['A2'].font = est['subtitulo']
+    ws['A2'].alignment = est['center']
+
+    ws['A4'] = 'Filtros:'
+    ws['A4'].font = est['info_bold']
+    ws.merge_cells('B4:I4')
+    ws['B4'] = filtros_texto
+    ws['B4'].font = est['info']
+
+    ws['K4'] = 'Fecha:'
+    ws['K4'].font = est['info_bold']
+    ws['L4'] = date.today().strftime('%d/%m/%Y')
+    ws['L4'].font = est['info']
+
+    ws['M4'] = 'Total:'
+    ws['M4'].font = est['info_bold']
+    ws['N4'] = len(profesores_info)
+    ws['N4'].font = est['info_bold']
+
+    headers = [
+        '#', 'Nombres y Apellidos', 'Tipo Doc.', 'N° Documento', 'Área',
+        'Tipo de Vinculación', 'Nivel de Formación', 'Categoría 894-833',
+        'Especialidad', 'Teléfono', 'Correo Electrónico',
+        'Bloques Asignados', 'Horas Semanales', 'Estado'
+    ]
+    header_row = 6
+    for col, title in enumerate(headers, 1):
+        cell = ws.cell(row=header_row, column=col, value=title)
+        cell.font = est['th_font']
+        cell.fill = est['th_fill']
+        cell.alignment = est['center']
+        cell.border = est['border']
+    ws.row_dimensions[header_row].height = 24
+
+    row = header_row
+    for idx, item in enumerate(profesores_info, 1):
+        row += 1
+        p = item['profesor']
+        h, m = item['horas'], item['minutos']
+        horas_str = f"{h}h {m:02d}min" if m else f"{h}h"
+        vals = [
+            idx,
+            p.nombres,
+            p.get_tipo_documento_display(),
+            p.identificacion,
+            p.get_area_display(),
+            p.get_tipo_vinculacion_display(),
+            p.get_nivel_formacion_display(),
+            p.get_categoria_894_833_display(),
+            p.especialidad or '-',
+            p.telefono or '-',
+            p.correo or '-',
+            item['bloques'],
+            horas_str,
+            'Activo' if p.activo else 'Inactivo',
+        ]
+        for col, val in enumerate(vals, 1):
+            cell = ws.cell(row=row, column=col, value=val)
+            cell.font = est['info']
+            cell.border = est['border']
+            cell.alignment = est['center'] if col in (1, 3, 4, 6, 8, 10, 12, 13, 14) else est['left']
+            if idx % 2 == 0:
+                cell.fill = est['alt_fill']
+
+    col_widths = [5, 32, 10, 16, 36, 18, 22, 18, 22, 15, 28, 14, 15, 11]
+    for i, width in enumerate(col_widths, 1):
+        ws.column_dimensions[get_column_letter(i)].width = width
+
+    ws.freeze_panes = 'A7'
+    ws.auto_filter.ref = f"A6:N{max(6, row)}"
+
+    wb.save(buffer)
+    buffer.seek(0)
+    return buffer

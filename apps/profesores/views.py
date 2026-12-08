@@ -7,7 +7,7 @@ from django.db.models import Q, ProtectedError
 from .models import Profesor
 from .forms import ProfesorForm
 from .excel_importer import importar_profesores_desde_excel, generar_plantilla_profesores_excel
-from apps.auth_app.decorators import admin_required, login_required_custom
+from apps.auth_app.decorators import admin_required, admin_o_asistente_required, login_required_custom
 
 
 @login_required_custom
@@ -46,7 +46,7 @@ def profesor_crear(request):
     })
 
 
-@admin_required
+@admin_o_asistente_required
 def profesor_editar(request, pk):
     profesor = get_object_or_404(Profesor, pk=pk)
     if request.method == 'POST':

@@ -12,11 +12,21 @@ from django.http import HttpResponse
 
 from apps.asignaciones.models import Asignacion
 from apps.asignaciones.jornadas import JORNADA_FILTER_CHOICES, JORNADAS_BY_CODE
+from apps.asignaciones.views import calcular_horas_asignaciones
 from apps.profesores.models import Profesor
+from apps.materias.models import Materia
 from apps.espacios.models import Sede, EspacioFisico
 from apps.auth_app.decorators import login_required_custom
-from .excel_generator import generar_excel_general, generar_excel_horario_profesor
-from .pdf_generator import generar_pdf_general, generar_pdf_horario_profesor
+from .excel_generator import (
+    generar_excel_general,
+    generar_excel_horario_profesor,
+    generar_excel_consolidado_profesores,
+)
+from .pdf_generator import (
+    generar_pdf_general,
+    generar_pdf_horario_profesor,
+    generar_pdf_consolidado_profesores,
+)
 
 
 def _filtrar_asignaciones_reporte(request):
@@ -28,6 +38,7 @@ def _filtrar_asignaciones_reporte(request):
     tipo_espacio = request.GET.get('tipo_espacio', '').strip()
     dia = request.GET.get('dia', '').strip()
     jornada = request.GET.get('jornada', '').strip()
+    malla = request.GET.get('malla', '').strip()
 
     qs = Asignacion.objects.filter(activa=True).select_related(
         'profesor', 'materia', 'materia__programa', 'espacio', 'espacio__sede', 'creado_por'
@@ -59,6 +70,9 @@ def _filtrar_asignaciones_reporte(request):
         qs = qs.filter(dia_semana=dia)
         dia_label = dict(Asignacion.DIA_CHOICES).get(dia, dia)
         partes.append(f'Día: {dia_label}')
+    if malla:
+        qs = qs.filter(materia__tipo_malla=malla)
+        partes.append(f'Malla: {malla}')
 
     asignaciones = list(qs)
     if jornada:
@@ -75,6 +89,7 @@ def _filtrar_asignaciones_reporte(request):
         'tipo_espacio': tipo_espacio,
         'dia': dia,
         'jornada': jornada,
+        'malla': malla,
     }
     return asignaciones, filtros_texto, filtros_dict
 
@@ -87,6 +102,9 @@ def panel_reportes(request):
     periodos = list(
         Asignacion.objects.values_list('periodo', flat=True).distinct().order_by('-periodo')
     )
+    mallas = list(
+        Materia.objects.exclude(tipo_malla='').values_list('tipo_malla', flat=True).distinct().order_by('tipo_malla')
+    )
     profesores = Profesor.objects.filter(activo=True).order_by('nombres')
     sedes = Sede.objects.filter(activa=True).order_by('nombre')
 
@@ -96,7 +114,9 @@ def panel_reportes(request):
         'filtros': filtros,
         'query_string': request.GET.urlencode(),
         'periodos': periodos,
+        'mallas': mallas,
         'profesores': profesores,
+        'profesores_areas': Profesor.AREA_CHOICES,
         'sedes': sedes,
         'areas': Asignacion.AREA_CHOICES,
         'tipos_espacio': EspacioFisico.TIPO_CHOICES,
@@ -177,5 +197,58 @@ def descargar_profesor_pdf(request, profesor_id):
     safe_name = profesor.identificacion.replace(' ', '_')
     response = HttpResponse(content, content_type='application/pdf')
     response['Content-Disposition'] = f'attachment; filename="Horario_Profesor_{safe_name}.pdf"'
+    response['Content-Length'] = len(content)
+    return response
+
+
+def _datos_consolidado_profesores(request):
+    """Obtiene la lista de profesores (con carga horaria) filtrada opcionalmente por área."""
+    area = request.GET.get('area', '').strip()
+    qs = Profesor.objects.all().order_by('nombres')
+    if area:
+        qs = qs.filter(area=area)
+        area_lbl = dict(Profesor.AREA_CHOICES).get(area, area)
+        filtros_texto = f'Área: {area_lbl}'
+    else:
+        filtros_texto = 'Todos los profesores registrados'
+
+    datos = []
+    for p in qs:
+        asigs = list(Asignacion.objects.filter(profesor=p, activa=True))
+        h, m, _ = calcular_horas_asignaciones(asigs)
+        datos.append({
+            'profesor': p,
+            'bloques': len(asigs),
+            'horas': h,
+            'minutos': m,
+        })
+    return datos, filtros_texto
+
+
+@login_required_custom
+def descargar_consolidado_profesores_excel(request):
+    datos, filtros_texto = _datos_consolidado_profesores(request)
+    buffer = io.BytesIO()
+    generar_excel_consolidado_profesores(datos, filtros_texto=filtros_texto, buffer=buffer)
+    content = buffer.getvalue()
+
+    response = HttpResponse(
+        content,
+        content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    )
+    response['Content-Disposition'] = 'attachment; filename="Consolidado_Profesores_CBSH.xlsx"'
+    response['Content-Length'] = len(content)
+    return response
+
+
+@login_required_custom
+def descargar_consolidado_profesores_pdf(request):
+    datos, filtros_texto = _datos_consolidado_profesores(request)
+    buffer = io.BytesIO()
+    generar_pdf_consolidado_profesores(datos, filtros_texto=filtros_texto, buffer=buffer)
+    content = buffer.getvalue()
+
+    response = HttpResponse(content, content_type='application/pdf')
+    response['Content-Disposition'] = 'attachment; filename="Consolidado_Profesores_CBSH.pdf"'
     response['Content-Length'] = len(content)
     return response

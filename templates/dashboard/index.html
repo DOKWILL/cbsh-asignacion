@@ -16,9 +16,11 @@
             <option value="{{ p }}" {% if periodo_filtro == p %}selected{% endif %}>Periodo {{ p }}</option>
             {% endfor %}
         </select>
+        {% if user.puede_asignar %}
         <a href="{% url 'asignaciones:crear' %}" class="btn btn-primary btn-sm">
             <i class="fas fa-plus me-1"></i> Nueva Asignación
         </a>
+        {% endif %}
     </form>
 </div>
 
@@ -135,11 +137,13 @@
             </div>
             <div class="card-body">
                 <div class="row g-2">
+                    {% if user.puede_asignar %}
                     <div class="col-md-6">
                         <a href="{% url 'asignaciones:crear' %}" class="btn btn-primary w-100">
                             <i class="fas fa-plus-circle me-1"></i> Nueva Asignación
                         </a>
                     </div>
+                    {% endif %}
                     <div class="col-md-6">
                         <a href="{% url 'asignaciones:horario_docentes' %}" class="btn btn-outline-primary w-100">
                             <i class="fas fa-calendar-week me-1"></i> Ver Horario por Profesor
@@ -150,11 +154,30 @@
                             <i class="fas fa-file-excel me-1"></i> Reportes General (Excel / PDF)
                         </a>
                     </div>
+                    {% if user.puede_asignar %}
                     <div class="col-md-6">
                         <a href="{% url 'asignaciones:horario_espacios' %}" class="btn btn-outline-primary w-100">
                             <i class="fas fa-flask me-1"></i> Ocupación Aulas y Labs
                         </a>
                     </div>
+                    {% endif %}
+                    {% if user.es_asistente %}
+                    <div class="col-md-6">
+                        <a href="{% url 'profesores:lista' %}" class="btn btn-outline-primary w-100">
+                            <i class="fas fa-user-edit me-1"></i> Editar Profesores
+                        </a>
+                    </div>
+                    <div class="col-md-6">
+                        <a href="{% url 'reportes:profesores_excel' %}" class="btn btn-outline-success w-100">
+                            <i class="fas fa-file-excel me-1"></i> Consolidado Profesores (Excel)
+                        </a>
+                    </div>
+                    <div class="col-md-6">
+                        <a href="{% url 'reportes:profesores_pdf' %}" class="btn btn-outline-danger w-100">
+                            <i class="fas fa-file-pdf me-1"></i> Consolidado Profesores (PDF)
+                        </a>
+                    </div>
+                    {% endif %}
                     {% if user.es_admin %}
                     <div class="col-md-6">
                         <a href="{% url 'profesores:crear' %}" class="btn btn-outline-secondary w-100">
@@ -187,7 +210,11 @@
 <div class="card">
     <div class="card-header d-flex justify-content-between align-items-center">
         <span><i class="fas fa-clock text-primary me-2"></i>Últimas Asignaciones Registradas</span>
+        {% if user.puede_asignar %}
         <a href="{% url 'asignaciones:lista' %}" class="btn btn-sm btn-outline-primary">Ver todas</a>
+        {% else %}
+        <a href="{% url 'reportes:panel' %}" class="btn btn-sm btn-outline-primary">Ir a Reportes</a>
+        {% endif %}
     </div>
     <div class="card-body p-0">
         <div class="table-responsive">

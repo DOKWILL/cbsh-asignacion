@@ -17,12 +17,14 @@ class Rol(models.Model):
     CIENCIAS_EXACTAS = 'ciencias_exactas'
     CIENCIAS_NATURALES = 'ciencias_naturales'
     LABORATORIOS = 'laboratorios'
+    ASISTENTE = 'asistente'
 
     CHOICES = [
         (ADMIN, 'Administrador'),
         (CIENCIAS_EXACTAS, 'Ciencias Exactas'),
         (CIENCIAS_NATURALES, 'Ciencias Naturales'),
         (LABORATORIOS, 'Laboratorios'),
+        (ASISTENTE, 'Asistente'),
     ]
 
     COORDINADOR_ROLES = (CIENCIAS_EXACTAS, CIENCIAS_NATURALES, LABORATORIOS)
@@ -84,12 +86,20 @@ class Usuario(AbstractUser):
         return bool(self.rol and self.rol.nombre == Rol.LABORATORIOS)
 
     @property
+    def es_asistente(self):
+        return bool(self.rol and self.rol.nombre == Rol.ASISTENTE)
+
+    @property
     def es_coordinador(self):
         return bool(self.rol and self.rol.nombre in Rol.COORDINADOR_ROLES)
 
     @property
     def puede_asignar(self):
         return self.es_admin or self.es_coordinador
+
+    @property
+    def puede_editar_profesores(self):
+        return self.es_admin or self.es_asistente
 
     @property
     def area_coordinacion_default(self):

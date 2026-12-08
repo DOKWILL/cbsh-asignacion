@@ -7,10 +7,10 @@ from django.db.models import ProtectedError
 from .models import Sede, EspacioFisico
 from .forms import SedeForm, EspacioFisicoForm
 from .excel_importer import importar_espacios_desde_excel, generar_plantilla_espacios_excel
-from apps.auth_app.decorators import admin_required, login_required_custom
+from apps.auth_app.decorators import admin_required, asignacion_required
 
 
-@login_required_custom
+@asignacion_required
 def sede_lista(request):
     sedes = Sede.objects.prefetch_related('espacios').all()
     return render(request, 'espacios/sede_lista.html', {'sedes': sedes})
@@ -63,7 +63,7 @@ def sede_eliminar(request, pk):
     return render(request, 'espacios/sede_confirmar_eliminar.html', {'sede': sede})
 
 
-@login_required_custom
+@asignacion_required
 def espacio_lista(request):
     tipo = request.GET.get('tipo', '')
     sede_id = request.GET.get('sede', '')

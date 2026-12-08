@@ -39,6 +39,7 @@ rol_admin, _ = Rol.objects.get_or_create(nombre=Rol.ADMIN)
 rol_exactas, _ = Rol.objects.get_or_create(nombre=Rol.CIENCIAS_EXACTAS)
 rol_naturales, _ = Rol.objects.get_or_create(nombre=Rol.CIENCIAS_NATURALES)
 rol_labs, _ = Rol.objects.get_or_create(nombre=Rol.LABORATORIOS)
+rol_asistente, _ = Rol.objects.get_or_create(nombre=Rol.ASISTENTE)
 print(f"✓ Roles disponibles: {Rol.objects.count()}")
 
 # 2. CONFIGURACIÓN
@@ -51,12 +52,13 @@ ConfiguracionSistema.objects.update_or_create(
 )
 print("✓ Periodo activo configurado: 2026-2")
 
-# 3. USUARIOS DE PRUEBA (4 ROLES)
+# 3. USUARIOS DE PRUEBA (5 ROLES)
 usuarios_seed = [
     ('admin', 'admin123', 'Administrador', 'General', 'admin@unisimon.edu.co', rol_admin, True),
     ('coord_exactas', 'coord123', 'Coord.', 'Ciencias Exactas', 'exactas@unisimon.edu.co', rol_exactas, False),
     ('coord_naturales', 'coord123', 'Coord.', 'Ciencias Naturales', 'naturales@unisimon.edu.co', rol_naturales, False),
     ('coord_labs', 'coord123', 'Coord.', 'Laboratorios', 'laboratorios@unisimon.edu.co', rol_labs, False),
+    ('asistente', 'asist123', 'Asistente', 'Académico CBSH', 'asistente@unisimon.edu.co', rol_asistente, False),
 ]
 
 usuarios_map = {}

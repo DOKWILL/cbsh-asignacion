@@ -58,6 +58,13 @@
                 </select>
             </div>
             <div class="col-md-2">
+                <label class="form-label small fw-semibold mb-1">Tipo de Malla</label>
+                <select name="malla" class="form-select form-select-sm">
+                    <option value="">Todas las mallas</option>
+                    {% for ml in mallas %}<option value="{{ ml }}" {% if malla_filtro == ml %}selected{% endif %}>{{ ml }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-md-2">
                 <label class="form-label small fw-semibold mb-1">Buscar</label>
                 <input type="text" name="q" value="{{ query }}" class="form-control form-control-sm" placeholder="Código, profe, aula...">
             </div>
@@ -99,6 +106,7 @@
                     <tr>
                         <th>#</th>
                         <th>Curso (Código)</th>
+                        <th>Malla</th>
                         <th>Grupo</th>
                         <th>Coordinación</th>
                         <th>Profesor</th>
@@ -120,9 +128,13 @@
                             <strong>{{ asig.materia.nombre }}</strong>
                             <br><small class="text-muted">
                                 {% if asig.materia.programa %}{{ asig.materia.programa.nombre }} · {% endif %}
-                                {% if asig.materia.tipo_malla %}<span class="badge bg-light text-dark border">{{ asig.materia.tipo_malla }}</span> · {% endif %}
                                 Sem. {{ asig.materia.semestre }}
                             </small>
+                        </td>
+                        <td>
+                            {% if asig.materia.tipo_malla %}
+                            <span class="badge bg-light text-dark border">{{ asig.materia.tipo_malla }}</span>
+                            {% else %}<span class="text-muted">-</span>{% endif %}
                         </td>
                         <td>{{ asig.grupo|default:"-" }}</td>
                         <td>
@@ -165,7 +177,7 @@
                         </td>
                     </tr>
                     {% empty %}
-                    <tr><td colspan="12" class="text-center text-muted py-4">No hay asignaciones registradas.</td></tr>
+                    <tr><td colspan="13" class="text-center text-muted py-4">No hay asignaciones registradas.</td></tr>
                     {% endfor %}
                 </tbody>
             </table>
