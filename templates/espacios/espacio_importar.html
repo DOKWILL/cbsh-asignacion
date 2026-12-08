@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% block title %}Importar Aulas y Laboratorios desde Excel{% endblock %}
+{% block page_title %}Importación Masiva de Aulas y Laboratorios{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h2><i class="fas fa-file-excel text-success"></i> Importar Aulas y Laboratorios desde Excel</h2>
+    <div class="d-flex gap-2">
+        <a href="{% url 'espacios:espacio_plantilla_excel' %}" class="btn btn-outline-success">
+            <i class="fas fa-download me-1"></i> Descargar Plantilla Excel
+        </a>
+        <a href="{% url 'espacios:espacio_lista' %}" class="btn btn-outline-primary">
+            <i class="fas fa-arrow-left me-1"></i> Volver
+        </a>
+    </div>
+</div>
+
+<div class="row g-4">
+    <div class="col-lg-6">
+        <div class="card">
+            <div class="card-header fw-bold"><i class="fas fa-upload text-primary me-2"></i>Cargar archivo (.xlsx)</div>
+            <div class="card-body">
+                <form method="post" enctype="multipart/form-data">
+                    {% csrf_token %}
+                    <div class="mb-3">
+                        <label for="archivo_excel" class="form-label fw-semibold">Seleccione el archivo Excel de Aulas y Laboratorios</label>
+                        <input type="file" name="archivo_excel" id="archivo_excel" class="form-control" accept=".xlsx" required>
+                        <div class="form-text">
+                            Si el espacio (mismo nombre y sede) ya existe, sus datos se actualizarán automáticamente sin duplicar.
+                        </div>
+                    </div>
+                    <div class="row g-3 mb-4">
+                        <div class="col-md-7">
+                            <label for="sede_default" class="form-label fw-semibold">Sede por defecto (opcional)</label>
+                            <select name="sede_default" id="sede_default" class="form-select">
+                                <option value="">-- Usar la columna Sede del Excel --</option>
+                                {% for s in sedes %}
+                                <option value="{{ s.pk }}">{{ s.nombre }}</option>
+                                {% endfor %}
+                            </select>
+                            <div class="form-text">Solo se usa si el archivo no incluye columna <code>Sede</code>. Si la trae, las sedes nuevas se crean solas.</div>
+                        </div>
+                        <div class="col-md-5">
+                            <label for="tipo_default" class="form-label fw-semibold">Tipo por defecto</label>
+                            <select name="tipo_default" id="tipo_default" class="form-select">
+                                {% for val, lbl in tipos %}
+                                <option value="{{ val }}">{{ lbl }}</option>
+                                {% endfor %}
+                            </select>
+                            <div class="form-text">Se usa si no hay columna <code>Tipo</code>.</div>
+                        </div>
+                    </div>
+                    <button type="submit" class="btn btn-success btn-lg w-100">
+                        <i class="fas fa-file-import me-2"></i> Importar Aulas y Laboratorios
+                    </button>
+                </form>
+
+                {% if resultado and resultado.ok %}
+                <hr>
+                <div class="alert alert-success mb-0">
+                    <h6 class="fw-bold mb-2"><i class="fas fa-check-circle me-1"></i> Resumen de Importación</h6>
+                    <ul class="mb-0">
+                        <li><strong>Espacios creados:</strong> {{ resultado.creados }}</li>
+                        <li><strong>Espacios actualizados:</strong> {{ resultado.actualizados }}</li>
+                        <li><strong>Sedes creadas automáticamente:</strong> {{ resultado.sedes_creadas }}</li>
+                        <li><strong>Filas vacías / omitidas:</strong> {{ resultado.omitidos }}</li>
+                    </ul>
+                    {% if resultado.advertencias %}
+                    <hr class="my-2">
+                    <small class="fw-bold">Observaciones:</small>
+                    <ul class="small mb-0">
+                        {% for adv in resultado.advertencias %}<li>{{ adv }}</li>{% endfor %}
+                    </ul>
+                    {% endif %}
+                </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-6">
+        <div class="card">
+            <div class="card-header fw-bold"><i class="fas fa-info-circle text-primary me-2"></i>Columnas reconocidas automáticamente</div>
+            <div class="card-body small">
+                <p class="text-muted">El importador detecta automáticamente la fila de encabezados y reconoce:</p>
+                <ul class="mb-2">
+                    <li><strong>Obligatoria:</strong> <code>Nombre del espacio</code> (o <code>Aula</code>, <code>Salón</code>, <code>Laboratorio</code>, <code>Espacio</code>).</li>
+                    <li><strong>Opcionales:</strong> <code>Sede</code> (se crea automáticamente si no existe), <code>Tipo</code> (<code>Aula</code> o <code>Laboratorio</code>; si el nombre contiene <em>Lab</em> se detecta automáticamente como Laboratorio), <code>Capacidad</code> (por defecto 30) y <code>Descripción / Equipamiento</code>.</li>
+                </ul>
+                <a href="{% url 'espacios:espacio_plantilla_excel' %}" class="btn btn-sm btn-outline-success mt-2">
+                    <i class="fas fa-file-excel me-1"></i> Descargar plantilla de ejemplo
+                </a>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

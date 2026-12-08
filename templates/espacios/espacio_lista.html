@@ -16,6 +16,7 @@
             </select>
         </form>
         {% if user.es_admin %}
+        <a href="{% url 'espacios:espacio_importar' %}" class="btn btn-success btn-sm"><i class="fas fa-file-excel me-1"></i> Importar Excel</a>
         <a href="{% url 'espacios:espacio_crear' %}?tipo=aula" class="btn btn-primary btn-sm"><i class="fas fa-plus me-1"></i> Nueva Aula</a>
         <a href="{% url 'espacios:espacio_crear' %}?tipo=laboratorio" class="btn btn-warning btn-sm text-dark"><i class="fas fa-flask me-1"></i> Nuevo Laboratorio</a>
         {% endif %}

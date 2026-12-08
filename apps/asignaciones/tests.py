@@ -431,3 +431,34 @@ class AsignacionAcademicaTests(TestCase):
         self.assertIsNotNone(c1.programa)
         self.assertEqual(c1.programa.nombre, 'ADMINISTRACIÓN DE EMPRESAS')
 
+        # 3. Excel de aulas y laboratorios creando Sede automáticamente
+        self.client.force_login(self.coord_exactas)
+        self.assertEqual(self.client.get(reverse('espacios:espacio_importar')).status_code, 302)
+
+        self.client.force_login(self.admin)
+        re_tpl = self.client.get(reverse('espacios:espacio_plantilla_excel'))
+        self.assertEqual(re_tpl.status_code, 200)
+        self.assertTrue(re_tpl.content.startswith(b'PK'))
+
+        wb_e = Workbook()
+        ws_e = wb_e.active
+        ws_e.append(['Sede', 'Nombre del espacio', 'Tipo (Aula / Laboratorio)', 'Capacidad', 'Descripción / Equipamiento'])
+        ws_e.append(['Sede Cúcuta', 'Aula 405', 'Aula', 42, 'Video beam'])
+        ws_e.append(['Sede Cúcuta', 'Lab. Bioquímica', 'Laboratorio', 22, 'Microscopios y centrífuga'])
+        buf_e = io.BytesIO()
+        wb_e.save(buf_e)
+        buf_e.seek(0)
+
+        upload_e = SimpleUploadedFile(
+            'espacios.xlsx', buf_e.read(),
+            content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+        )
+        resp_imp_e = self.client.post(reverse('espacios:espacio_importar'), {'archivo_excel': upload_e})
+        self.assertEqual(resp_imp_e.status_code, 200)
+        e_aula = EspacioFisico.objects.get(nombre='Aula 405', sede__nombre='Sede Cúcuta')
+        self.assertEqual(e_aula.tipo, EspacioFisico.TIPO_AULA)
+        self.assertEqual(e_aula.capacidad, 42)
+        e_lab = EspacioFisico.objects.get(nombre='Lab. Bioquímica', sede__nombre='Sede Cúcuta')
+        self.assertEqual(e_lab.tipo, EspacioFisico.TIPO_LABORATORIO)
+        self.assertEqual(e_lab.capacidad, 22)
+
