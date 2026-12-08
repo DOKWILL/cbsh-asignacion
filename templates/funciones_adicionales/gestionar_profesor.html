@@ -1,0 +1,302 @@
+{% extends "base.html" %}
+{% block title %}Gestionar Funciones Adicionales — {{ profesor.nombres }}{% endblock %}
+{% block page_title %}Funciones Adicionales — {{ profesor.nombres }}{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h2><i class="fas fa-user-clock"></i> {{ profesor.nombres }}</h2>
+        <small class="text-muted">
+            {{ profesor.tipo_documento }} {{ profesor.identificacion }} ·
+            {{ profesor.get_area_display }}
+            {% if profesor.tipo_vinculacion %} · {{ profesor.get_tipo_vinculacion_display }}{% endif %}
+        </small>
+    </div>
+    <div class="d-flex flex-wrap gap-2 align-items-center">
+        <form method="get" class="d-flex align-items-center gap-2">
+            <label class="small fw-semibold mb-0">Periodo:</label>
+            <select name="periodo" class="form-select form-select-sm" style="width:auto;" onchange="this.form.submit()">
+                {% for per in periodos %}
+                <option value="{{ per }}" {% if periodo == per %}selected{% endif %}>{{ per }}</option>
+                {% endfor %}
+            </select>
+        </form>
+        <a href="{% url 'funciones_adicionales:reporte_profesor' profesor.pk %}?periodo={{ periodo|urlencode }}" class="btn btn-outline-info btn-sm">
+            <i class="fas fa-eye me-1"></i> Ver Reporte
+        </a>
+        <a href="{% url 'funciones_adicionales:profesor_excel' profesor.pk %}?periodo={{ periodo|urlencode }}" class="btn btn-success btn-sm">
+            <i class="fas fa-file-excel me-1"></i> Excel
+        </a>
+        <a href="{% url 'funciones_adicionales:profesor_pdf' profesor.pk %}?periodo={{ periodo|urlencode }}" class="btn btn-danger btn-sm">
+            <i class="fas fa-file-pdf me-1"></i> PDF
+        </a>
+        <a href="{% url 'funciones_adicionales:lista' %}?periodo={{ periodo|urlencode }}" class="btn btn-outline-secondary btn-sm">
+            <i class="fas fa-arrow-left me-1"></i> Volver
+        </a>
+    </div>
+</div>
+
+{% if error_validacion %}
+<div class="alert alert-danger d-flex align-items-center" role="alert">
+    <i class="fas fa-exclamation-triangle fa-lg me-3"></i>
+    <div>
+        <strong>Validación de carga horaria:</strong> {{ error_validacion }}
+    </div>
+</div>
+{% endif %}
+
+<form method="post" id="form-funciones" novalidate>
+    {% csrf_token %}
+    <input type="hidden" name="periodo" value="{{ periodo }}">
+
+    <!-- Cursos asignados al profesor -->
+    <div class="card mb-4">
+        <div class="card-header d-flex justify-content-between align-items-center">
+            <span><i class="fas fa-book-open text-primary me-2"></i> Cursos que orienta en el periodo <strong>{{ periodo }}</strong></span>
+            <span class="badge bg-primary">{{ info.num_cursos }} curso(s) · {{ info.horas_clase }} h de clase</span>
+        </div>
+        <div class="card-body p-0">
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th>Código</th>
+                            <th>Curso</th>
+                            <th class="text-center">Sem.</th>
+                            <th class="text-center">Créd.</th>
+                            <th>Programa</th>
+                            <th class="text-center">Grupo</th>
+                            <th>Malla</th>
+                            <th>Horario del Curso</th>
+                            <th>Franja Horaria</th>
+                            <th class="text-center">Horas Clase</th>
+                            <th class="text-center" style="width:150px;">N° Est. Proyectados</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for c in info.cursos %}
+                        <tr>
+                            <td><span class="badge bg-dark">{{ c.codigo }}</span></td>
+                            <td>
+                                <strong>{{ c.nombre }}</strong>
+                                <br><small class="text-muted"><i class="fas fa-door-open me-1"></i>{{ c.espacio }}</small>
+                            </td>
+                            <td class="text-center">{{ c.semestre }}</td>
+                            <td class="text-center">{{ c.creditos }}</td>
+                            <td>{{ c.programa }}</td>
+                            <td class="text-center"><span class="badge bg-light text-dark border">{{ c.grupo }}</span></td>
+                            <td>
+                                {% if c.malla != '-' %}
+                                <span class="badge bg-light text-dark border">{{ c.malla }}</span>
+                                {% else %}<span class="text-muted">-</span>{% endif %}
+                            </td>
+                            <td class="text-nowrap">{{ c.horario }}</td>
+                            <td>
+                                <span class="badge {{ c.jornada_badge }}">{{ c.franja }}</span>
+                                {% if c.particularidad %}
+                                <br><small class="text-muted">{{ c.particularidad }}</small>
+                                {% endif %}
+                            </td>
+                            <td class="text-center fw-bold">{{ c.horas_curso }} h</td>
+                            <td class="text-center">
+                                <input type="number"
+                                       min="0"
+                                       step="1"
+                                       class="form-control form-control-sm text-center input-estudiantes"
+                                       name="est_{{ c.asignacion.pk }}"
+                                       value="{{ c.estudiantes_proyectados }}"
+                                       required>
+                            </td>
+                        </tr>
+                        {% empty %}
+                        <tr>
+                            <td colspan="11" class="text-center text-muted py-4">
+                                <i class="fas fa-info-circle me-1"></i>
+                                Este profesor no tiene cursos asignados en el periodo <strong>{{ periodo }}</strong>. Puede registrar igualmente horas para otras actividades (máximo 40 horas).
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                    <tfoot>
+                        <tr class="table-light fw-bold">
+                            <td colspan="9" class="text-end">TOTAL HORAS DE CLASE (HORAS AULA) Y ESTUDIANTES PROYECTADOS:</td>
+                            <td class="text-center text-primary">{{ info.horas_clase }} h</td>
+                            <td class="text-center text-success"><span id="total-estudiantes-live">{{ info.total_estudiantes }}</span> est.</td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- Otras actividades y totalizador 40h -->
+    <div class="row g-4 mb-4">
+        <div class="col-lg-7">
+            <div class="card h-100">
+                <div class="card-header fw-bold">
+                    <i class="fas fa-clipboard-list text-success me-2"></i> Otras Actividades del Profesor
+                </div>
+                <div class="card-body">
+                    <div class="mb-3">
+                        <label for="input-horas-otras" class="form-label fw-semibold">
+                            Horas para otras actividades <span class="text-danger">*</span>
+                        </label>
+                        <div class="input-group" style="max-width: 260px;">
+                            <input type="number"
+                                   id="input-horas-otras"
+                                   name="horas_otras_actividades"
+                                   class="form-control"
+                                   min="0"
+                                   max="40"
+                                   step="0.25"
+                                   value="{{ info.horas_otras|stringformat:'.2f' }}"
+                                   required>
+                            <span class="input-group-text">horas</span>
+                        </div>
+                        <small class="text-muted">Puede ingresar horas enteras o decimales (ej. 2, 4.5, 10).</small>
+                    </div>
+
+                    <div class="mb-0">
+                        <label for="textarea-descripcion" class="form-label fw-semibold">
+                            Descripción de la actividad
+                        </label>
+                        <textarea id="textarea-descripcion"
+                                  name="descripcion_actividad"
+                                  class="form-control"
+                                  rows="5"
+                                  placeholder="Describa las otras actividades asignadas al profesor (ej. investigación, tutorías, comité curricular, preparación de laboratorios, extensión...)">{{ info.descripcion_actividad }}</textarea>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-5">
+            <div class="card h-100 border-primary">
+                <div class="card-header fw-bold bg-light">
+                    <i class="fas fa-calculator text-primary me-2"></i> Validación y Total de Horas (Máx. 40 h)
+                </div>
+                <div class="card-body d-flex flex-column justify-content-between">
+                    <div>
+                        <div class="d-flex justify-content-between align-items-center py-2 border-bottom">
+                            <span class="text-muted">Total Horas de Clase (Horas Aula):</span>
+                            <strong class="fs-5 text-primary"><span id="lbl-horas-clase">{{ info.horas_clase|stringformat:'.2f' }}</span> h</strong>
+                        </div>
+                        <div class="d-flex justify-content-between align-items-center py-2 border-bottom">
+                            <span class="text-muted">Horas para Otras Actividades:</span>
+                            <strong class="fs-5 text-warning-emphasis"><span id="lbl-horas-otras">{{ info.horas_otras|stringformat:'.2f' }}</span> h</strong>
+                        </div>
+                        <div class="d-flex justify-content-between align-items-center py-3">
+                            <span class="fw-bold fs-6">TOTAL HORAS SEMANALES:</span>
+                            <span id="badge-total-horas" class="badge fs-5 {% if info.excede_limite %}bg-danger{% else %}bg-success{% endif %}">
+                                <span id="lbl-total-horas">{{ info.total_horas|stringformat:'.2f' }}</span> / 40.00 h
+                            </span>
+                        </div>
+
+                        <div class="progress mb-2" style="height: 14px;">
+                            <div id="barra-total-horas"
+                                 class="progress-bar {% if info.excede_limite %}bg-danger{% else %}bg-success{% endif %}"
+                                 role="progressbar"
+                                 style="width: 0%;">
+                            </div>
+                        </div>
+                        <div class="d-flex justify-content-between small text-muted mb-3">
+                            <span>0 h</span>
+                            <span id="lbl-disponible">Disponible: {{ info.disponible_40|stringformat:'.2f' }} h</span>
+                            <span>Máx. 40 h</span>
+                        </div>
+
+                        <div id="alerta-limite-40" class="alert alert-danger py-2 small {% if not info.excede_limite %}d-none{% endif %}">
+                            <i class="fas fa-ban me-1"></i>
+                            <strong>Límite excedido:</strong> La suma de horas de clase + horas de otras actividades no puede superar las <strong>40 horas</strong>. Reduzca las horas antes de guardar.
+                        </div>
+                    </div>
+
+                    <div class="d-grid gap-2 mt-3">
+                        <button type="submit" id="btn-guardar-funciones" class="btn btn-primary btn-lg">
+                            <i class="fas fa-save me-2"></i> Guardar Funciones Adicionales
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</form>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function(){
+    const MAX_HORAS = 40.0;
+    const horasClase = parseFloat("{{ info.horas_clase|stringformat:'.2f' }}") || 0;
+    const inputOtras = document.getElementById('input-horas-otras');
+    const lblOtras = document.getElementById('lbl-horas-otras');
+    const lblTotal = document.getElementById('lbl-total-horas');
+    const lblDisp = document.getElementById('lbl-disponible');
+    const badgeTotal = document.getElementById('badge-total-horas');
+    const barra = document.getElementById('barra-total-horas');
+    const alerta = document.getElementById('alerta-limite-40');
+    const btnGuardar = document.getElementById('btn-guardar-funciones');
+    const form = document.getElementById('form-funciones');
+
+    function actualizarTotales() {
+        let otras = parseFloat((inputOtras.value || '0').replace(',', '.'));
+        if (isNaN(otras) || otras < 0) otras = 0;
+
+        const total = Math.round((horasClase + otras) * 100) / 100;
+        const disponible = Math.max(0, Math.round((MAX_HORAS - total) * 100) / 100);
+        const pct = Math.min(100, Math.round((total / MAX_HORAS) * 100));
+
+        lblOtras.textContent = otras.toFixed(2);
+        lblTotal.textContent = total.toFixed(2);
+        lblDisp.textContent = `Disponible: ${disponible.toFixed(2)} h`;
+        barra.style.width = `${pct}%`;
+
+        if (total > MAX_HORAS) {
+            badgeTotal.className = 'badge fs-5 bg-danger';
+            barra.className = 'progress-bar bg-danger';
+            alerta.classList.remove('d-none');
+            btnGuardar.disabled = true;
+        } else if (total >= 36) {
+            badgeTotal.className = 'badge fs-5 bg-warning text-dark';
+            barra.className = 'progress-bar bg-warning';
+            alerta.classList.add('d-none');
+            btnGuardar.disabled = false;
+        } else {
+            badgeTotal.className = 'badge fs-5 bg-success';
+            barra.className = 'progress-bar bg-success';
+            alerta.classList.add('d-none');
+            btnGuardar.disabled = false;
+        }
+    }
+
+    function actualizarEstudiantes() {
+        let suma = 0;
+        document.querySelectorAll('.input-estudiantes').forEach(el => {
+            const v = parseInt(el.value, 10);
+            if (!isNaN(v) && v > 0) suma += v;
+        });
+        const lbl = document.getElementById('total-estudiantes-live');
+        if (lbl) lbl.textContent = suma;
+    }
+
+    inputOtras.addEventListener('input', actualizarTotales);
+    inputOtras.addEventListener('change', actualizarTotales);
+    document.querySelectorAll('.input-estudiantes').forEach(el => {
+        el.addEventListener('input', actualizarEstudiantes);
+        el.addEventListener('change', actualizarEstudiantes);
+    });
+
+    form.addEventListener('submit', function(e) {
+        const otras = parseFloat((inputOtras.value || '0').replace(',', '.')) || 0;
+        if ((horasClase + otras) > MAX_HORAS + 0.0001) {
+            e.preventDefault();
+            actualizarTotales();
+            alerta.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+    });
+
+    actualizarTotales();
+    actualizarEstudiantes();
+})();
+</script>
+{% endblock %}

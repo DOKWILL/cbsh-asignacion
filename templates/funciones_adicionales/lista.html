@@ -1,0 +1,218 @@
+{% extends "base.html" %}
+{% block title %}Funciones Adicionales{% endblock %}
+{% block page_title %}Funciones Adicionales — Carga Horaria Docente{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h2><i class="fas fa-tasks"></i> Funciones Adicionales</h2>
+        <small class="text-muted">Gestión de horas aula, estudiantes proyectados y otras actividades por profesor (máximo 40 horas semanales)</small>
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+        <a href="{% url 'funciones_adicionales:reporte_general' %}?periodo={{ periodo|urlencode }}{% if area_filtro %}&area={{ area_filtro|urlencode }}{% endif %}" class="btn btn-primary">
+            <i class="fas fa-chart-bar me-1"></i> Reporte General
+        </a>
+        <a href="{% url 'funciones_adicionales:general_excel' %}?periodo={{ periodo|urlencode }}{% if area_filtro %}&area={{ area_filtro|urlencode }}{% endif %}" class="btn btn-success">
+            <i class="fas fa-file-excel me-1"></i> General Excel
+        </a>
+        <a href="{% url 'funciones_adicionales:general_pdf' %}?periodo={{ periodo|urlencode }}{% if area_filtro %}&area={{ area_filtro|urlencode }}{% endif %}" class="btn btn-danger">
+            <i class="fas fa-file-pdf me-1"></i> General PDF
+        </a>
+    </div>
+</div>
+
+<!-- Filtros -->
+<div class="card mb-3">
+    <div class="card-body py-3">
+        <form method="get" class="row g-2 align-items-end">
+            <div class="col-md-3">
+                <label class="form-label small fw-semibold mb-1">Periodo Académico</label>
+                <select name="periodo" class="form-select form-select-sm" onchange="this.form.submit()">
+                    {% for per in periodos %}
+                    <option value="{{ per }}" {% if periodo == per %}selected{% endif %}>{{ per }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-5">
+                <label class="form-label small fw-semibold mb-1">Área del Profesor</label>
+                <select name="area" class="form-select form-select-sm" onchange="this.form.submit()">
+                    <option value="">Todas las áreas</option>
+                    {% for val, lbl in areas %}
+                    <option value="{{ val }}" {% if area_filtro == val %}selected{% endif %}>{{ lbl }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-4 d-flex gap-2 justify-content-md-end">
+                <a href="{% url 'funciones_adicionales:lista' %}" class="btn btn-outline-secondary btn-sm">
+                    <i class="fas fa-undo me-1"></i> Limpiar
+                </a>
+                <button type="submit" class="btn btn-primary btn-sm">
+                    <i class="fas fa-filter me-1"></i> Filtrar
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Resumen KPI del Periodo -->
+<div class="row g-3 mb-4">
+    <div class="col-6 col-md-3">
+        <div class="card kpi-card kpi-primary">
+            <div class="card-body d-flex align-items-center gap-3">
+                <div class="kpi-icon"><i class="fas fa-chalkboard"></i></div>
+                <div>
+                    <div class="kpi-value">{{ totales.horas_aula }} h</div>
+                    <div class="kpi-label">Total Horas Aula</div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="col-6 col-md-3">
+        <div class="card kpi-card kpi-warning">
+            <div class="card-body d-flex align-items-center gap-3">
+                <div class="kpi-icon"><i class="fas fa-briefcase"></i></div>
+                <div>
+                    <div class="kpi-value">{{ totales.horas_otras }} h</div>
+                    <div class="kpi-label">Horas Otras Actividades</div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="col-6 col-md-3">
+        <div class="card kpi-card kpi-success">
+            <div class="card-body d-flex align-items-center gap-3">
+                <div class="kpi-icon"><i class="fas fa-clock"></i></div>
+                <div>
+                    <div class="kpi-value">{{ totales.total_horas }} h</div>
+                    <div class="kpi-label">Total Horas Docentes</div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="col-6 col-md-3">
+        <div class="card kpi-card kpi-info">
+            <div class="card-body d-flex align-items-center gap-3">
+                <div class="kpi-icon"><i class="fas fa-user-graduate"></i></div>
+                <div>
+                    <div class="kpi-value">{{ totales.total_estudiantes }}</div>
+                    <div class="kpi-label">Est. Proyectados</div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Tabla de Profesores -->
+<div class="card">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <span><i class="fas fa-users text-primary me-2"></i> Profesores — Periodo <strong>{{ periodo }}</strong></span>
+        <span class="badge bg-secondary">{{ totales.total_profesores }} profesor(es) · {{ totales.total_cursos }} curso(s)</span>
+    </div>
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0" id="tabla-funciones">
+                <thead>
+                    <tr>
+                        <th>#</th>
+                        <th>Profesor</th>
+                        <th>Área / Vinculación</th>
+                        <th class="text-center">Cursos</th>
+                        <th class="text-center">Est. Proy.</th>
+                        <th class="text-center">Horas Aula</th>
+                        <th class="text-center">Otras Act.</th>
+                        <th class="text-center">Total / 40 h</th>
+                        <th>Descripción Otras Actividades</th>
+                        <th class="text-end">Acciones</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for item in resumen %}
+                    <tr>
+                        <td>{{ forloop.counter }}</td>
+                        <td>
+                            <strong>{{ item.profesor.nombres }}</strong>
+                            <br><small class="text-muted">{{ item.profesor.tipo_documento }} {{ item.profesor.identificacion }}</small>
+                        </td>
+                        <td>
+                            <small class="fw-semibold">{{ item.profesor.get_area_display }}</small>
+                            {% if item.profesor.tipo_vinculacion %}
+                            <br><span class="badge bg-light text-dark border">{{ item.profesor.get_tipo_vinculacion_display }}</span>
+                            {% endif %}
+                        </td>
+                        <td class="text-center">
+                            <span class="badge bg-primary">{{ item.num_cursos }}</span>
+                        </td>
+                        <td class="text-center fw-semibold">{{ item.total_estudiantes }}</td>
+                        <td class="text-center fw-semibold">{{ item.horas_clase }} h</td>
+                        <td class="text-center fw-semibold">{{ item.horas_otras }} h</td>
+                        <td class="text-center">
+                            {% if item.excede_limite %}
+                            <span class="badge bg-danger">{{ item.total_horas }} / 40 h</span>
+                            {% elif item.total_horas >= 36 %}
+                            <span class="badge bg-warning text-dark">{{ item.total_horas }} / 40 h</span>
+                            {% else %}
+                            <span class="badge bg-success">{{ item.total_horas }} / 40 h</span>
+                            {% endif %}
+                        </td>
+                        <td style="max-width:220px;">
+                            {% if item.descripcion_actividad %}
+                            <small>{{ item.descripcion_actividad|truncatechars:80 }}</small>
+                            {% else %}
+                            <small class="text-muted">Sin registrar</small>
+                            {% endif %}
+                        </td>
+                        <td class="text-end text-nowrap">
+                            {% if user.puede_asignar %}
+                            <a href="{% url 'funciones_adicionales:gestionar_profesor' item.profesor.pk %}?periodo={{ periodo|urlencode }}" class="btn btn-sm btn-primary" title="Gestionar cursos y funciones adicionales">
+                                <i class="fas fa-edit me-1"></i> Gestionar
+                            </a>
+                            {% endif %}
+                            <a href="{% url 'funciones_adicionales:reporte_profesor' item.profesor.pk %}?periodo={{ periodo|urlencode }}" class="btn btn-sm btn-outline-info" title="Ver reporte individual">
+                                <i class="fas fa-eye"></i>
+                            </a>
+                            <a href="{% url 'funciones_adicionales:profesor_excel' item.profesor.pk %}?periodo={{ periodo|urlencode }}" class="btn btn-sm btn-outline-success" title="Descargar Excel individual">
+                                <i class="fas fa-file-excel"></i>
+                            </a>
+                            <a href="{% url 'funciones_adicionales:profesor_pdf' item.profesor.pk %}?periodo={{ periodo|urlencode }}" class="btn btn-sm btn-outline-danger" title="Descargar PDF individual">
+                                <i class="fas fa-file-pdf"></i>
+                            </a>
+                        </td>
+                    </tr>
+                    {% empty %}
+                    <tr>
+                        <td colspan="10" class="text-center text-muted py-4">No hay profesores activos registrados para los filtros seleccionados.</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+                {% if resumen %}
+                <tfoot>
+                    <tr class="table-success fw-bold">
+                        <td colspan="3" class="text-end">TOTAL GENERAL ({{ totales.total_profesores }} profesores):</td>
+                        <td class="text-center">{{ totales.total_cursos }}</td>
+                        <td class="text-center">{{ totales.total_estudiantes }}</td>
+                        <td class="text-center">{{ totales.horas_aula }} h</td>
+                        <td class="text-center">{{ totales.horas_otras }} h</td>
+                        <td class="text-center">{{ totales.total_horas }} h</td>
+                        <td colspan="2"></td>
+                    </tr>
+                </tfoot>
+                {% endif %}
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+$(document).ready(function(){
+    if ($('#tabla-funciones tbody tr').length > 0 && !$('#tabla-funciones tbody td[colspan]').length) {
+        $('#tabla-funciones').DataTable({
+            language: { url: 'https://cdn.datatables.net/plug-ins/1.13.8/i18n/es-CO.json' },
+            pageLength: 20,
+            order: [[1, 'asc']]
+        });
+    }
+});
+</script>
+{% endblock %}

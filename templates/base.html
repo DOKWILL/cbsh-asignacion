@@ -59,6 +59,11 @@
             </li>
             {% endif %}
             <li class="menu-item">
+                <a href="{% url 'funciones_adicionales:lista' %}" class="{% if request.resolver_match.app_name == 'funciones_adicionales' %}active{% endif %}">
+                    <i class="fas fa-tasks"></i> Funciones Adicionales
+                </a>
+            </li>
+            <li class="menu-item">
                 <a href="{% url 'reportes:panel' %}" class="{% if request.resolver_match.app_name == 'reportes' %}active{% endif %}">
                     <i class="fas fa-file-export"></i> Reportes (PDF/Excel)
                 </a>

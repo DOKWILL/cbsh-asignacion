@@ -43,6 +43,49 @@
     </div>
 </div>
 
+<!-- Sección: Reportes de Funciones Adicionales (Individual y General) -->
+<div class="card mb-4 border-warning">
+    <div class="card-header bg-light fw-bold d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <span><i class="fas fa-tasks text-warning me-2"></i> Reporte de Funciones Adicionales (Horas Aula y Otras Actividades)</span>
+        <div class="d-flex flex-wrap gap-2">
+            <a href="{% url 'funciones_adicionales:reporte_general' %}" class="btn btn-sm btn-outline-primary">
+                <i class="fas fa-eye me-1"></i> Ver General
+            </a>
+            <a href="{% url 'funciones_adicionales:general_excel' %}" class="btn btn-sm btn-success">
+                <i class="fas fa-file-excel me-1"></i> General Excel
+            </a>
+            <a href="{% url 'funciones_adicionales:general_pdf' %}" class="btn btn-sm btn-danger">
+                <i class="fas fa-file-pdf me-1"></i> General PDF
+            </a>
+        </div>
+    </div>
+    <div class="card-body">
+        <div class="row g-2 align-items-end">
+            <div class="col-md-5">
+                <label class="form-label small fw-semibold mb-1">Descargar o Ver Reporte Individual por Profesor</label>
+                <select id="select-prof-funciones" class="form-select">
+                    <option value="">-- Seleccione un profesor --</option>
+                    {% for p in profesores %}
+                    <option value="{{ p.pk }}">{{ p.nombres }} ({{ p.identificacion }})</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label small fw-semibold mb-1">Periodo</label>
+                <select id="select-periodo-funciones" class="form-select">
+                    <option value="">Periodo activo</option>
+                    {% for per in periodos %}<option value="{{ per }}">{{ per }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-md-4 d-flex gap-2">
+                <button type="button" id="btn-ver-func-prof" class="btn btn-primary flex-grow-1"><i class="fas fa-eye me-1"></i> Ver</button>
+                <button type="button" id="btn-excel-func-prof" class="btn btn-success"><i class="fas fa-file-excel me-1"></i> Excel</button>
+                <button type="button" id="btn-pdf-func-prof" class="btn btn-danger"><i class="fas fa-file-pdf me-1"></i> PDF</button>
+            </div>
+        </div>
+    </div>
+</div>
+
 <!-- Sección: Horario Individual por Profesor -->
 <div class="card mb-4 border-primary">
     <div class="card-header bg-light fw-bold">
@@ -254,6 +297,26 @@ $(document).ready(function(){
     }
     document.getElementById('btn-consolidado-prof-excel').addEventListener('click', () => descargarConsolidadoProfesores('excel'));
     document.getElementById('btn-consolidado-prof-pdf').addEventListener('click', () => descargarConsolidadoProfesores('pdf'));
+
+    function irAFuncionesProfesor(tipo) {
+        const profId = document.getElementById('select-prof-funciones').value;
+        if (!profId) {
+            alert('Por favor seleccione un profesor primero.');
+            return;
+        }
+        const periodo = document.getElementById('select-periodo-funciones').value;
+        const qs = periodo ? `?periodo=${encodeURIComponent(periodo)}` : '';
+        if (tipo === 'ver') {
+            window.location.href = `/funciones-adicionales/reporte/profesor/${profId}/${qs}`;
+        } else if (tipo === 'excel') {
+            window.location.href = `/funciones-adicionales/reporte/profesor/${profId}/excel/${qs}`;
+        } else if (tipo === 'pdf') {
+            window.location.href = `/funciones-adicionales/reporte/profesor/${profId}/pdf/${qs}`;
+        }
+    }
+    document.getElementById('btn-ver-func-prof').addEventListener('click', () => irAFuncionesProfesor('ver'));
+    document.getElementById('btn-excel-func-prof').addEventListener('click', () => irAFuncionesProfesor('excel'));
+    document.getElementById('btn-pdf-func-prof').addEventListener('click', () => irAFuncionesProfesor('pdf'));
 });
 </script>
 {% endblock %}

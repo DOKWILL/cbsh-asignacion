@@ -94,6 +94,54 @@
     </div>
 </div>
 
+<!-- KPI Cards: Funciones Adicionales (Horas Aula y Otras Actividades) -->
+<div class="row g-3 mb-4">
+    <div class="col-xl-3 col-md-6">
+        <div class="card kpi-card kpi-primary">
+            <div class="card-body d-flex align-items-center gap-3">
+                <div class="kpi-icon"><i class="fas fa-chalkboard"></i></div>
+                <div>
+                    <div class="kpi-value">{{ total_horas_aula }} h</div>
+                    <div class="kpi-label">Horas Aula</div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="col-xl-3 col-md-6">
+        <div class="card kpi-card kpi-warning">
+            <div class="card-body d-flex align-items-center gap-3">
+                <div class="kpi-icon"><i class="fas fa-briefcase"></i></div>
+                <div>
+                    <div class="kpi-value">{{ total_horas_otras }} h</div>
+                    <div class="kpi-label">Horas Otras Actividades</div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="col-xl-3 col-md-6">
+        <div class="card kpi-card kpi-success">
+            <div class="card-body d-flex align-items-center gap-3">
+                <div class="kpi-icon"><i class="fas fa-clock"></i></div>
+                <div>
+                    <div class="kpi-value">{{ total_horas_docentes }} h</div>
+                    <div class="kpi-label">Total Horas Docentes</div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="col-xl-3 col-md-6">
+        <div class="card kpi-card kpi-info">
+            <div class="card-body d-flex align-items-center gap-3">
+                <div class="kpi-icon"><i class="fas fa-user-graduate"></i></div>
+                <div>
+                    <div class="kpi-value">{{ total_estudiantes_proyectados }}</div>
+                    <div class="kpi-label">Est. Proyectados</div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
 <!-- Charts Row -->
 <div class="row g-3 mb-4">
     <div class="col-lg-5">
@@ -147,6 +195,11 @@
                     <div class="col-md-6">
                         <a href="{% url 'asignaciones:horario_docentes' %}" class="btn btn-outline-primary w-100">
                             <i class="fas fa-calendar-week me-1"></i> Ver Horario por Profesor
+                        </a>
+                    </div>
+                    <div class="col-md-6">
+                        <a href="{% url 'funciones_adicionales:lista' %}" class="btn btn-outline-warning text-dark w-100">
+                            <i class="fas fa-tasks me-1"></i> Funciones Adicionales (Horas Aula / Otras)
                         </a>
                     </div>
                     <div class="col-md-6">

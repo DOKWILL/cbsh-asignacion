@@ -17,6 +17,7 @@ urlpatterns = [
     path('cursos/', include('apps.materias.urls')),
     path('espacios/', include('apps.espacios.urls')),
     path('asignaciones/', include('apps.asignaciones.urls')),
+    path('funciones-adicionales/', include('apps.funciones_adicionales.urls')),
     path('reportes/', include('apps.reportes.urls')),
 ]
 

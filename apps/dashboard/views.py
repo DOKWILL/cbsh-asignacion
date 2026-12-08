@@ -1,7 +1,8 @@
 """Vista principal del Dashboard de Asignación Académica."""
 import json
+from decimal import Decimal
 from django.shortcuts import render
-from django.db.models import Count
+from django.db.models import Count, Sum
 
 from apps.auth_app.decorators import login_required_custom
 from apps.auth_app.models import ConfiguracionSistema
@@ -10,6 +11,7 @@ from apps.materias.models import Materia
 from apps.espacios.models import Sede, EspacioFisico
 from apps.asignaciones.models import Asignacion
 from apps.asignaciones.views import detectar_cruces_en_lista, DIAS_SEMANA_ORDEN
+from apps.funciones_adicionales.models import FuncionAdicional, ProyeccionAsignacion
 
 
 @login_required_custom
@@ -34,6 +36,23 @@ def index(request):
     total_laboratorios = EspacioFisico.objects.filter(activo=True, tipo=EspacioFisico.TIPO_LABORATORIO).count()
     total_asignaciones = len(asignaciones_list)
     total_cruces = len(cruces_detectados)
+
+    # KPIs de Funciones Adicionales (Horas Aula, Horas Otras Actividades, Total Horas y Est. Proyectados)
+    total_min_aula = sum(a.duracion_minutos() for a in asignaciones_list)
+    total_horas_aula = (Decimal(total_min_aula) / Decimal('60')).quantize(Decimal('0.01'))
+
+    funciones_qs = FuncionAdicional.objects.all()
+    if periodo:
+        funciones_qs = funciones_qs.filter(periodo=periodo)
+    agg_otras = funciones_qs.aggregate(total=Sum('horas_otras_actividades'))['total']
+    total_horas_otras = (agg_otras or Decimal('0.00')).quantize(Decimal('0.01'))
+    total_horas_docentes = (total_horas_aula + total_horas_otras).quantize(Decimal('0.01'))
+
+    asig_ids = [a.pk for a in asignaciones_list]
+    agg_est = ProyeccionAsignacion.objects.filter(asignacion_id__in=asig_ids).aggregate(
+        total=Sum('estudiantes_proyectados')
+    )['total']
+    total_estudiantes_proyectados = agg_est or 0
 
     # Distribución por área de coordinación
     area_labels = dict(Asignacion.AREA_CHOICES)
@@ -64,8 +83,10 @@ def index(request):
     asig_labs = sum(1 for a in asignaciones_list if a.espacio.tipo == EspacioFisico.TIPO_LABORATORIO)
 
     # Periodos disponibles
-    periodos = list(
-        Asignacion.objects.values_list('periodo', flat=True).distinct().order_by('-periodo')
+    periodos = sorted(
+        set(Asignacion.objects.values_list('periodo', flat=True).distinct())
+        | set(FuncionAdicional.objects.values_list('periodo', flat=True).distinct()),
+        reverse=True,
     )
 
     # Últimas asignaciones creadas
@@ -84,6 +105,10 @@ def index(request):
         'total_laboratorios': total_laboratorios,
         'total_asignaciones': total_asignaciones,
         'total_cruces': total_cruces,
+        'total_horas_aula': total_horas_aula,
+        'total_horas_otras': total_horas_otras,
+        'total_horas_docentes': total_horas_docentes,
+        'total_estudiantes_proyectados': total_estudiantes_proyectados,
         'asig_aulas': asig_aulas,
         'asig_labs': asig_labs,
         'por_area_json': json.dumps(por_area),

@@ -54,6 +54,7 @@ INSTALLED_APPS = [
     'apps.materias',
     'apps.espacios',
     'apps.asignaciones',
+    'apps.funciones_adicionales',
     'apps.reportes',
 ]
 

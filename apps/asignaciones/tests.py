@@ -520,3 +520,89 @@ class AsignacionAcademicaTests(TestCase):
             resp = self.client.get(url)
             self.assertEqual(resp.status_code, 302, f'Asistente NO debería poder entrar a {url}')
 
+    def test_funciones_adicionales_validacion_40h_reportes_y_dashboard(self):
+        from decimal import Decimal
+        from apps.funciones_adicionales.models import FuncionAdicional, ProyeccionAsignacion
+
+        # Crear asignación de 3 horas (08:00 - 11:00) para prof1 en 2026-2
+        asig = Asignacion.objects.create(
+            materia=self.mat_calc,
+            profesor=self.prof1,
+            espacio=self.aula1,
+            area_coordinacion=Asignacion.AREA_EXACTAS,
+            periodo='2026-2',
+            grupo='G01',
+            dia_semana='lunes',
+            hora_inicio=time(8, 0),
+            hora_fin=time(11, 0),
+            creado_por=self.coord_exactas,
+        )
+
+        # Coordinador puede gestionar Funciones Adicionales
+        self.client.force_login(self.coord_exactas)
+        url_gestion = reverse('funciones_adicionales:gestionar_profesor', args=[self.prof1.pk])
+        self.assertEqual(self.client.get(reverse('funciones_adicionales:lista') + '?periodo=2026-2').status_code, 200)
+        self.assertEqual(self.client.get(url_gestion + '?periodo=2026-2').status_code, 200)
+
+        # 1. Bloquear si suma > 40 horas (3h clase + 38h otras = 41h > 40h)
+        resp_fail = self.client.post(url_gestion, {
+            'periodo': '2026-2',
+            f'est_{asig.pk}': '35',
+            'horas_otras_actividades': '38',
+            'descripcion_actividad': 'Exceso de carga horaria',
+        })
+        self.assertEqual(resp_fail.status_code, 200)
+        self.assertContains(resp_fail, 'supera el máximo permitido de 40 horas')
+        self.assertEqual(FuncionAdicional.objects.count(), 0)
+
+        # 2. Permitir si suma <= 40 horas (3h clase + 12.50h otras = 15.50h)
+        resp_ok = self.client.post(url_gestion, {
+            'periodo': '2026-2',
+            f'est_{asig.pk}': '35',
+            'horas_otras_actividades': '12.5',
+            'descripcion_actividad': 'Investigación formativa y comité curricular',
+        })
+        self.assertEqual(resp_ok.status_code, 302)
+
+        func = FuncionAdicional.objects.get(profesor=self.prof1, periodo='2026-2')
+        self.assertEqual(func.horas_otras_actividades, Decimal('12.50'))
+        self.assertEqual(func.descripcion_actividad, 'Investigación formativa y comité curricular')
+        proy = ProyeccionAsignacion.objects.get(asignacion=asig)
+        self.assertEqual(proy.estudiantes_proyectados, 35)
+
+        # 3. Asistente NO puede editar funciones adicionales, pero SÍ puede ver y descargar reportes
+        self.client.force_login(self.asistente)
+        self.assertEqual(self.client.get(url_gestion).status_code, 302)
+        self.assertEqual(self.client.get(reverse('funciones_adicionales:lista') + '?periodo=2026-2').status_code, 200)
+        self.assertEqual(self.client.get(reverse('funciones_adicionales:reporte_general') + '?periodo=2026-2').status_code, 200)
+        self.assertEqual(
+            self.client.get(reverse('funciones_adicionales:reporte_profesor', args=[self.prof1.pk]) + '?periodo=2026-2').status_code,
+            200,
+        )
+
+        # Reportes descargables: general e individual en Excel y PDF
+        r_gen_xls = self.client.get(reverse('funciones_adicionales:general_excel') + '?periodo=2026-2')
+        self.assertEqual(r_gen_xls.status_code, 200)
+        self.assertTrue(r_gen_xls.content.startswith(b'PK'))
+
+        r_gen_pdf = self.client.get(reverse('funciones_adicionales:general_pdf') + '?periodo=2026-2')
+        self.assertEqual(r_gen_pdf.status_code, 200)
+        self.assertTrue(r_gen_pdf.content.startswith(b'%PDF'))
+
+        r_ind_xls = self.client.get(reverse('funciones_adicionales:profesor_excel', args=[self.prof1.pk]) + '?periodo=2026-2')
+        self.assertEqual(r_ind_xls.status_code, 200)
+        self.assertTrue(r_ind_xls.content.startswith(b'PK'))
+
+        r_ind_pdf = self.client.get(reverse('funciones_adicionales:profesor_pdf', args=[self.prof1.pk]) + '?periodo=2026-2')
+        self.assertEqual(r_ind_pdf.status_code, 200)
+        self.assertTrue(r_ind_pdf.content.startswith(b'%PDF'))
+
+        # 4. Dashboard incluye los KPI de Horas Aula, Horas Otras Actividades, Total Horas y Est. Proyectados
+        resp_dash = self.client.get(reverse('dashboard:index') + '?periodo=2026-2')
+        self.assertEqual(resp_dash.status_code, 200)
+        self.assertEqual(resp_dash.context['total_horas_aula'], Decimal('3.00'))
+        self.assertEqual(resp_dash.context['total_horas_otras'], Decimal('12.50'))
+        self.assertEqual(resp_dash.context['total_horas_docentes'], Decimal('15.50'))
+        self.assertEqual(resp_dash.context['total_estudiantes_proyectados'], 35)
+
+
