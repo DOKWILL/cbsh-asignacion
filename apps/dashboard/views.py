@@ -70,7 +70,7 @@ def index(request):
 
     # Últimas asignaciones creadas
     ultimas_asignaciones = Asignacion.objects.filter(activa=True).select_related(
-        'profesor', 'materia', 'espacio', 'espacio__sede', 'creado_por'
+        'profesor', 'materia', 'materia__programa', 'espacio', 'espacio__sede', 'creado_por'
     ).order_by('-fecha_creacion')[:8]
 
     return render(request, 'dashboard/index.html', {

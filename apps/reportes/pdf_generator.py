@@ -105,11 +105,18 @@ def generar_pdf_general(asignaciones, filtros_texto='Todas las asignaciones acti
         horario_str = f"{a.hora_inicio.strftime('%H:%M')}-{a.hora_fin.strftime('%H:%M')}<br/>({a.duracion_display()})"
         espacio_str = f"<b>[{a.espacio.get_tipo_display()}]</b> {a.espacio.nombre}<br/><i>{a.espacio.sede.nombre}</i>"
         jornada_str = f"<b>{a.jornada_nombre}</b><br/>{a.jornada_particularidad}"
+        curso_meta = []
+        if a.materia.programa:
+            curso_meta.append(a.materia.programa.nombre)
+        if a.materia.tipo_malla:
+            curso_meta.append(a.materia.tipo_malla)
+        curso_meta.append(f"Sem. {a.materia.semestre}")
+        curso_str = f"<b>{a.materia.nombre}</b><br/><i>{' · '.join(curso_meta)}</i>"
         table_data.append([
             str(idx),
             a.periodo,
             a.materia.codigo,
-            Paragraph(a.materia.nombre, cell_style),
+            Paragraph(curso_str, cell_style),
             a.grupo or '-',
             Paragraph(a.get_area_coordinacion_display(), cell_center),
             Paragraph(a.profesor.nombres, cell_style),
@@ -241,12 +248,19 @@ def generar_pdf_horario_profesor(profesor, asignaciones, periodo_texto='Todos lo
             horario_str = f"{a.hora_inicio.strftime('%H:%M')} - {a.hora_fin.strftime('%H:%M')}<br/>({a.duracion_display()})"
             jornada_str = f"<b>{a.jornada_nombre}</b><br/>{a.jornada_particularidad}"
             espacio_str = f"<b>[{a.espacio.get_tipo_display()}]</b> {a.espacio.nombre}<br/><i>{a.espacio.sede.nombre}</i>"
+            curso_meta = []
+            if a.materia.programa:
+                curso_meta.append(a.materia.programa.nombre)
+            if a.materia.tipo_malla:
+                curso_meta.append(a.materia.tipo_malla)
+            curso_meta.append(f"Sem. {a.materia.semestre}")
+            curso_str = f"<b>{a.materia.nombre}</b><br/><i>{' · '.join(curso_meta)}</i>"
             table_data.append([
                 a.get_dia_semana_display(),
                 Paragraph(horario_str, cell_center),
                 Paragraph(jornada_str, cell_style),
                 a.materia.codigo,
-                Paragraph(a.materia.nombre, cell_style),
+                Paragraph(curso_str, cell_style),
                 a.grupo or '-',
                 Paragraph(a.get_area_coordinacion_display(), cell_center),
                 Paragraph(espacio_str, cell_style),

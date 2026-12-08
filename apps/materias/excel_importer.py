@@ -71,6 +71,23 @@ def _obtener_o_crear_programa(nombre_programa, cache_programas):
     return prog, True
 
 
+def _separar_programa_y_malla(texto_programa):
+    """
+    Si el programa trae la malla entre paréntesis, ej:
+    'ADMINISTRACIÓN DE EMPRESAS (malla 22, 9 semestres)'
+    retorna ('ADMINISTRACIÓN DE EMPRESAS', 'Malla 22, 9 semestres').
+    """
+    s = re.sub(r'\s+', ' ', str(texto_programa).strip())
+    m = re.match(r'^(.+?)\s*\(([^)]*malla[^)]*)\)\s*$', s, flags=re.IGNORECASE)
+    if m:
+        prog_limpio = m.group(1).strip()
+        malla_txt = m.group(2).strip()
+        if malla_txt:
+            malla_txt = malla_txt[0].upper() + malla_txt[1:]
+        return prog_limpio, malla_txt[:100]
+    return s, ''
+
+
 def _encontrar_encabezados_cursos(ws):
     for row_idx, row in enumerate(ws.iter_rows(min_row=1, max_row=15, values_only=True), start=1):
         mapa = {}
@@ -82,6 +99,8 @@ def _encontrar_encabezados_cursos(ws):
                 mapa.setdefault('codigo', col_idx)
             elif h in ('CURSO', 'NOMBRE DEL CURSO', 'NOMBRE CURSO', 'ASGNOMBRE', 'MATERIA', 'ASIGNATURA') or ('NOMBRE' in h and 'CURSO' in h):
                 mapa.setdefault('nombre', col_idx)
+            elif 'MALLA' in h:
+                mapa.setdefault('tipo_malla', col_idx)
             elif 'PROGRAMA' in h or h == 'PRGNOMBRE':
                 mapa.setdefault('programa', col_idx)
             elif 'SEMESTRE' in h:
@@ -143,8 +162,14 @@ def importar_cursos_desde_excel(archivo, programa_default=None):
             continue
 
         prog_raw = get_val(row, 'programa')
+        malla_raw = get_val(row, 'tipo_malla')
+        tipo_malla = re.sub(r'\s+', ' ', str(malla_raw).strip())[:100] if malla_raw is not None else ''
+
         if prog_raw is not None and str(prog_raw).strip():
-            programa, prog_nuevo = _obtener_o_crear_programa(prog_raw, cache_programas)
+            prog_nombre, malla_extraida = _separar_programa_y_malla(prog_raw)
+            if not tipo_malla and malla_extraida:
+                tipo_malla = malla_extraida
+            programa, prog_nuevo = _obtener_o_crear_programa(prog_nombre, cache_programas)
             if prog_nuevo:
                 programas_creados += 1
         else:
@@ -159,6 +184,8 @@ def importar_cursos_desde_excel(archivo, programa_default=None):
             'creditos': creditos,
             'activo': True,
         }
+        if tipo_malla:
+            defaults['tipo_malla'] = tipo_malla
         if programa is not None:
             defaults['programa'] = programa
 
@@ -189,7 +216,7 @@ def generar_plantilla_cursos_excel():
     ws = wb.active
     ws.title = 'Cursos'
 
-    headers = ['Nombre del programa', 'Semestre', 'codigo_curso', 'Curso', 'Creditos']
+    headers = ['Nombre del programa', 'Tipo de malla', 'Semestre', 'codigo_curso', 'Curso', 'Creditos']
     th_fill = PatternFill(start_color='09843B', end_color='09843B', fill_type='solid')
     th_font = Font(name='Calibri', bold=True, color='FFFFFF', size=10)
 
@@ -200,15 +227,15 @@ def generar_plantilla_cursos_excel():
         c.alignment = Alignment(horizontal='center', vertical='center')
 
     ejemplos = [
-        ['INGENIERÍA DE SISTEMAS', 1, '5087', 'FÍSICA MECÁNICA', 4],
-        ['INGENIERÍA DE SISTEMAS', 2, '5328', 'FÍSICA ELECTRICIDAD Y MAGNETISMO', 4],
-        ['MEDICINA', 1, '11140', 'MORFOFISIOLOGÍA I', 4],
+        ['INGENIERÍA DE SISTEMAS', 'Malla 14, 10 semestres', 1, '5087', 'FÍSICA MECÁNICA', 4],
+        ['INGENIERÍA DE SISTEMAS', 'Malla 22, 9 semestres', 2, '5328', 'FÍSICA ELECTRICIDAD Y MAGNETISMO', 4],
+        ['MEDICINA', 'Malla 21, 10 semestres', 1, '11140', 'MORFOFISIOLOGÍA I', 4],
     ]
     for r_idx, fila in enumerate(ejemplos, 2):
         for c_idx, val in enumerate(fila, 1):
             ws.cell(row=r_idx, column=c_idx, value=val)
 
-    widths = [34, 12, 16, 38, 12]
+    widths = [32, 26, 12, 16, 36, 12]
     for i, w in enumerate(widths, 1):
         ws.column_dimensions[chr(64 + i)].width = w
 

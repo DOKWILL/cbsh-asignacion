@@ -8,6 +8,8 @@
         <p>¿Está seguro de eliminar la siguiente asignación?</p>
         <ul>
             <li><strong>Curso:</strong> {{ asignacion.materia.codigo }} - {{ asignacion.materia.nombre }} ({{ asignacion.grupo|default:"-" }})</li>
+            {% if asignacion.materia.programa %}<li><strong>Programa:</strong> {{ asignacion.materia.programa.nombre }}</li>{% endif %}
+            {% if asignacion.materia.tipo_malla %}<li><strong>Tipo de malla:</strong> {{ asignacion.materia.tipo_malla }} (Semestre {{ asignacion.materia.semestre }})</li>{% endif %}
             <li><strong>Profesor:</strong> {{ asignacion.profesor.nombres }}</li>
             <li><strong>Espacio:</strong> {{ asignacion.espacio }}</li>
             <li><strong>Horario:</strong> {{ asignacion.horario_display }} (Periodo {{ asignacion.periodo }})</li>

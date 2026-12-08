@@ -141,7 +141,14 @@
                         <td>{{ forloop.counter }}</td>
                         <td>{{ a.periodo }}</td>
                         <td><span class="badge bg-dark">{{ a.materia.codigo }}</span></td>
-                        <td><strong>{{ a.materia.nombre }}</strong></td>
+                        <td>
+                            <strong>{{ a.materia.nombre }}</strong>
+                            <br><small class="text-muted">
+                                {% if a.materia.programa %}{{ a.materia.programa.nombre }}{% endif %}
+                                {% if a.materia.tipo_malla %} · {{ a.materia.tipo_malla }}{% endif %}
+                                · Sem. {{ a.materia.semestre }}
+                            </small>
+                        </td>
                         <td>{{ a.grupo|default:"-" }}</td>
                         <td><span class="badge {{ a.area_badge_class }}">{{ a.get_area_coordinacion_display }}</span></td>
                         <td><a href="{% url 'asignaciones:horario_docente_detalle' a.profesor_id %}">{{ a.profesor.nombres }}</a></td>

@@ -72,29 +72,54 @@ def programa_eliminar(request, pk):
 # CURSOS
 # ==============================================================================
 
+MALLAS_BASE = [
+    'Malla 14, 10 semestres',
+    'Malla 21, 10 semestres',
+    'Malla 22, 9 semestres',
+    'Malla 22, 10 semestres',
+]
+
+
+def _mallas_sugeridas():
+    existentes = list(
+        Materia.objects.exclude(tipo_malla='').values_list('tipo_malla', flat=True).distinct().order_by('tipo_malla')
+    )
+    return sorted(set(MALLAS_BASE + existentes))
+
+
 @login_required_custom
 def materia_lista(request):
     query = request.GET.get('q', '')
     programa_id = request.GET.get('programa', '')
     semestre = request.GET.get('semestre', '')
+    malla = request.GET.get('malla', '').strip()
     materias = Materia.objects.select_related('programa').all()
     if query:
         materias = materias.filter(
             Q(codigo__icontains=query) |
             Q(nombre__icontains=query) |
-            Q(programa__nombre__icontains=query)
+            Q(programa__nombre__icontains=query) |
+            Q(tipo_malla__icontains=query)
         )
     if programa_id and programa_id.isdigit():
         materias = materias.filter(programa_id=int(programa_id))
     if semestre and semestre.isdigit():
         materias = materias.filter(semestre=int(semestre))
+    if malla:
+        materias = materias.filter(tipo_malla=malla)
+
+    mallas_disponibles = list(
+        Materia.objects.exclude(tipo_malla='').values_list('tipo_malla', flat=True).distinct().order_by('tipo_malla')
+    )
     return render(request, 'materias/materia_lista.html', {
         'materias': materias,
         'query': query,
         'programa_filtro': programa_id,
         'semestre_filtro': semestre,
+        'malla_filtro': malla,
         'programas': Programa.objects.filter(activo=True),
         'semestres': Materia.SEMESTRE_CHOICES,
+        'mallas': mallas_disponibles,
     })
 
 
@@ -109,7 +134,8 @@ def materia_crear(request):
     else:
         form = MateriaForm()
     return render(request, 'materias/materia_form.html', {
-        'form': form, 'titulo': 'Registrar Curso', 'accion': 'Guardar'
+        'form': form, 'titulo': 'Registrar Curso', 'accion': 'Guardar',
+        'mallas_sugeridas': _mallas_sugeridas(),
     })
 
 
@@ -125,7 +151,8 @@ def materia_editar(request, pk):
     else:
         form = MateriaForm(instance=materia)
     return render(request, 'materias/materia_form.html', {
-        'form': form, 'titulo': 'Editar Curso', 'accion': 'Actualizar'
+        'form': form, 'titulo': 'Editar Curso', 'accion': 'Actualizar',
+        'mallas_sugeridas': _mallas_sugeridas(),
     })
 
 

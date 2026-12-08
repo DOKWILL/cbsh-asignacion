@@ -29,6 +29,11 @@ class Materia(models.Model):
         null=True, blank=True,
         related_name='cursos', verbose_name='Programa'
     )
+    tipo_malla = models.CharField(
+        max_length=100, blank=True,
+        verbose_name='Tipo de malla',
+        help_text='Ej: Malla 14, 10 semestres / Malla 22, 9 semestres'
+    )
     semestre = models.PositiveSmallIntegerField(
         choices=SEMESTRE_CHOICES, default=1,
         verbose_name='Semestre'
@@ -40,7 +45,9 @@ class Materia(models.Model):
         db_table = 'materias'
         verbose_name = 'Curso'
         verbose_name_plural = 'Cursos'
-        ordering = ['programa__nombre', 'semestre', 'codigo', 'nombre']
+        ordering = ['programa__nombre', 'tipo_malla', 'semestre', 'codigo', 'nombre']
 
     def __str__(self):
+        if self.tipo_malla:
+            return f"{self.codigo} - {self.nombre} ({self.tipo_malla})"
         return f"{self.codigo} - {self.nombre}"

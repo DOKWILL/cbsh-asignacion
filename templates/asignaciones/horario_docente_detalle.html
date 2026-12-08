@@ -141,6 +141,11 @@
                                 <span class="badge bg-secondary">{{ asig.materia.codigo }}</span>
                                 <strong>{{ asig.materia.nombre }}</strong>
                                 {% if asig.grupo %}<span class="badge bg-light text-dark border ms-1">{{ asig.grupo }}</span>{% endif %}
+                                <br><small class="text-muted">
+                                    {% if asig.materia.programa %}{{ asig.materia.programa.nombre }}{% endif %}
+                                    {% if asig.materia.tipo_malla %} · {{ asig.materia.tipo_malla }}{% endif %}
+                                    · Sem. {{ asig.materia.semestre }}
+                                </small>
                             </td>
                             <td class="text-center align-middle">
                                 <span class="badge {{ asig.area_badge_class }}">{{ asig.get_area_coordinacion_display }}</span>

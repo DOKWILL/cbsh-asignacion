@@ -20,11 +20,16 @@ class ProgramaForm(forms.ModelForm):
 class MateriaForm(forms.ModelForm):
     class Meta:
         model = Materia
-        fields = ['codigo', 'nombre', 'programa', 'semestre', 'creditos', 'activo']
+        fields = ['codigo', 'nombre', 'programa', 'tipo_malla', 'semestre', 'creditos', 'activo']
         widgets = {
             'codigo': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Ej: MAT101, BIO201, LAB301'}),
             'nombre': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Ej: Cálculo Diferencial'}),
             'programa': forms.Select(attrs={'class': 'form-select'}),
+            'tipo_malla': forms.TextInput(attrs={
+                'class': 'form-control',
+                'list': 'mallas-sugeridas',
+                'placeholder': 'Ej: Malla 14, 10 semestres o Malla 22, 9 semestres'
+            }),
             'semestre': forms.Select(attrs={'class': 'form-select'}),
             'creditos': forms.NumberInput(attrs={'class': 'form-control', 'min': 1, 'max': 12}),
             'activo': forms.CheckboxInput(attrs={'class': 'form-check-input'}),

@@ -55,35 +55,35 @@ def generar_excel_general(asignaciones, filtros_texto='Todas las asignaciones ac
     ws = wb.active
     ws.title = 'Asignaciones Generales'
 
-    ws.merge_cells('A1:O1')
+    ws.merge_cells('A1:R1')
     ws['A1'] = 'UNIVERSIDAD SIMÓN BOLÍVAR'
     ws['A1'].font = est['titulo']
     ws['A1'].alignment = est['center']
 
-    ws.merge_cells('A2:O2')
+    ws.merge_cells('A2:R2')
     ws['A2'] = 'ASIGNACIÓN ACADÉMICA — CBSH'
     ws['A2'].font = est['subtitulo']
     ws['A2'].alignment = est['center']
 
     ws['A4'] = 'Filtros aplicados:'
     ws['A4'].font = est['info_bold']
-    ws.merge_cells('B4:J4')
+    ws.merge_cells('B4:L4')
     ws['B4'] = filtros_texto
     ws['B4'].font = est['info']
 
-    ws['L4'] = 'Fecha de generación:'
-    ws['L4'].font = est['info_bold']
-    ws['M4'] = date.today().strftime('%d/%m/%Y')
-    ws['M4'].font = est['info']
-
-    ws['N4'] = 'Total registros:'
+    ws['N4'] = 'Fecha de generación:'
     ws['N4'].font = est['info_bold']
-    ws['O4'] = len(asignaciones)
-    ws['O4'].font = est['info_bold']
+    ws['O4'] = date.today().strftime('%d/%m/%Y')
+    ws['O4'].font = est['info']
+
+    ws['P4'] = 'Total registros:'
+    ws['P4'].font = est['info_bold']
+    ws['Q4'] = len(asignaciones)
+    ws['Q4'].font = est['info_bold']
 
     headers = [
-        '#', 'Periodo', 'Código', 'Curso', 'Grupo', 'Coordinación / Área',
-        'Profesor', 'Identificación', 'Sede', 'Espacio Físico',
+        '#', 'Periodo', 'Código', 'Curso', 'Programa', 'Tipo de Malla', 'Semestre', 'Grupo',
+        'Coordinación / Área', 'Profesor', 'Identificación', 'Sede', 'Espacio Físico',
         'Tipo Espacio', 'Día', 'Horario (Duración)', 'Jornada', 'Particularidad'
     ]
 
@@ -110,6 +110,9 @@ def generar_excel_general(asignaciones, filtros_texto='Todas las asignaciones ac
             a.periodo,
             a.materia.codigo,
             a.materia.nombre,
+            a.materia.programa.nombre if a.materia.programa else '-',
+            a.materia.tipo_malla or '-',
+            a.materia.semestre,
             a.grupo or '-',
             a.get_area_coordinacion_display(),
             a.profesor.nombres,
@@ -126,19 +129,19 @@ def generar_excel_general(asignaciones, filtros_texto='Todas las asignaciones ac
             cell = ws.cell(row=row, column=col, value=val)
             cell.font = est['info']
             cell.border = est['border']
-            cell.alignment = est['center'] if col in (1, 2, 3, 5, 8, 11, 12, 13, 14) else est['left']
+            cell.alignment = est['center'] if col in (1, 2, 3, 7, 8, 11, 14, 15, 16, 17) else est['left']
             if idx % 2 == 0:
                 cell.fill = est['alt_fill']
-            if col == 11 and a.espacio.es_laboratorio:
+            if col == 14 and a.espacio.es_laboratorio:
                 cell.fill = est['lab_fill']
                 cell.font = est['info_bold']
 
-    col_widths = [5, 11, 13, 28, 9, 20, 26, 15, 20, 22, 14, 13, 22, 24, 42]
+    col_widths = [5, 11, 12, 28, 26, 22, 10, 8, 19, 26, 15, 20, 22, 14, 12, 22, 24, 40]
     for i, width in enumerate(col_widths, 1):
         ws.column_dimensions[get_column_letter(i)].width = width
 
     ws.freeze_panes = 'A7'
-    ws.auto_filter.ref = f"A6:O{max(6, row)}"
+    ws.auto_filter.ref = f"A6:R{max(6, row)}"
 
     # =========================================================================
     # HOJA 2: RESUMEN DE CARGA POR DOCENTE
@@ -203,12 +206,12 @@ def generar_excel_horario_profesor(profesor, asignaciones, periodo_texto='Todos 
     ws = wb.active
     ws.title = 'Horario Docente'
 
-    ws.merge_cells('A1:L1')
+    ws.merge_cells('A1:N1')
     ws['A1'] = 'UNIVERSIDAD SIMÓN BOLÍVAR'
     ws['A1'].font = est['titulo']
     ws['A1'].alignment = est['center']
 
-    ws.merge_cells('A2:L2')
+    ws.merge_cells('A2:N2')
     ws['A2'] = 'HORARIO SEMANAL DOCENTE — CBSH'
     ws['A2'].font = est['subtitulo']
     ws['A2'].alignment = est['center']
@@ -226,18 +229,18 @@ def generar_excel_horario_profesor(profesor, asignaciones, periodo_texto='Todos 
     r = 4
     for l1, v1, l2, v2 in info_rows:
         ws.cell(row=r, column=1, value=l1).font = est['info_bold']
-        ws.merge_cells(start_row=r, start_column=2, end_row=r, end_column=6)
+        ws.merge_cells(start_row=r, start_column=2, end_row=r, end_column=7)
         ws.cell(row=r, column=2, value=v1).font = est['info']
         if l2:
-            ws.cell(row=r, column=7, value=l2).font = est['info_bold']
-            ws.merge_cells(start_row=r, start_column=8, end_row=r, end_column=12)
-            ws.cell(row=r, column=8, value=v2).font = est['info']
+            ws.cell(row=r, column=8, value=l2).font = est['info_bold']
+            ws.merge_cells(start_row=r, start_column=9, end_row=r, end_column=14)
+            ws.cell(row=r, column=9, value=v2).font = est['info']
         r += 1
 
     header_row = r + 1
     headers = [
         'Día', 'Hora Inicio', 'Hora Fin', 'Duración', 'Jornada', 'Particularidad',
-        'Código', 'Curso', 'Grupo', 'Coordinación', 'Sede', 'Espacio Físico (Tipo)'
+        'Código', 'Curso', 'Programa', 'Tipo de Malla', 'Grupo', 'Coordinación', 'Sede', 'Espacio Físico (Tipo)'
     ]
     for col, title in enumerate(headers, 1):
         cell = ws.cell(row=header_row, column=col, value=title)
@@ -255,7 +258,7 @@ def generar_excel_horario_profesor(profesor, asignaciones, periodo_texto='Todos 
 
     if not asignaciones_ord:
         row += 1
-        ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=12)
+        ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=14)
         c = ws.cell(row=row, column=1, value='Sin asignaciones registradas para el periodo seleccionado.')
         c.font = est['info']
         c.alignment = est['center']
@@ -271,6 +274,8 @@ def generar_excel_horario_profesor(profesor, asignaciones, periodo_texto='Todos 
                 a.jornada_particularidad,
                 a.materia.codigo,
                 a.materia.nombre,
+                a.materia.programa.nombre if a.materia.programa else '-',
+                a.materia.tipo_malla or '-',
                 a.grupo or '-',
                 a.get_area_coordinacion_display(),
                 a.espacio.sede.nombre,
@@ -280,10 +285,10 @@ def generar_excel_horario_profesor(profesor, asignaciones, periodo_texto='Todos 
                 cell = ws.cell(row=row, column=col, value=val)
                 cell.font = est['info']
                 cell.border = est['border']
-                cell.alignment = est['center'] if col in (1, 2, 3, 4, 5, 7, 9) else est['left']
+                cell.alignment = est['center'] if col in (1, 2, 3, 4, 5, 7, 11) else est['left']
                 if idx % 2 == 0:
                     cell.fill = est['alt_fill']
-                if col == 12 and a.espacio.es_laboratorio:
+                if col == 14 and a.espacio.es_laboratorio:
                     cell.fill = est['lab_fill']
 
     # Fila total
@@ -298,12 +303,12 @@ def generar_excel_horario_profesor(profesor, asignaciones, periodo_texto='Todos 
     c_tot.font = est['info_bold']
     c_tot.alignment = est['center']
     c_tot.fill = est['total_fill']
-    for col in range(1, 13):
+    for col in range(1, 15):
         cell = ws.cell(row=row, column=col)
         cell.border = est['border']
         cell.fill = est['total_fill']
 
-    col_widths = [12, 11, 11, 11, 23, 38, 12, 26, 9, 19, 20, 26]
+    col_widths = [12, 11, 11, 11, 22, 36, 12, 26, 24, 22, 8, 19, 20, 26]
     for i, width in enumerate(col_widths, 1):
         ws.column_dimensions[get_column_letter(i)].width = width
     ws.freeze_panes = f'A{header_row + 1}'

@@ -313,11 +313,12 @@ class AsignacionAcademicaTests(TestCase):
     def test_crear_curso_con_semestre_y_profesor_con_nuevos_campos(self):
         self.client.force_login(self.admin)
 
-        # Crear curso con programa y semestre numérico
+        # Crear curso con programa, tipo de malla y semestre numérico
         resp_c = self.client.post(reverse('materias:crear'), {
             'codigo': 'MAT301',
             'nombre': 'Ecuaciones Diferenciales',
             'programa': self.prog_isi.pk,
+            'tipo_malla': 'Malla 14, 10 semestres',
             'semestre': 4,
             'creditos': 3,
             'activo': True,
@@ -325,6 +326,7 @@ class AsignacionAcademicaTests(TestCase):
         self.assertEqual(resp_c.status_code, 302)
         curso = Materia.objects.get(codigo='MAT301')
         self.assertEqual(curso.programa, self.prog_isi)
+        self.assertEqual(curso.tipo_malla, 'Malla 14, 10 semestres')
         self.assertEqual(curso.semestre, 4)
         self.assertEqual(curso.get_semestre_display(), '4')
 
@@ -409,12 +411,12 @@ class AsignacionAcademicaTests(TestCase):
         self.assertEqual(p2.get_tipo_vinculacion_display(), 'Cátedra')
         self.assertEqual(p2.get_nivel_formacion_display(), 'Enfermero(a) profesional')
 
-        # 2. Excel de cursos (como Mallas_Activas_Consolidadas.xlsx) creando Programa automáticamente
+        # 2. Excel de cursos (como Mallas_Activas_Consolidadas.xlsx) creando Programa y extrayendo Tipo de malla automáticamente
         wb_c = Workbook()
         ws_c = wb_c.active
         ws_c.append(['Nombre del programa', 'Semestre', 'codigo_curso', 'Curso', 'Creditos'])
-        ws_c.append(['ADMINISTRACIÓN DE EMPRESAS', 3, '5364', 'ÁLGEBRA Y TRIGONOMETRÍA', 3])
-        ws_c.append(['ADMINISTRACIÓN DE EMPRESAS', 1, '5362', 'PROCESOS COMUNICATIVOS I', 2])
+        ws_c.append(['ADMINISTRACIÓN DE EMPRESAS (malla 22, 9 semestres)', 3, '5364', 'ÁLGEBRA Y TRIGONOMETRÍA', 3])
+        ws_c.append(['ADMINISTRACIÓN DE EMPRESAS (malla 22, 9 semestres)', 1, '5362', 'PROCESOS COMUNICATIVOS I', 2])
         buf_c = io.BytesIO()
         wb_c.save(buf_c)
         buf_c.seek(0)
@@ -430,6 +432,7 @@ class AsignacionAcademicaTests(TestCase):
         self.assertEqual(c1.creditos, 3)
         self.assertIsNotNone(c1.programa)
         self.assertEqual(c1.programa.nombre, 'ADMINISTRACIÓN DE EMPRESAS')
+        self.assertEqual(c1.tipo_malla, 'Malla 22, 9 semestres')
 
         # 3. Excel de aulas y laboratorios creando Sede automáticamente
         self.client.force_login(self.coord_exactas)

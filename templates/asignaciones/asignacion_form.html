@@ -34,6 +34,7 @@
                     <label class="form-label">{{ form.materia.label }}</label>
                     {{ form.materia }}
                     {% if form.materia.errors %}<div class="text-danger small">{{ form.materia.errors.0 }}</div>{% endif %}
+                    <div id="curso-meta-box" class="d-none mt-2 p-2 rounded border bg-light small"></div>
                 </div>
                 <div class="col-md-2">
                     <label class="form-label">{{ form.grupo.label }}</label>
@@ -270,6 +271,32 @@ document.addEventListener('DOMContentLoaded', function() {
             el.addEventListener('input', verificarCruces);
         }
     });
+
+    // Panel dinámico de detalles del Curso (Programa, Tipo de malla y Semestre)
+    const cursosMeta = JSON.parse('{{ cursos_meta_json|escapejs }}');
+    const selMateria = document.getElementById('asig-materia');
+    const cursoMetaBox = document.getElementById('curso-meta-box');
+
+    function renderCursoMeta() {
+        const val = selMateria?.value;
+        const info = val ? cursosMeta[val] : null;
+        if (!info) {
+            cursoMetaBox.className = 'd-none';
+            cursoMetaBox.innerHTML = '';
+            return;
+        }
+        cursoMetaBox.className = 'mt-2 p-2 rounded border bg-light small text-dark';
+        cursoMetaBox.innerHTML = `
+            <span class="badge bg-secondary me-1">${info.programa}</span>
+            <span class="badge bg-info text-dark me-1"><i class="fas fa-sitemap me-1"></i>${info.tipo_malla}</span>
+            <span class="badge bg-dark">Semestre ${info.semestre}</span>
+        `;
+    }
+
+    if (selMateria) {
+        selMateria.addEventListener('change', renderCursoMeta);
+        renderCursoMeta();
+    }
 
     // Ejecutar al cargar (útil al editar una asignación existente)
     verificarCruces();

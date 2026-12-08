@@ -12,6 +12,12 @@
                 <option value="{{ prog.pk }}" {% if programa_filtro == prog.pk|stringformat:"s" %}selected{% endif %}>{{ prog.nombre }}</option>
                 {% endfor %}
             </select>
+            <select name="malla" class="form-select form-select-sm" onchange="this.form.submit()">
+                <option value="">Todas las mallas</option>
+                {% for ml in mallas %}
+                <option value="{{ ml }}" {% if malla_filtro == ml %}selected{% endif %}>{{ ml }}</option>
+                {% endfor %}
+            </select>
             <select name="semestre" class="form-select form-select-sm" onchange="this.form.submit()">
                 <option value="">Todos los semestres</option>
                 {% for val, lbl in semestres %}
@@ -35,6 +41,7 @@
                         <th>Código</th>
                         <th>Nombre del Curso</th>
                         <th>Programa</th>
+                        <th>Tipo de Malla</th>
                         <th class="text-center">Semestre</th>
                         <th class="text-center">Créditos</th>
                         <th>Estado</th>
@@ -48,6 +55,7 @@
                         <td><span class="badge bg-dark">{{ m.codigo }}</span></td>
                         <td><strong>{{ m.nombre }}</strong></td>
                         <td>{{ m.programa.nombre|default:"-" }}</td>
+                        <td>{% if m.tipo_malla %}<span class="badge bg-light text-dark border">{{ m.tipo_malla }}</span>{% else %}<span class="text-muted">-</span>{% endif %}</td>
                         <td class="text-center"><span class="badge bg-info text-dark">{{ m.semestre }}</span></td>
                         <td class="text-center">{{ m.creditos }}</td>
                         <td>{% if m.activo %}<span class="badge-activo">Activo</span>{% else %}<span class="badge-inactivo">Inactivo</span>{% endif %}</td>
@@ -59,7 +67,7 @@
                         {% endif %}
                     </tr>
                     {% empty %}
-                    <tr><td colspan="8" class="text-center text-muted py-4">No hay cursos registrados.</td></tr>
+                    <tr><td colspan="9" class="text-center text-muted py-4">No hay cursos registrados.</td></tr>
                     {% endfor %}
                 </tbody>
             </table>

@@ -70,7 +70,7 @@
                 <p class="text-muted">El importador detecta automáticamente la fila de encabezados y reconoce:</p>
                 <ul class="mb-2">
                     <li><strong>Obligatorias:</strong> <code>codigo_curso</code> (o <code>CÓDIGO DEL CURSO</code>) y <code>Curso</code> (o <code>NOMBRE DEL CURSO</code>).</li>
-                    <li><strong>Opcionales:</strong> <code>Nombre del programa</code> (o <code>Programa</code> — se crea automáticamente si no existe), <code>Semestre</code> (número 1 a 10) y <code>Creditos</code>.</li>
+                    <li><strong>Opcionales:</strong> <code>Nombre del programa</code> (o <code>Programa</code> — se crea automáticamente si no existe), <code>Tipo de malla</code> (o entre paréntesis en el programa, ej. <em>(malla 22, 9 semestres)</em>), <code>Semestre</code> (número 1 a 10) y <code>Creditos</code>.</li>
                 </ul>
                 <a href="{% url 'materias:plantilla_excel' %}" class="btn btn-sm btn-outline-success mt-2">
                     <i class="fas fa-file-excel me-1"></i> Descargar plantilla de ejemplo

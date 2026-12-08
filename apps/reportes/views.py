@@ -30,7 +30,7 @@ def _filtrar_asignaciones_reporte(request):
     jornada = request.GET.get('jornada', '').strip()
 
     qs = Asignacion.objects.filter(activa=True).select_related(
-        'profesor', 'materia', 'espacio', 'espacio__sede', 'creado_por'
+        'profesor', 'materia', 'materia__programa', 'espacio', 'espacio__sede', 'creado_por'
     )
 
     partes = []
@@ -139,7 +139,7 @@ def descargar_profesor_excel(request, profesor_id):
     profesor = get_object_or_404(Profesor, pk=profesor_id)
     periodo = request.GET.get('periodo', '').strip()
     qs = Asignacion.objects.filter(profesor=profesor, activa=True).select_related(
-        'materia', 'espacio', 'espacio__sede'
+        'materia', 'materia__programa', 'espacio', 'espacio__sede'
     )
     if periodo:
         qs = qs.filter(periodo=periodo)
@@ -164,7 +164,7 @@ def descargar_profesor_pdf(request, profesor_id):
     profesor = get_object_or_404(Profesor, pk=profesor_id)
     periodo = request.GET.get('periodo', '').strip()
     qs = Asignacion.objects.filter(profesor=profesor, activa=True).select_related(
-        'materia', 'espacio', 'espacio__sede'
+        'materia', 'materia__programa', 'espacio', 'espacio__sede'
     )
     if periodo:
         qs = qs.filter(periodo=periodo)

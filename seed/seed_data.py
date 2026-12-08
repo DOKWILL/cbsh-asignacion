@@ -157,24 +157,30 @@ for cod_p, nom_p in programas_data:
 print(f"✓ Programas disponibles: {Programa.objects.count()}")
 
 materias_data = [
-    ('MAT101', 'Cálculo Diferencial', 'ISI', 1, 4),
-    ('MAT102', 'Álgebra Lineal', 'ISI', 2, 3),
-    ('MAT201', 'Cálculo Integral', 'IND', 2, 4),
-    ('EST105', 'Estadística Descriptiva', 'IND', 3, 3),
-    ('FIS101', 'Física Mecánica', 'IBM', 2, 4),
-    ('QUI101', 'Química General', 'MED', 1, 4),
-    ('BIO101', 'Biología Celular', 'ENF', 1, 3),
-    ('BIO204', 'Microbiología General', 'MIC', 4, 3),
-    ('LAB-FIS101', 'Laboratorio de Física Mecánica', 'IBM', 2, 1),
-    ('LAB-QUI101', 'Laboratorio de Química General', 'MED', 1, 1),
-    ('LAB-BIO101', 'Laboratorio de Biología Celular', 'ENF', 1, 1),
-    ('LAB-MIC204', 'Laboratorio de Microbiología', 'MIC', 4, 1),
+    ('MAT101', 'Cálculo Diferencial', 'ISI', 'Malla 22, 9 semestres', 1, 4),
+    ('MAT102', 'Álgebra Lineal', 'ISI', 'Malla 22, 9 semestres', 2, 3),
+    ('MAT201', 'Cálculo Integral', 'IND', 'Malla 14, 10 semestres', 2, 4),
+    ('EST105', 'Estadística Descriptiva', 'IND', 'Malla 14, 10 semestres', 3, 3),
+    ('FIS101', 'Física Mecánica', 'IBM', 'Malla 21, 10 semestres', 2, 4),
+    ('QUI101', 'Química General', 'MED', 'Malla 21, 10 semestres', 1, 4),
+    ('BIO101', 'Biología Celular', 'ENF', 'Malla 22, 9 semestres', 1, 3),
+    ('BIO204', 'Microbiología General', 'MIC', 'Malla 14, 10 semestres', 4, 3),
+    ('LAB-FIS101', 'Laboratorio de Física Mecánica', 'IBM', 'Malla 21, 10 semestres', 2, 1),
+    ('LAB-QUI101', 'Laboratorio de Química General', 'MED', 'Malla 21, 10 semestres', 1, 1),
+    ('LAB-BIO101', 'Laboratorio de Biología Celular', 'ENF', 'Malla 22, 9 semestres', 1, 1),
+    ('LAB-MIC204', 'Laboratorio de Microbiología', 'MIC', 'Malla 14, 10 semestres', 4, 1),
 ]
 materias = {}
-for codigo, nombre, cod_prog, sem, cred in materias_data:
+for codigo, nombre, cod_prog, malla, sem, cred in materias_data:
     mat, _ = Materia.objects.update_or_create(
         codigo=codigo,
-        defaults={'nombre': nombre, 'programa': programas[cod_prog], 'semestre': sem, 'creditos': cred}
+        defaults={
+            'nombre': nombre,
+            'programa': programas[cod_prog],
+            'tipo_malla': malla,
+            'semestre': sem,
+            'creditos': cred,
+        }
     )
     materias[codigo] = mat
 print(f"✓ Cursos disponibles: {Materia.objects.count()}")

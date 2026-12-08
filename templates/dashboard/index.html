@@ -206,7 +206,12 @@
                 <tbody>
                     {% for asig in ultimas_asignaciones %}
                     <tr>
-                        <td><strong>{{ asig.materia.codigo }}</strong> — {{ asig.materia.nombre }} {% if asig.grupo %}<span class="badge bg-light text-dark border">{{ asig.grupo }}</span>{% endif %}</td>
+                        <td>
+                            <strong>{{ asig.materia.codigo }}</strong> — {{ asig.materia.nombre }} {% if asig.grupo %}<span class="badge bg-light text-dark border">{{ asig.grupo }}</span>{% endif %}
+                            {% if asig.materia.tipo_malla or asig.materia.programa %}
+                            <br><small class="text-muted">{% if asig.materia.programa %}{{ asig.materia.programa.nombre }}{% endif %}{% if asig.materia.tipo_malla %} · {{ asig.materia.tipo_malla }}{% endif %}</small>
+                            {% endif %}
+                        </td>
                         <td><span class="badge {{ asig.area_badge_class }}">{{ asig.get_area_coordinacion_display }}</span></td>
                         <td><a href="{% url 'asignaciones:horario_docente_detalle' asig.profesor_id %}">{{ asig.profesor.nombres }}</a></td>
                         <td>

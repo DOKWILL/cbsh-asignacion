@@ -54,7 +54,14 @@
                                 <span class="badge {{ asig.jornada_badge_class }}">{{ asig.jornada_nombre }}</span>
                                 <br><small class="text-muted">{{ asig.jornada_particularidad }}</small>
                             </td>
-                            <td class="align-middle"><span class="badge bg-secondary">{{ asig.materia.codigo }}</span> <strong>{{ asig.materia.nombre }}</strong> {% if asig.grupo %}({{ asig.grupo }}){% endif %}</td>
+                            <td class="align-middle">
+                                <span class="badge bg-secondary">{{ asig.materia.codigo }}</span> <strong>{{ asig.materia.nombre }}</strong> {% if asig.grupo %}({{ asig.grupo }}){% endif %}
+                                <br><small class="text-muted">
+                                    {% if asig.materia.programa %}{{ asig.materia.programa.nombre }}{% endif %}
+                                    {% if asig.materia.tipo_malla %} · {{ asig.materia.tipo_malla }}{% endif %}
+                                    · Sem. {{ asig.materia.semestre }}
+                                </small>
+                            </td>
                             <td class="align-middle"><a href="{% url 'asignaciones:horario_docente_detalle' asig.profesor_id %}">{{ asig.profesor.nombres }}</a></td>
                             <td class="text-center align-middle"><span class="badge {{ asig.area_badge_class }}">{{ asig.get_area_coordinacion_display }}</span></td>
                             <td class="text-center align-middle">{{ asig.periodo }}</td>

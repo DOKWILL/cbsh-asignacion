@@ -8,6 +8,7 @@ Incluye:
 - Vista de Ocupación por Espacio Físico (Aulas y Laboratorios)
 """
 from datetime import datetime
+import json
 from django.shortcuts import render, redirect, get_object_or_404
 from django.http import JsonResponse
 from django.contrib import messages
@@ -17,6 +18,7 @@ from .models import Asignacion
 from .forms import AsignacionForm
 from .jornadas import JORNADAS_CATALOGO, JORNADA_FILTER_CHOICES, obtener_jornada_info
 from apps.profesores.models import Profesor
+from apps.materias.models import Materia
 from apps.espacios.models import EspacioFisico, Sede
 from apps.auth_app.models import ConfiguracionSistema
 from apps.auth_app.decorators import login_required_custom, asignacion_required
@@ -97,13 +99,15 @@ def asignacion_lista(request):
     jornada = request.GET.get('jornada', '').strip()
 
     asignaciones_qs = Asignacion.objects.select_related(
-        'profesor', 'materia', 'espacio', 'espacio__sede', 'creado_por'
+        'profesor', 'materia', 'materia__programa', 'espacio', 'espacio__sede', 'creado_por'
     ).all()
 
     if query:
         asignaciones_qs = asignaciones_qs.filter(
             Q(materia__nombre__icontains=query) |
             Q(materia__codigo__icontains=query) |
+            Q(materia__tipo_malla__icontains=query) |
+            Q(materia__programa__nombre__icontains=query) |
             Q(profesor__nombres__icontains=query) |
             Q(espacio__nombre__icontains=query) |
             Q(espacio__sede__nombre__icontains=query) |
@@ -148,6 +152,20 @@ def asignacion_lista(request):
     })
 
 
+def _cursos_meta_json():
+    data = {}
+    for m in Materia.objects.select_related('programa').all():
+        data[str(m.pk)] = {
+            'codigo': m.codigo,
+            'nombre': m.nombre,
+            'programa': m.programa.nombre if m.programa else 'Sin programa',
+            'tipo_malla': m.tipo_malla or 'No especificada',
+            'semestre': m.semestre,
+            'creditos': m.creditos,
+        }
+    return json.dumps(data)
+
+
 @asignacion_required
 def asignacion_crear(request):
     initial = {
@@ -172,6 +190,7 @@ def asignacion_crear(request):
         'accion': 'Guardar Asignación',
         'exclude_pk': '',
         'jornadas_catalogo': JORNADAS_CATALOGO,
+        'cursos_meta_json': _cursos_meta_json(),
     })
 
 
@@ -195,13 +214,14 @@ def asignacion_editar(request, pk):
         'accion': 'Actualizar Asignación',
         'exclude_pk': asignacion.pk,
         'jornadas_catalogo': JORNADAS_CATALOGO,
+        'cursos_meta_json': _cursos_meta_json(),
     })
 
 
 @asignacion_required
 def asignacion_eliminar(request, pk):
     asignacion = get_object_or_404(
-        Asignacion.objects.select_related('profesor', 'materia', 'espacio', 'espacio__sede'),
+        Asignacion.objects.select_related('profesor', 'materia', 'materia__programa', 'espacio', 'espacio__sede'),
         pk=pk
     )
     if request.method == 'POST':
@@ -338,7 +358,7 @@ def horario_docente_detalle(request, profesor_id):
     periodo = request.GET.get('periodo', '').strip()
 
     qs = Asignacion.objects.filter(profesor=profesor, activa=True).select_related(
-        'materia', 'espacio', 'espacio__sede', 'creado_por'
+        'materia', 'materia__programa', 'espacio', 'espacio__sede', 'creado_por'
     ).order_by('hora_inicio')
     if periodo:
         qs = qs.filter(periodo=periodo)
@@ -449,7 +469,7 @@ def horario_espacio_detalle(request, espacio_id):
     periodo = request.GET.get('periodo', '').strip()
 
     qs = Asignacion.objects.filter(espacio=espacio, activa=True).select_related(
-        'materia', 'profesor', 'creado_por'
+        'materia', 'materia__programa', 'profesor', 'creado_por'
     ).order_by('hora_inicio')
     if periodo:
         qs = qs.filter(periodo=periodo)
