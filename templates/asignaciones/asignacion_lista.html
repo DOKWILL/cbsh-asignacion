@@ -171,7 +171,8 @@
                             {% if asig.activa %}<span class="badge-activo">Activa</span>{% else %}<span class="badge-inactivo">Inactiva</span>{% endif %}
                             {% if asig.tiene_cruce %}<br><span class="badge bg-danger mt-1"><i class="fas fa-exclamation-triangle"></i> Cruce</span>{% endif %}
                         </td>
-                        <td>
+                        <td class="text-nowrap">
+                            <a href="{% url 'asignaciones:crear' %}?materia={{ asig.materia_id }}&grupo={{ asig.grupo|urlencode }}&profesor={{ asig.profesor_id }}&area_coordinacion={{ asig.area_coordinacion|urlencode }}&periodo={{ asig.periodo|urlencode }}" class="btn btn-sm btn-outline-success btn-icon" title="Agregar otro bloque / salón a este curso"><i class="fas fa-plus-square"></i></a>
                             <a href="{% url 'asignaciones:editar' asig.pk %}" class="btn btn-sm btn-outline-primary btn-icon" title="Editar"><i class="fas fa-edit"></i></a>
                             <a href="{% url 'asignaciones:eliminar' asig.pk %}" class="btn btn-sm btn-outline-danger btn-icon" title="Eliminar"><i class="fas fa-trash"></i></a>
                         </td>

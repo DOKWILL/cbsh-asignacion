@@ -7,11 +7,12 @@ Incluye:
 - Vista de Horarios por Profesor (con carga horaria y detección de cruces)
 - Vista de Ocupación por Espacio Físico (Aulas y Laboratorios)
 """
-from datetime import datetime
+from datetime import datetime, timedelta
 import json
 from django.shortcuts import render, redirect, get_object_or_404
 from django.http import JsonResponse
 from django.contrib import messages
+from django.db import transaction
 from django.db.models import Q
 
 from .models import Asignacion
@@ -174,20 +175,217 @@ def _cursos_meta_json():
     return json.dumps(data)
 
 
+def _duracion_texto_minutos(total_min):
+    if total_min <= 0:
+        return '0h'
+    horas = total_min // 60
+    minutos = total_min % 60
+    if horas and minutos:
+        return f"{horas}h {minutos}min"
+    if horas:
+        return f"{horas}h"
+    return f"{minutos}min"
+
+
+def _espacios_activos_lista():
+    return [
+        {'id': e.pk, 'label': str(e)}
+        for e in EspacioFisico.objects.filter(activo=True).select_related('sede').order_by('sede__nombre', 'tipo', 'nombre')
+    ]
+
+
 @asignacion_required
 def asignacion_crear(request):
     initial = {
-        'periodo': ConfiguracionSistema.get_periodo_activo(),
-        'area_coordinacion': request.user.area_coordinacion_default if request.user.es_coordinador else Asignacion.AREA_EXACTAS,
+        'periodo': request.GET.get('periodo', '').strip() or ConfiguracionSistema.get_periodo_activo(),
+        'area_coordinacion': (
+            request.GET.get('area_coordinacion', '').strip()
+            or (request.user.area_coordinacion_default if request.user.es_coordinador else Asignacion.AREA_EXACTAS)
+        ),
     }
+    if request.GET.get('materia', '').isdigit():
+        initial['materia'] = int(request.GET.get('materia'))
+    if request.GET.get('profesor', '').isdigit():
+        initial['profesor'] = int(request.GET.get('profesor'))
+    if request.GET.get('grupo', '').strip():
+        initial['grupo'] = request.GET.get('grupo').strip()
+
+    errores_bloques = []
+    extra_bloques_post = []
+
     if request.method == 'POST':
         form = AsignacionForm(request.POST)
-        if form.is_valid():
-            asig = form.save(commit=False)
-            asig.creado_por = request.user
-            asig.actualizado_por = request.user
-            asig.save()
-            messages.success(request, 'Asignación registrada exitosamente sin cruces de horario.')
+
+        # Recoger bloques adicionales (Bloque 2, Bloque 3, ...) para cursos divididos en varios salones/horarios
+        extra_dias = request.POST.getlist('extra_dia')
+        extra_inicios = request.POST.getlist('extra_hora_inicio')
+        extra_fines = request.POST.getlist('extra_hora_fin')
+        extra_espacios = request.POST.getlist('extra_espacio')
+        max_len = max(len(extra_dias), len(extra_inicios), len(extra_fines), len(extra_espacios), 0)
+
+        for idx in range(max_len):
+            d_val = (extra_dias[idx] if idx < len(extra_dias) else '').strip()
+            hi_val = (extra_inicios[idx] if idx < len(extra_inicios) else '').strip()
+            hf_val = (extra_fines[idx] if idx < len(extra_fines) else '').strip()
+            esp_val = (extra_espacios[idx] if idx < len(extra_espacios) else '').strip()
+            # Ignorar filas completamente vacías
+            if not (d_val or hi_val or hf_val or esp_val):
+                continue
+            extra_bloques_post.append({
+                'dia_semana': d_val,
+                'hora_inicio': hi_val,
+                'hora_fin': hf_val,
+                'espacio': esp_val,
+            })
+
+        form_valido = form.is_valid()
+        bloques_extra_objetos = []
+        dias_validos = dict(Asignacion.DIA_CHOICES)
+
+        if form_valido and extra_bloques_post:
+            cd = form.cleaned_data
+            # Lista de todos los bloques para validar cruces internos entre sí (incluyendo Bloque 1)
+            bloques_validados = [{
+                'num': 1,
+                'dia_semana': cd['dia_semana'],
+                'hora_inicio': cd['hora_inicio'],
+                'hora_fin': cd['hora_fin'],
+                'espacio': cd['espacio'],
+            }]
+
+            for idx, b in enumerate(extra_bloques_post, start=2):
+                b_dia = b['dia_semana']
+                b_hi_str = b['hora_inicio']
+                b_hf_str = b['hora_fin']
+                b_esp_id = b['espacio']
+
+                if not (b_dia and b_hi_str and b_hf_str and b_esp_id):
+                    errores_bloques.append(
+                        f'Bloque {idx}: debe completar Día, Hora inicio, Hora fin y Aula/Laboratorio.'
+                    )
+                    continue
+
+                if b_dia not in dias_validos:
+                    errores_bloques.append(f'Bloque {idx}: día de la semana inválido.')
+                    continue
+
+                try:
+                    b_hi = datetime.strptime(b_hi_str, '%H:%M').time()
+                    b_hf = datetime.strptime(b_hf_str, '%H:%M').time()
+                except ValueError:
+                    errores_bloques.append(f'Bloque {idx}: formato de hora inválido.')
+                    continue
+
+                if b_hi >= b_hf:
+                    errores_bloques.append(f'Bloque {idx}: la hora de inicio debe ser anterior a la hora de fin.')
+                    continue
+
+                info_j = obtener_jornada_info(b_dia, b_hi, b_hf)
+                if info_j['error_regla']:
+                    errores_bloques.append(f'Bloque {idx}: {info_j["error_regla"]}')
+                    continue
+
+                esp_obj = EspacioFisico.objects.select_related('sede').filter(pk=b_esp_id).first() if b_esp_id.isdigit() else None
+                if not esp_obj:
+                    errores_bloques.append(f'Bloque {idx}: seleccione un Aula o Laboratorio válido.')
+                    continue
+
+                # 1. Validar cruce interno contra bloques anteriores de este mismo formulario
+                cruce_interno = False
+                for prev in bloques_validados:
+                    if prev['dia_semana'] == b_dia and prev['hora_inicio'] < b_hf and prev['hora_fin'] > b_hi:
+                        errores_bloques.append(
+                            f'CRUCE ENTRE BLOQUES (Bloque {prev["num"]} y Bloque {idx}): '
+                            f'El profesor "{cd["profesor"]}" no puede estar simultáneamente el {dias_validos[b_dia]} '
+                            f'de {prev["hora_inicio"].strftime("%H:%M")} a {prev["hora_fin"].strftime("%H:%M")} '
+                            f'y de {b_hi.strftime("%H:%M")} a {b_hf.strftime("%H:%M")}. '
+                            f'Para dar el curso en salones distintos el mismo día, los horarios deben ser consecutivos '
+                            f'(ej. 08:00-10:00 en un salón y 10:00-11:00 en otro).'
+                        )
+                        cruce_interno = True
+                if cruce_interno:
+                    continue
+
+                # 2. Validar cruces globales contra BD (todas las coordinaciones)
+                if cd.get('activa', True):
+                    cruces = Asignacion.buscar_cruces_globales(
+                        profesor_id=cd['profesor'].pk,
+                        espacio_id=esp_obj.pk,
+                        dia_semana=b_dia,
+                        hora_inicio=b_hi,
+                        hora_fin=b_hf,
+                        periodo=cd['periodo'],
+                    )
+                    for c in cruces['cruces_profesor']:
+                        coord_info = c.get_area_coordinacion_display()
+                        if c.creado_por:
+                            coord_info += f" (usuario: {c.creado_por.username})"
+                        errores_bloques.append(
+                            f'Bloque {idx} — CRUCE DE DOCENTE: El profesor "{c.profesor}" ya fue asignado por {coord_info} '
+                            f'a "{c.materia.codigo} - {c.materia.nombre}" (Grupo {c.grupo or "N/A"}) '
+                            f'el {c.get_dia_semana_display()} de {c.hora_inicio.strftime("%H:%M")} a '
+                            f'{c.hora_fin.strftime("%H:%M")} en {c.espacio} (periodo {c.periodo}).'
+                        )
+                    for c in cruces['cruces_espacio']:
+                        coord_info = c.get_area_coordinacion_display()
+                        if c.creado_por:
+                            coord_info += f" (usuario: {c.creado_por.username})"
+                        errores_bloques.append(
+                            f'Bloque {idx} — CRUCE DE ESPACIO FÍSICO: "{c.espacio}" ya está ocupado por {coord_info} '
+                            f'con "{c.materia.codigo} - {c.materia.nombre}" (Prof. {c.profesor}) '
+                            f'el {c.get_dia_semana_display()} de {c.hora_inicio.strftime("%H:%M")} a '
+                            f'{c.hora_fin.strftime("%H:%M")} (periodo {c.periodo}).'
+                        )
+                    if cruces['cruces_profesor'] or cruces['cruces_espacio']:
+                        continue
+
+                bloques_validados.append({
+                    'num': idx,
+                    'dia_semana': b_dia,
+                    'hora_inicio': b_hi,
+                    'hora_fin': b_hf,
+                    'espacio': esp_obj,
+                })
+                bloques_extra_objetos.append(
+                    Asignacion(
+                        materia=cd['materia'],
+                        grupo=cd['grupo'],
+                        profesor=cd['profesor'],
+                        espacio=esp_obj,
+                        area_coordinacion=cd['area_coordinacion'],
+                        periodo=cd['periodo'],
+                        dia_semana=b_dia,
+                        hora_inicio=b_hi,
+                        hora_fin=b_hf,
+                        observaciones=cd.get('observaciones', ''),
+                        activa=cd.get('activa', True),
+                        creado_por=request.user,
+                        actualizado_por=request.user,
+                    )
+                )
+
+        if form_valido and not errores_bloques:
+            with transaction.atomic():
+                asig1 = form.save(commit=False)
+                asig1.creado_por = request.user
+                asig1.actualizado_por = request.user
+                asig1.save()
+
+                total_min = asig1.duracion_minutos()
+                for extra_obj in bloques_extra_objetos:
+                    extra_obj.save()
+                    total_min += extra_obj.duracion_minutos()
+
+            if bloques_extra_objetos:
+                total_bloques = 1 + len(bloques_extra_objetos)
+                messages.success(
+                    request,
+                    f'Se registraron {total_bloques} bloques de asignación para '
+                    f'"{asig1.materia.codigo} - {asig1.materia.nombre}" (Grupo {asig1.grupo or "N/A"}) '
+                    f'— Total: {_duracion_texto_minutos(total_min)} sin cruces de horario.'
+                )
+            else:
+                messages.success(request, 'Asignación registrada exitosamente sin cruces de horario.')
             return redirect('asignaciones:lista')
     else:
         form = AsignacionForm(initial=initial)
@@ -196,9 +394,15 @@ def asignacion_crear(request):
         'form': form,
         'titulo': 'Nueva Asignación Académica',
         'accion': 'Guardar Asignación',
+        'es_creacion': True,
         'exclude_pk': '',
         'jornadas_catalogo': JORNADAS_CATALOGO,
         'cursos_meta_json': _cursos_meta_json(),
+        'espacios_json': json.dumps(_espacios_activos_lista()),
+        'dias_choices_json': json.dumps([{'value': k, 'label': v} for k, v in Asignacion.DIA_CHOICES]),
+        'extra_bloques_json': json.dumps(extra_bloques_post),
+        'errores_bloques': errores_bloques,
+        'bloques_relacionados': [],
     })
 
 
@@ -216,13 +420,32 @@ def asignacion_editar(request, pk):
     else:
         form = AsignacionForm(instance=asignacion)
 
+    # Otros bloques del mismo curso, grupo, profesor y periodo (ej. 2h en un salón + 1h en otro)
+    bloques_relacionados = list(
+        Asignacion.objects.filter(
+            materia=asignacion.materia,
+            profesor=asignacion.profesor,
+            grupo=asignacion.grupo,
+            periodo=asignacion.periodo,
+        ).exclude(pk=asignacion.pk).select_related('espacio', 'espacio__sede').order_by('dia_semana', 'hora_inicio')
+    )
+    total_min_curso = asignacion.duracion_minutos() + sum(b.duracion_minutos() for b in bloques_relacionados)
+
     return render(request, 'asignaciones/asignacion_form.html', {
         'form': form,
         'titulo': 'Editar Asignación Académica',
         'accion': 'Actualizar Asignación',
+        'es_creacion': False,
+        'asignacion_actual': asignacion,
         'exclude_pk': asignacion.pk,
         'jornadas_catalogo': JORNADAS_CATALOGO,
         'cursos_meta_json': _cursos_meta_json(),
+        'espacios_json': '[]',
+        'dias_choices_json': '[]',
+        'extra_bloques_json': '[]',
+        'errores_bloques': [],
+        'bloques_relacionados': bloques_relacionados,
+        'total_horas_curso_relacionado': _duracion_texto_minutos(total_min_curso),
     })
 
 

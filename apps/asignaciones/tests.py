@@ -605,4 +605,92 @@ class AsignacionAcademicaTests(TestCase):
         self.assertEqual(resp_dash.context['total_horas_docentes'], Decimal('15.50'))
         self.assertEqual(resp_dash.context['total_estudiantes_proyectados'], 35)
 
+    def test_asignacion_multibloque_varios_salones_mismo_profesor(self):
+        self.client.force_login(self.coord_exactas)
+        url_crear = reverse('asignaciones:crear')
+
+        # 1. Caso exacto del usuario: curso de 3 horas -> 2h en Aula 201 (08:00-10:00) + 1h en Lab 1 (10:00-11:00) mismo día y mismo profesor
+        resp_ok = self.client.post(url_crear, {
+            'materia': self.mat_calc.pk,
+            'grupo': 'G01',
+            'profesor': self.prof1.pk,
+            'espacio': self.aula1.pk,
+            'area_coordinacion': Asignacion.AREA_EXACTAS,
+            'periodo': '2026-2',
+            'dia_semana': 'lunes',
+            'hora_inicio': '08:00',
+            'hora_fin': '10:00',
+            'activa': True,
+            'extra_dia': ['lunes'],
+            'extra_hora_inicio': ['10:00'],
+            'extra_hora_fin': ['11:00'],
+            'extra_espacio': [str(self.lab1.pk)],
+        })
+        self.assertEqual(resp_ok.status_code, 302)
+        asigs = list(Asignacion.objects.filter(materia=self.mat_calc, profesor=self.prof1, grupo='G01').order_by('hora_inicio'))
+        self.assertEqual(len(asigs), 2)
+        self.assertEqual(asigs[0].espacio, self.aula1)
+        self.assertEqual(asigs[0].duracion_minutos(), 120)
+        self.assertEqual(asigs[1].espacio, self.lab1)
+        self.assertEqual(asigs[1].duracion_minutos(), 60)
+        self.assertEqual(sum(a.duracion_minutos() for a in asigs), 180)
+
+        # Editar uno de los bloques muestra el otro bloque relacionado y total 3h
+        resp_edit_view = self.client.get(reverse('asignaciones:editar', args=[asigs[0].pk]))
+        self.assertEqual(resp_edit_view.status_code, 200)
+        self.assertEqual(len(resp_edit_view.context['bloques_relacionados']), 1)
+        self.assertEqual(resp_edit_view.context['total_horas_curso_relacionado'], '3h')
+
+        # Pre-llenado desde URL (?materia=&grupo=&profesor=&periodo=)
+        resp_prefill = self.client.get(
+            f"{url_crear}?materia={self.mat_calc.pk}&grupo=G01&profesor={self.prof1.pk}&periodo=2026-2"
+        )
+        self.assertEqual(resp_prefill.status_code, 200)
+        self.assertEqual(resp_prefill.context['form'].initial['materia'], self.mat_calc.pk)
+        self.assertEqual(resp_prefill.context['form'].initial['profesor'], self.prof1.pk)
+
+        # 2. Cruce interno entre Bloque 1 y Bloque 2 (solapamiento del mismo profesor) -> rollback atómico (no guarda ninguno)
+        conteo_antes = Asignacion.objects.count()
+        resp_cruce_interno = self.client.post(url_crear, {
+            'materia': self.mat_bio.pk,
+            'grupo': 'G02',
+            'profesor': self.prof1.pk,
+            'espacio': self.aula1.pk,
+            'area_coordinacion': Asignacion.AREA_EXACTAS,
+            'periodo': '2026-2',
+            'dia_semana': 'martes',
+            'hora_inicio': '08:00',
+            'hora_fin': '10:00',
+            'activa': True,
+            'extra_dia': ['martes'],
+            'extra_hora_inicio': ['09:00'],
+            'extra_hora_fin': ['11:00'],
+            'extra_espacio': [str(self.lab1.pk)],
+        })
+        self.assertEqual(resp_cruce_interno.status_code, 200)
+        self.assertContains(resp_cruce_interno, 'CRUCE ENTRE BLOQUES')
+        self.assertEqual(Asignacion.objects.count(), conteo_antes)
+
+        # 3. Cruce global en el Bloque 2 contra una asignación previa de otro coordinador -> rollback atómico (no guarda Bloque 1 ni Bloque 2)
+        resp_cruce_bd = self.client.post(url_crear, {
+            'materia': self.mat_bio.pk,
+            'grupo': 'G03',
+            'profesor': self.prof1.pk,
+            'espacio': self.aula1.pk,
+            'area_coordinacion': Asignacion.AREA_EXACTAS,
+            'periodo': '2026-2',
+            'dia_semana': 'miercoles',
+            'hora_inicio': '08:00',
+            'hora_fin': '10:00',
+            'activa': True,
+            'extra_dia': ['lunes'],
+            'extra_hora_inicio': ['10:00'],
+            'extra_hora_fin': ['11:00'],
+            'extra_espacio': [str(self.lab1.pk)],  # Ya ocupado el lunes 10:00-11:00
+        })
+        self.assertEqual(resp_cruce_bd.status_code, 200)
+        self.assertContains(resp_cruce_bd, 'Bloque 2')
+        self.assertEqual(Asignacion.objects.count(), conteo_antes)
+
+
 

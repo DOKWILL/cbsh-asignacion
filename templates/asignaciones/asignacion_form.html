@@ -8,13 +8,16 @@
     <a href="{% url 'asignaciones:lista' %}" class="btn btn-outline-primary"><i class="fas fa-arrow-left me-1"></i> Volver</a>
 </div>
 
-<!-- Errores de validación del servidor (cruces globales) -->
-{% if form.non_field_errors %}
+<!-- Errores de validación del servidor (cruces globales o errores en bloques) -->
+{% if form.non_field_errors or errores_bloques %}
 <div class="alert alert-danger border-danger shadow-sm" role="alert">
-    <h6 class="fw-bold mb-2"><i class="fas fa-ban me-2"></i>No se pudo guardar la asignación por cruce detectado:</h6>
+    <h6 class="fw-bold mb-2"><i class="fas fa-ban me-2"></i>No se pudo guardar la asignación por cruce o error detectado:</h6>
     <ul class="mb-0 ps-3">
         {% for error in form.non_field_errors %}
         <li class="fw-semibold">{{ error }}</li>
+        {% endfor %}
+        {% for err_b in errores_bloques %}
+        <li class="fw-semibold">{{ err_b }}</li>
         {% endfor %}
     </ul>
 </div>
@@ -22,6 +25,34 @@
 
 <!-- Panel de validación en tiempo real (AJAX global cross-coordinador) -->
 <div id="live-conflict-box" class="d-none mb-3"></div>
+<!-- Panel de validación de cruce interno entre bloques del mismo formulario -->
+<div id="live-internal-conflict-box" class="d-none mb-3"></div>
+
+{% if not es_creacion and asignacion_actual %}
+<div class="card mb-3 border-info">
+    <div class="card-header bg-light d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <span class="fw-bold">
+            <i class="fas fa-layer-group text-info me-2"></i>
+            Distribución del curso {{ asignacion_actual.materia.codigo }} (Grupo {{ asignacion_actual.grupo|default:"-" }}) — Total acumulado: <span class="badge bg-primary">{{ total_horas_curso_relacionado }}</span>
+        </span>
+        <a href="{% url 'asignaciones:crear' %}?materia={{ asignacion_actual.materia_id }}&grupo={{ asignacion_actual.grupo|urlencode }}&profesor={{ asignacion_actual.profesor_id }}&area_coordinacion={{ asignacion_actual.area_coordinacion|urlencode }}&periodo={{ asignacion_actual.periodo|urlencode }}" class="btn btn-sm btn-success">
+            <i class="fas fa-plus-circle me-1"></i> Agregar otro bloque / salón a este curso
+        </a>
+    </div>
+    {% if bloques_relacionados %}
+    <div class="card-body py-2">
+        <div class="small text-muted mb-1">Otros bloques registrados para este mismo curso, grupo y profesor en el periodo {{ asignacion_actual.periodo }}:</div>
+        <div class="d-flex flex-wrap gap-2">
+            {% for br in bloques_relacionados %}
+            <a href="{% url 'asignaciones:editar' br.pk %}" class="btn btn-sm btn-outline-secondary">
+                <i class="fas fa-clock me-1"></i>{{ br.horario_display }} ({{ br.duracion_display }}) · {{ br.espacio }}
+            </a>
+            {% endfor %}
+        </div>
+    </div>
+    {% endif %}
+</div>
+{% endif %}
 
 <div class="card">
     <div class="card-body">
@@ -66,39 +97,82 @@
 
             <hr>
 
-            <h6 class="fw-bold text-primary mb-3"><i class="fas fa-clock me-2"></i>Horario y Espacio Físico (Aulas y Laboratorios)</h6>
-            <div class="alert alert-info small py-2 mb-3">
-                <i class="fas fa-shield-alt me-1"></i>
-                <strong>Validación Global entre Coordinaciones:</strong> Sin importar qué rol esté asignando (Ciencias Exactas, Ciencias Naturales, Laboratorios o Administrador), el sistema verifica automáticamente si el docente o el aula/laboratorio ya fueron asignados por otro coordinador en el mismo horario.
+            <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+                <h6 class="fw-bold text-primary mb-0">
+                    <i class="fas fa-clock me-2"></i>Horario y Espacio Físico (Aulas y Laboratorios)
+                </h6>
+                {% if es_creacion %}
+                <button type="button" class="btn btn-success btn-sm" id="btn-agregar-bloque">
+                    <i class="fas fa-plus-circle me-1"></i> Agregar otro bloque / salón
+                </button>
+                {% endif %}
             </div>
 
+            <div class="alert alert-info small py-2 mb-3">
+                <i class="fas fa-shield-alt me-1"></i>
+                <strong>Validación Global entre Coordinaciones:</strong> Sin importar qué rol esté asignando, el sistema verifica automáticamente cruces de docente y aula/laboratorio.
+                {% if es_creacion %}
+                <br><i class="fas fa-layer-group me-1 mt-1"></i>
+                <strong>Curso en varios salones o días:</strong> Si un curso tiene, por ejemplo, <strong>3 horas</strong> y se dicta <strong>2 horas en un salón</strong> y <strong>1 hora en otro salón</strong> con el mismo profesor, haga clic en <strong>"Agregar otro bloque / salón"</strong> para registrarlos juntos.
+                {% endif %}
+            </div>
+
+            <!-- Bloque 1 (Principal) -->
+            <div class="border rounded p-3 mb-3 bg-light-subtle" id="bloque-principal">
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                    <span class="fw-bold text-dark">
+                        <span class="badge bg-primary me-1">{% if es_creacion %}Bloque 1{% else %}Bloque{% endif %}</span>
+                        Horario y Salón
+                    </span>
+                    <span class="badge bg-dark" id="bloque-1-duracion">Duración: --</span>
+                </div>
+                <div class="row g-3">
+                    <div class="col-md-3">
+                        <label class="form-label">{{ form.dia_semana.label }}</label>
+                        {{ form.dia_semana }}
+                        {% if form.dia_semana.errors %}<div class="text-danger small">{{ form.dia_semana.errors.0 }}</div>{% endif %}
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label">{{ form.hora_inicio.label }}</label>
+                        {{ form.hora_inicio }}
+                        {% if form.hora_inicio.errors %}<div class="text-danger small">{{ form.hora_inicio.errors.0 }}</div>{% endif %}
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label">{{ form.hora_fin.label }}</label>
+                        {{ form.hora_fin }}
+                        {% if form.hora_fin.errors %}<div class="text-danger small">{{ form.hora_fin.errors.0 }}</div>{% endif %}
+                    </div>
+                    <div class="col-md-5">
+                        <label class="form-label">{{ form.espacio.label }}</label>
+                        {{ form.espacio }}
+                        {% if form.espacio.errors %}<div class="text-danger small">{{ form.espacio.errors.0 }}</div>{% endif %}
+                    </div>
+
+                    <!-- Panel dinámico de Jornada y Particularidad (Bloque 1) -->
+                    <div class="col-12">
+                        <div id="live-jornada-box" class="d-none rounded border p-3 bg-light"></div>
+                    </div>
+                </div>
+            </div>
+
+            {% if es_creacion %}
+            <!-- Contenedor de bloques adicionales (Bloque 2, Bloque 3, ...) -->
+            <div id="bloques-extra-container"></div>
+
+            <!-- Resumen en vivo de distribución de horas -->
+            <div id="resumen-bloques-box" class="alert alert-secondary py-2 px-3 mb-3 d-flex flex-wrap justify-content-between align-items-center gap-2 small">
+                <div>
+                    <i class="fas fa-calculator me-1 text-primary"></i>
+                    <strong>Resumen de distribución:</strong>
+                    <span id="resumen-bloques-texto">1 bloque · Total: --</span>
+                </div>
+                <button type="button" class="btn btn-outline-success btn-sm" id="btn-agregar-bloque-bottom">
+                    <i class="fas fa-plus me-1"></i> Otro bloque / salón
+                </button>
+            </div>
+            {% endif %}
+
             <div class="row g-3 mb-4">
-                <div class="col-md-3">
-                    <label class="form-label">{{ form.dia_semana.label }}</label>
-                    {{ form.dia_semana }}
-                    {% if form.dia_semana.errors %}<div class="text-danger small">{{ form.dia_semana.errors.0 }}</div>{% endif %}
-                </div>
-                <div class="col-md-2">
-                    <label class="form-label">{{ form.hora_inicio.label }}</label>
-                    {{ form.hora_inicio }}
-                    {% if form.hora_inicio.errors %}<div class="text-danger small">{{ form.hora_inicio.errors.0 }}</div>{% endif %}
-                </div>
-                <div class="col-md-2">
-                    <label class="form-label">{{ form.hora_fin.label }}</label>
-                    {{ form.hora_fin }}
-                    {% if form.hora_fin.errors %}<div class="text-danger small">{{ form.hora_fin.errors.0 }}</div>{% endif %}
-                </div>
-                <div class="col-md-5">
-                    <label class="form-label">{{ form.espacio.label }}</label>
-                    {{ form.espacio }}
-                    {% if form.espacio.errors %}<div class="text-danger small">{{ form.espacio.errors.0 }}</div>{% endif %}
-                </div>
-
-                <!-- Panel dinámico de Jornada y Particularidad -->
-                <div class="col-12">
-                    <div id="live-jornada-box" class="d-none rounded border p-3 bg-light"></div>
-                </div>
-
                 <div class="col-12">
                     <label class="form-label">{{ form.observaciones.label }}</label>
                     {{ form.observaciones }}
@@ -150,16 +224,46 @@
 {% block extra_js %}
 <script>
 document.addEventListener('DOMContentLoaded', function() {
-    const campos = ['asig-profesor', 'asig-espacio', 'asig-dia', 'asig-hora-inicio', 'asig-hora-fin', 'asig-periodo', 'asig-activa'];
+    const esCreacion = {{ es_creacion|yesno:"true,false" }};
     const box = document.getElementById('live-conflict-box');
+    const internalBox = document.getElementById('live-internal-conflict-box');
     const jornadaBox = document.getElementById('live-jornada-box');
     const excludePk = '{{ exclude_pk }}';
     const apiUrl = '{% url "asignaciones:verificar_cruce_api" %}';
 
-    function renderJornada(j) {
+    const espaciosData = JSON.parse('{{ espacios_json|escapejs }}');
+    const diasChoices = JSON.parse('{{ dias_choices_json|escapejs }}');
+    const extraBloquesIniciales = JSON.parse('{{ extra_bloques_json|escapejs }}');
+    const cursosMeta = JSON.parse('{{ cursos_meta_json|escapejs }}');
+
+    function parseMinutos(hhmm) {
+        if (!hhmm || !hhmm.includes(':')) return null;
+        const [h, m] = hhmm.split(':').map(Number);
+        if (isNaN(h) || isNaN(m)) return null;
+        return h * 60 + m;
+    }
+
+    function formatMinutosHHMM(totalMin) {
+        const clamped = Math.min(23 * 60 + 59, Math.max(0, totalMin));
+        const h = String(Math.floor(clamped / 60)).padStart(2, '0');
+        const m = String(clamped % 60).padStart(2, '0');
+        return `${h}:${m}`;
+    }
+
+    function formatDuracion(mins) {
+        if (mins === null || mins <= 0) return '--';
+        const h = Math.floor(mins / 60);
+        const m = mins % 60;
+        if (h && m) return `${h}h ${m}min`;
+        if (h) return `${h}h`;
+        return `${m}min`;
+    }
+
+    function renderJornadaEn(container, j) {
+        if (!container) return;
         if (!j || !j.nombre || j.nombre === 'Sin definir') {
-            jornadaBox.className = 'd-none';
-            jornadaBox.innerHTML = '';
+            container.className = 'd-none';
+            container.innerHTML = '';
             return;
         }
         let extraHtml = '';
@@ -168,13 +272,13 @@ document.addEventListener('DOMContentLoaded', function() {
         } else if (j.aviso_regla) {
             extraHtml += `<div class="alert alert-warning py-2 px-3 mt-2 mb-0 small"><i class="fas fa-info-circle me-1"></i>${j.aviso_regla}</div>`;
         }
-        jornadaBox.className = j.error_regla
-            ? 'rounded border border-danger p-3 bg-light'
-            : 'rounded border border-primary p-3 bg-light';
-        jornadaBox.innerHTML = `
+        container.className = j.error_regla
+            ? 'rounded border border-danger p-2 bg-light small'
+            : 'rounded border border-primary p-2 bg-light small';
+        container.innerHTML = `
             <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
                 <strong class="text-dark"><i class="fas fa-sun text-warning me-1"></i>Jornada detectada:</strong>
-                <span class="badge ${j.badge_class} fs-6">${j.nombre}</span>
+                <span class="badge ${j.badge_class}">${j.nombre}</span>
                 <span class="badge bg-secondary">${j.horario_texto}</span>
                 <span class="badge bg-outline-dark border text-dark"><i class="fas fa-calendar-day me-1"></i>${j.dias_texto}</span>
             </div>
@@ -183,7 +287,120 @@ document.addEventListener('DOMContentLoaded', function() {
         `;
     }
 
-    function verificarCruces() {
+    function renderConflictosHtml(data, prefijoBloque) {
+        if (data.error) {
+            return `<div class="alert alert-warning py-2 mb-0 small"><i class="fas fa-exclamation-circle me-1"></i><strong>${prefijoBloque}${data.error}</strong></div>`;
+        }
+        const cp = data.cruces_profesor || [];
+        const ce = data.cruces_espacio || [];
+        const errorJornada = data.jornada && data.jornada.error_regla;
+        if (cp.length === 0 && ce.length === 0 && !errorJornada) {
+            return null;
+        }
+        let html = `<div class="fw-bold mb-2"><i class="fas fa-exclamation-triangle me-2"></i>${prefijoBloque}¡RESTRICCIÓN O CRUCE DETECTADO EN TIEMPO REAL!</div>`;
+        if (errorJornada) {
+            html += `<div class="p-2 mb-2 bg-white text-dark rounded border border-danger">
+                <span class="badge bg-danger me-1">RESTRICCIÓN DE JORNADA</span> ${data.jornada.error_regla}
+            </div>`;
+        }
+        cp.forEach(c => {
+            html += `<div class="p-2 mb-2 bg-white text-dark rounded border border-danger">
+                <span class="badge bg-danger me-1">CRUCE DE DOCENTE</span>
+                El profesor <strong>${c.profesor}</strong> ya fue asignado por
+                <span class="badge bg-dark">${c.area}</span> (usuario: <code>${c.creado_por}</code>)
+                en <strong>${c.materia}</strong> (Grupo ${c.grupo})
+                el <strong>${c.dia} ${c.horario}</strong> en <em>${c.espacio}</em> (Periodo ${c.periodo}).
+            </div>`;
+        });
+        ce.forEach(c => {
+            html += `<div class="p-2 mb-2 bg-white text-dark rounded border border-warning">
+                <span class="badge bg-warning text-dark me-1">CRUCE DE ESPACIO FÍSICO</span>
+                El espacio <strong>${c.espacio}</strong> ya está reservado por
+                <span class="badge bg-dark">${c.area}</span> (usuario: <code>${c.creado_por}</code>)
+                para <strong>${c.materia}</strong> con <strong>${c.profesor}</strong>
+                el <strong>${c.dia} ${c.horario}</strong> (Periodo ${c.periodo}).
+            </div>`;
+        });
+        return html;
+    }
+
+    function obtenerTodosLosBloques() {
+        const lista = [{
+            num: 1,
+            dia: document.getElementById('asig-dia')?.value || '',
+            inicio: document.getElementById('asig-hora-inicio')?.value || '',
+            fin: document.getElementById('asig-hora-fin')?.value || '',
+            espacio: document.getElementById('asig-espacio')?.value || '',
+            durBadge: document.getElementById('bloque-1-duracion'),
+        }];
+
+        document.querySelectorAll('.bloque-extra-card').forEach((card, i) => {
+            lista.push({
+                num: i + 2,
+                dia: card.querySelector('.extra-dia')?.value || '',
+                inicio: card.querySelector('.extra-inicio')?.value || '',
+                fin: card.querySelector('.extra-fin')?.value || '',
+                espacio: card.querySelector('.extra-espacio')?.value || '',
+                durBadge: card.querySelector('.extra-duracion-badge'),
+                cardEl: card,
+            });
+        });
+        return lista;
+    }
+
+    function actualizarResumenYCrucesInternos() {
+        const bloques = obtenerTodosLosBloques();
+        let totalMin = 0;
+        const partes = [];
+
+        bloques.forEach(b => {
+            const mi = parseMinutos(b.inicio);
+            const mf = parseMinutos(b.fin);
+            const dur = (mi !== null && mf !== null && mf > mi) ? (mf - mi) : 0;
+            if (b.durBadge) {
+                b.durBadge.textContent = dur > 0 ? `Duración: ${formatDuracion(dur)}` : 'Duración: --';
+            }
+            if (dur > 0) {
+                totalMin += dur;
+                partes.push(`B${b.num}: ${formatDuracion(dur)}`);
+            }
+        });
+
+        const resumenTexto = document.getElementById('resumen-bloques-texto');
+        if (resumenTexto) {
+            const desglose = partes.length > 1 ? ` (${partes.join(' + ')})` : '';
+            resumenTexto.innerHTML = `<strong>${bloques.length} bloque(s)</strong> · Total horas del curso: <span class="badge bg-primary">${formatDuracion(totalMin)}</span>${desglose}`;
+        }
+
+        // Verificar cruces internos entre los bloques del mismo formulario
+        const crucesInternos = [];
+        for (let i = 0; i < bloques.length; i++) {
+            for (let j = i + 1; j < bloques.length; j++) {
+                const a = bloques[i];
+                const b = bloques[j];
+                if (!a.dia || !b.dia || a.dia !== b.dia) continue;
+                const ai = parseMinutos(a.inicio), af = parseMinutos(a.fin);
+                const bi = parseMinutos(b.inicio), bf = parseMinutos(b.fin);
+                if (ai === null || af === null || bi === null || bf === null) continue;
+                if (ai < af && bi < bf && ai < bf && af > bi) {
+                    crucesInternos.push(
+                        `El <strong>Bloque ${a.num}</strong> (${a.inicio}-${a.fin}) se cruza con el <strong>Bloque ${b.num}</strong> (${b.inicio}-${b.fin}) el mismo día. Para dictar el curso en otro salón el mismo día, los horarios deben ser consecutivos (ej. 08:00-10:00 y 10:00-11:00).`
+                    );
+                }
+            }
+        }
+
+        if (crucesInternos.length > 0) {
+            internalBox.className = 'alert alert-danger border-danger shadow-sm mb-3';
+            internalBox.innerHTML = `<div class="fw-bold mb-1"><i class="fas fa-exclamation-triangle me-2"></i>Cruce interno entre bloques de este curso:</div>`
+                + `<ul class="mb-0 ps-3">${crucesInternos.map(m => `<li>${m}</li>`).join('')}</ul>`;
+        } else {
+            internalBox.className = 'd-none';
+            internalBox.innerHTML = '';
+        }
+    }
+
+    function verificarBloque1() {
         const activa = document.getElementById('asig-activa')?.checked;
         const profesor = document.getElementById('asig-profesor')?.value || '';
         const espacio = document.getElementById('asig-espacio')?.value || '';
@@ -191,6 +408,8 @@ document.addEventListener('DOMContentLoaded', function() {
         const inicio = document.getElementById('asig-hora-inicio')?.value || '';
         const fin = document.getElementById('asig-hora-fin')?.value || '';
         const periodo = document.getElementById('asig-periodo')?.value || '';
+
+        actualizarResumenYCrucesInternos();
 
         if (!inicio || !fin) {
             box.className = 'd-none';
@@ -213,50 +432,20 @@ document.addEventListener('DOMContentLoaded', function() {
         fetch(`${apiUrl}?${params.toString()}`)
             .then(r => r.json())
             .then(data => {
-                renderJornada(data.jornada);
+                renderJornadaEn(jornadaBox, data.jornada);
 
                 if (!activa || data.incompleto) {
                     box.className = 'd-none';
                     return;
                 }
-                if (data.error) {
-                    box.className = 'alert alert-warning border-warning mb-3';
-                    box.innerHTML = `<i class="fas fa-exclamation-circle me-2"></i><strong>${data.error}</strong>`;
-                    return;
-                }
-                const hayCruces = (data.cruces_profesor && data.cruces_profesor.length > 0) || (data.cruces_espacio && data.cruces_espacio.length > 0);
-                const errorJornada = data.jornada && data.jornada.error_regla;
-
-                if (hayCruces || errorJornada) {
-                    let html = `<div class="fw-bold mb-2"><i class="fas fa-exclamation-triangle me-2"></i>¡RESTRICCIÓN O CRUCE DETECTADO EN TIEMPO REAL!</div>`;
-                    if (errorJornada) {
-                        html += `<div class="p-2 mb-2 bg-white text-dark rounded border border-danger">
-                            <span class="badge bg-danger me-1">RESTRICCIÓN DE JORNADA</span> ${data.jornada.error_regla}
-                        </div>`;
-                    }
-                    (data.cruces_profesor || []).forEach(c => {
-                        html += `<div class="p-2 mb-2 bg-white text-dark rounded border border-danger">
-                            <span class="badge bg-danger me-1">CRUCE DE DOCENTE</span>
-                            El profesor <strong>${c.profesor}</strong> ya fue asignado por
-                            <span class="badge bg-dark">${c.area}</span> (usuario: <code>${c.creado_por}</code>)
-                            en <strong>${c.materia}</strong> (Grupo ${c.grupo})
-                            el <strong>${c.dia} ${c.horario}</strong> en <em>${c.espacio}</em> (Periodo ${c.periodo}).
-                        </div>`;
-                    });
-                    (data.cruces_espacio || []).forEach(c => {
-                        html += `<div class="p-2 mb-2 bg-white text-dark rounded border border-warning">
-                            <span class="badge bg-warning text-dark me-1">CRUCE DE ESPACIO FÍSICO</span>
-                            El espacio <strong>${c.espacio}</strong> ya está reservado por
-                            <span class="badge bg-dark">${c.area}</span> (usuario: <code>${c.creado_por}</code>)
-                            para <strong>${c.materia}</strong> con <strong>${c.profesor}</strong>
-                            el <strong>${c.dia} ${c.horario}</strong> (Periodo ${c.periodo}).
-                        </div>`;
-                    });
-                    box.className = 'alert alert-danger border-danger shadow-sm mb-3';
-                    box.innerHTML = html;
+                const prefijo = esCreacion ? 'Bloque 1 — ' : '';
+                const conflictoHtml = renderConflictosHtml(data, prefijo);
+                if (conflictoHtml) {
+                    box.className = data.error ? 'alert alert-warning border-warning mb-3' : 'alert alert-danger border-danger shadow-sm mb-3';
+                    box.innerHTML = conflictoHtml;
                 } else if (profesor || espacio) {
                     box.className = 'alert alert-success border-success py-2 mb-3';
-                    box.innerHTML = `<i class="fas fa-check-circle me-2"></i><strong>Disponible:</strong> No se detectan cruces de docente ni de espacio físico en ninguna coordinación.`;
+                    box.innerHTML = `<i class="fas fa-check-circle me-2"></i><strong>${prefijo}Disponible:</strong> No se detectan cruces de docente ni de espacio físico en ninguna coordinación.`;
                 } else {
                     box.className = 'd-none';
                 }
@@ -264,16 +453,178 @@ document.addEventListener('DOMContentLoaded', function() {
             .catch(() => {});
     }
 
-    campos.forEach(id => {
+    function verificarBloqueExtra(card) {
+        const activa = document.getElementById('asig-activa')?.checked;
+        const profesor = document.getElementById('asig-profesor')?.value || '';
+        const periodo = document.getElementById('asig-periodo')?.value || '';
+        const dia = card.querySelector('.extra-dia')?.value || '';
+        const inicio = card.querySelector('.extra-inicio')?.value || '';
+        const fin = card.querySelector('.extra-fin')?.value || '';
+        const espacio = card.querySelector('.extra-espacio')?.value || '';
+        const jBox = card.querySelector('.extra-jornada-box');
+        const cBox = card.querySelector('.extra-conflict-box');
+        const numLabel = card.querySelector('.bloque-num-badge')?.textContent || 'Bloque';
+
+        actualizarResumenYCrucesInternos();
+
+        if (!inicio || !fin) {
+            if (jBox) { jBox.className = 'd-none'; jBox.innerHTML = ''; }
+            if (cBox) { cBox.className = 'd-none'; cBox.innerHTML = ''; }
+            return;
+        }
+
+        const params = new URLSearchParams({
+            profesor_id: activa ? profesor : '',
+            espacio_id: activa ? espacio : '',
+            dia_semana: dia,
+            hora_inicio: inicio,
+            hora_fin: fin,
+            periodo: periodo,
+        });
+
+        fetch(`${apiUrl}?${params.toString()}`)
+            .then(r => r.json())
+            .then(data => {
+                renderJornadaEn(jBox, data.jornada);
+                if (!activa || data.incompleto) {
+                    cBox.className = 'd-none';
+                    return;
+                }
+                const conflictoHtml = renderConflictosHtml(data, `${numLabel} — `);
+                if (conflictoHtml) {
+                    cBox.className = data.error ? 'alert alert-warning py-2 mt-2 mb-0 small' : 'alert alert-danger py-2 mt-2 mb-0 small';
+                    cBox.innerHTML = conflictoHtml;
+                } else if (profesor || espacio) {
+                    cBox.className = 'alert alert-success py-1 px-2 mt-2 mb-0 small';
+                    cBox.innerHTML = `<i class="fas fa-check-circle me-1"></i><strong>${numLabel} disponible:</strong> Sin cruces de docente ni de salón.`;
+                } else {
+                    cBox.className = 'd-none';
+                }
+            })
+            .catch(() => {});
+    }
+
+    function verificarTodosLosBloques() {
+        verificarBloque1();
+        document.querySelectorAll('.bloque-extra-card').forEach(verificarBloqueExtra);
+    }
+
+    function renumerarBloquesExtra() {
+        document.querySelectorAll('.bloque-extra-card').forEach((card, idx) => {
+            const badge = card.querySelector('.bloque-num-badge');
+            if (badge) badge.textContent = `Bloque ${idx + 2}`;
+        });
+        actualizarResumenYCrucesInternos();
+    }
+
+    function crearBloqueExtra(valores) {
+        const container = document.getElementById('bloques-extra-container');
+        if (!container) return;
+
+        // Sugerencias inteligentes a partir del bloque anterior (mismo día, hora consecutiva + 1 hora)
+        let defDia = valores?.dia_semana || '';
+        let defInicio = valores?.hora_inicio || '';
+        let defFin = valores?.hora_fin || '';
+        let defEspacio = valores?.espacio || '';
+
+        if (!valores) {
+            const bloques = obtenerTodosLosBloques();
+            const ult = bloques[bloques.length - 1];
+            if (ult) {
+                defDia = ult.dia || '';
+                const finMin = parseMinutos(ult.fin);
+                if (finMin !== null) {
+                    defInicio = formatMinutosHHMM(finMin);
+                    defFin = formatMinutosHHMM(Math.min(21 * 60, finMin + 60));
+                }
+            }
+        }
+
+        const num = container.querySelectorAll('.bloque-extra-card').length + 2;
+        const diasOptions = ['<option value="">---------</option>'].concat(
+            diasChoices.map(d => `<option value="${d.value}" ${d.value === defDia ? 'selected' : ''}>${d.label}</option>`)
+        ).join('');
+        const espaciosOptions = ['<option value="">-- Seleccione otro salón / laboratorio --</option>'].concat(
+            espaciosData.map(e => `<option value="${e.id}" ${String(e.id) === String(defEspacio) ? 'selected' : ''}>${e.label}</option>`)
+        ).join('');
+
+        const card = document.createElement('div');
+        card.className = 'bloque-extra-card border border-success rounded p-3 mb-3 bg-light-subtle';
+        card.innerHTML = `
+            <div class="d-flex justify-content-between align-items-center mb-2">
+                <span class="fw-bold text-dark">
+                    <span class="badge bg-success me-1 bloque-num-badge">Bloque ${num}</span>
+                    Otro salón u horario del mismo curso
+                </span>
+                <div class="d-flex align-items-center gap-2">
+                    <span class="badge bg-dark extra-duracion-badge">Duración: --</span>
+                    <button type="button" class="btn btn-sm btn-outline-danger btn-quitar-bloque" title="Quitar este bloque">
+                        <i class="fas fa-times me-1"></i> Quitar
+                    </button>
+                </div>
+            </div>
+            <div class="row g-3">
+                <div class="col-md-3">
+                    <label class="form-label">Día de la semana</label>
+                    <select name="extra_dia" class="form-select extra-dia" required>${diasOptions}</select>
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label">Hora de inicio</label>
+                    <input type="time" name="extra_hora_inicio" class="form-control extra-inicio" value="${defInicio}" required>
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label">Hora de fin</label>
+                    <input type="time" name="extra_hora_fin" class="form-control extra-fin" value="${defFin}" required>
+                </div>
+                <div class="col-md-5">
+                    <label class="form-label">Aula / Laboratorio</label>
+                    <select name="extra_espacio" class="form-select extra-espacio" required>${espaciosOptions}</select>
+                </div>
+                <div class="col-12">
+                    <div class="extra-jornada-box d-none"></div>
+                    <div class="extra-conflict-box d-none"></div>
+                </div>
+            </div>
+        `;
+
+        card.querySelectorAll('select, input').forEach(el => {
+            el.addEventListener('change', () => verificarBloqueExtra(card));
+            el.addEventListener('input', () => verificarBloqueExtra(card));
+        });
+        card.querySelector('.btn-quitar-bloque').addEventListener('click', () => {
+            card.remove();
+            renumerarBloquesExtra();
+        });
+
+        container.appendChild(card);
+        verificarBloqueExtra(card);
+    }
+
+    ['asig-profesor', 'asig-periodo', 'asig-activa'].forEach(id => {
         const el = document.getElementById(id);
         if (el) {
-            el.addEventListener('change', verificarCruces);
-            el.addEventListener('input', verificarCruces);
+            el.addEventListener('change', verificarTodosLosBloques);
+            el.addEventListener('input', verificarTodosLosBloques);
         }
     });
 
-    // Panel dinámico de detalles del Curso (Programa, Tipo de malla y Semestre)
-    const cursosMeta = JSON.parse('{{ cursos_meta_json|escapejs }}');
+    ['asig-espacio', 'asig-dia', 'asig-hora-inicio', 'asig-hora-fin'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) {
+            el.addEventListener('change', verificarBloque1);
+            el.addEventListener('input', verificarBloque1);
+        }
+    });
+
+    if (esCreacion) {
+        document.getElementById('btn-agregar-bloque')?.addEventListener('click', () => crearBloqueExtra(null));
+        document.getElementById('btn-agregar-bloque-bottom')?.addEventListener('click', () => crearBloqueExtra(null));
+        if (Array.isArray(extraBloquesIniciales) && extraBloquesIniciales.length > 0) {
+            extraBloquesIniciales.forEach(b => crearBloqueExtra(b));
+        }
+    }
+
+    // Panel dinámico de detalles del Curso (Programa, Tipo de malla, Semestre y Créditos)
     const selMateria = document.getElementById('asig-materia');
     const cursoMetaBox = document.getElementById('curso-meta-box');
 
@@ -289,7 +640,8 @@ document.addEventListener('DOMContentLoaded', function() {
         cursoMetaBox.innerHTML = `
             <span class="badge bg-secondary me-1">${info.programa}</span>
             <span class="badge bg-info text-dark me-1"><i class="fas fa-sitemap me-1"></i>${info.tipo_malla}</span>
-            <span class="badge bg-dark">Semestre ${info.semestre}</span>
+            <span class="badge bg-dark me-1">Semestre ${info.semestre}</span>
+            <span class="badge bg-success">${info.creditos} crédito(s)</span>
         `;
     }
 
@@ -298,8 +650,7 @@ document.addEventListener('DOMContentLoaded', function() {
         renderCursoMeta();
     }
 
-    // Ejecutar al cargar (útil al editar una asignación existente)
-    verificarCruces();
+    verificarTodosLosBloques();
 });
 </script>
 {% endblock %}
