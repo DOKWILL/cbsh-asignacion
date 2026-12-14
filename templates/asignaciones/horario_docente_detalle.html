@@ -4,15 +4,20 @@
 
 {% block content %}
 <style>
+    table.matriz-horario {
+        height: 1px;
+        border-collapse: separate;
+        border-spacing: 0;
+    }
     .matriz-horario th.col-hora {
-        width: 118px;
-        min-width: 112px;
+        width: 122px;
+        min-width: 116px;
         background: #065C28;
         color: #fff;
         font-size: 0.78rem;
     }
     .matriz-horario th.col-dia {
-        min-width: 145px;
+        min-width: 150px;
         background: linear-gradient(135deg, #09843B, #23987E);
         color: #fff;
         font-size: 0.82rem;
@@ -34,40 +39,66 @@
         white-space: nowrap;
         vertical-align: middle;
         text-align: center;
+        height: 76px;
     }
     .matriz-horario td.celda-slot {
-        padding: 4px;
-        vertical-align: middle;
+        padding: 3px;
+        vertical-align: top;
         background-color: #ffffff;
-        height: 54px;
+        height: 100%;
     }
     .matriz-horario td.celda-slot.celda-ocupada {
-        background-color: #f0fdf4;
+        background-color: #ffffff;
     }
     .matriz-horario td.celda-slot.celda-cruce {
         background-color: #fef2f2;
     }
+    .slot-fill {
+        height: 100%;
+        min-height: 70px;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+    }
     .bloque-clase-card {
+        flex: 1 1 auto;
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-start;
+        border: 1px solid #bbf7d0;
         border-left: 4px solid #09843B;
-        background: #ffffff;
+        background: #f0fdf4;
         border-radius: 6px;
-        padding: 6px 7px;
-        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+        padding: 6px 8px;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
         font-size: 0.75rem;
         line-height: 1.25;
         text-align: left;
     }
-    .bloque-clase-card.area-exactas { border-left-color: #0d6efd; }
-    .bloque-clase-card.area-naturales { border-left-color: #09843B; }
-    .bloque-clase-card.area-laboratorios { border-left-color: #f59e0b; }
+    .bloque-clase-card.area-exactas {
+        border-color: #bfdbfe;
+        border-left-color: #0d6efd;
+        background: #eff6ff;
+    }
+    .bloque-clase-card.area-naturales {
+        border-color: #bbf7d0;
+        border-left-color: #09843B;
+        background: #f0fdf4;
+    }
+    .bloque-clase-card.area-laboratorios {
+        border-color: #fde68a;
+        border-left-color: #f59e0b;
+        background: #fffbeb;
+    }
     .bloque-clase-card.cruce-card {
+        border-color: #fecaca;
         border-left-color: #dc3545;
-        background: #fff5f5;
+        background: #fef2f2;
     }
     @media print {
         .no-print { display: none !important; }
         .matriz-horario th.col-dia { min-width: 90px; font-size: 0.72rem; }
-        .bloque-clase-card { box-shadow: none; border: 1px solid #cbd5e1; border-left-width: 3px; font-size: 0.68rem; }
+        .bloque-clase-card { box-shadow: none; font-size: 0.68rem; }
     }
 </style>
 
@@ -204,8 +235,10 @@
                             {% if not celda.skip %}
                             <td {% if celda.rowspan > 1 %}rowspan="{{ celda.rowspan }}"{% endif %}
                                 class="celda-slot {% if celda.es_cruce %}celda-cruce{% elif celda.asignaciones %}celda-ocupada{% endif %}">
+                                {% if celda.asignaciones %}
+                                <div class="slot-fill">
                                 {% for asig in celda.asignaciones %}
-                                <div class="bloque-clase-card {% if celda.es_cruce %}cruce-card{% elif asig.area_coordinacion == 'ciencias_exactas' %}area-exactas{% elif asig.area_coordinacion == 'laboratorios' %}area-laboratorios{% else %}area-naturales{% endif %} {% if not forloop.last %}mb-1{% endif %}">
+                                <div class="bloque-clase-card {% if celda.es_cruce %}cruce-card{% elif asig.area_coordinacion == 'ciencias_exactas' %}area-exactas{% elif asig.area_coordinacion == 'laboratorios' %}area-laboratorios{% else %}area-naturales{% endif %}">
                                     <div class="d-flex justify-content-between align-items-start gap-1">
                                         <span class="fw-bold text-dark">{{ asig.materia.nombre }}</span>
                                         {% if user.puede_asignar %}
@@ -224,7 +257,7 @@
                                         {{ asig.materia.programa.nombre }} · Sem. {{ asig.materia.semestre }}
                                     </div>
                                     {% endif %}
-                                    <div class="mt-1">
+                                    <div class="mt-auto pt-1">
                                         {% if asig.espacio %}
                                             <span class="badge {% if asig.espacio.es_laboratorio %}bg-warning text-dark{% else %}bg-success-subtle text-success-emphasis border border-success-subtle{% endif %}" style="font-size:0.67rem;">
                                                 <i class="fas {% if asig.espacio.es_laboratorio %}fa-flask{% else %}fa-door-open{% endif %} me-1"></i>{{ asig.espacio.nombre }}
@@ -237,6 +270,8 @@
                                     </div>
                                 </div>
                                 {% endfor %}
+                                </div>
+                                {% endif %}
                             </td>
                             {% endif %}
                         {% endfor %}
