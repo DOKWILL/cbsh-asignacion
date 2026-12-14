@@ -80,8 +80,15 @@
                 </div>
                 <div class="col-md-5">
                     <label class="form-label">{{ form.profesor.label }}</label>
+                    <div class="input-group input-group-sm mb-1">
+                        <span class="input-group-text bg-light"><i class="fas fa-search text-success"></i></span>
+                        <input type="text" id="buscar-profesor-input" class="form-control" placeholder="Buscar profesor por apellido, nombre, cédula o área..." autocomplete="off">
+                        <button type="button" id="btn-limpiar-profesor" class="btn btn-outline-secondary d-none" title="Limpiar búsqueda"><i class="fas fa-times"></i></button>
+                    </div>
                     {{ form.profesor }}
+                    <div id="buscar-profesor-estado" class="small text-muted mt-1 d-none"></div>
                     {% if form.profesor.errors %}<div class="text-danger small">{{ form.profesor.errors.0 }}</div>{% endif %}
+                    <div id="profesor-meta-box" class="d-none mt-2 p-2 rounded border bg-light small"></div>
                 </div>
                 <div class="col-md-4">
                     <label class="form-label">{{ form.area_coordinacion.label }}</label>
@@ -241,6 +248,7 @@ document.addEventListener('DOMContentLoaded', function() {
     const diasChoices = JSON.parse('{{ dias_choices_json|escapejs }}');
     const extraBloquesIniciales = JSON.parse('{{ extra_bloques_json|escapejs }}');
     const cursosMeta = JSON.parse('{{ cursos_meta_json|escapejs }}');
+    const profesoresMeta = JSON.parse('{{ profesores_meta_json|escapejs }}');
 
     function parseMinutos(hhmm) {
         if (!hhmm || !hhmm.includes(':')) return null;
@@ -740,6 +748,116 @@ document.addEventListener('DOMContentLoaded', function() {
 
         selMateria.addEventListener('change', renderCursoMeta);
         renderCursoMeta();
+    }
+
+    // Panel dinámico de detalles del Profesor + Buscador instantáneo por apellido/nombre/cédula/área
+    const selProfesor = document.getElementById('asig-profesor');
+    const profMetaBox = document.getElementById('profesor-meta-box');
+    const inputBuscarProf = document.getElementById('buscar-profesor-input');
+    const btnLimpiarProf = document.getElementById('btn-limpiar-profesor');
+    const estadoBuscarProf = document.getElementById('buscar-profesor-estado');
+
+    function renderProfesorMeta() {
+        const val = selProfesor?.value;
+        const info = val ? profesoresMeta[val] : null;
+        if (!info || !profMetaBox) {
+            if (profMetaBox) {
+                profMetaBox.className = 'd-none';
+                profMetaBox.innerHTML = '';
+            }
+            return;
+        }
+        profMetaBox.className = 'mt-2 p-2 rounded border bg-light small text-dark';
+        profMetaBox.innerHTML = `
+            <span class="badge bg-dark me-1"><i class="fas fa-id-card me-1"></i>${info.documento}</span>
+            <span class="badge bg-primary me-1">${info.vinculacion}</span>
+            <span class="badge bg-secondary">${info.area}</span>
+        `;
+    }
+
+    if (selProfesor) {
+        const opcionesProfOriginales = Array.from(selProfesor.options).map(opt => {
+            const info = opt.value ? profesoresMeta[opt.value] : null;
+            const textoBusqueda = info
+                ? normalizarTexto(`${opt.text} ${info.nombres} ${info.identificacion} ${info.area} ${info.vinculacion}`)
+                : normalizarTexto(opt.text);
+            return { value: opt.value, text: opt.text, search: textoBusqueda };
+        });
+
+        function filtrarProfesoresSelect() {
+            const q = normalizarTexto(inputBuscarProf?.value || '');
+            const valorActual = selProfesor.value;
+            const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
+
+            if (btnLimpiarProf) {
+                btnLimpiarProf.classList.toggle('d-none', !q);
+            }
+
+            selProfesor.innerHTML = '';
+            let coincidencias = 0;
+            let primerMatchVal = null;
+
+            opcionesProfOriginales.forEach(item => {
+                if (!item.value) {
+                    const opt = document.createElement('option');
+                    opt.value = '';
+                    opt.textContent = item.text;
+                    selProfesor.appendChild(opt);
+                    return;
+                }
+                const coincide = tokens.length === 0 || tokens.every(tok => item.search.includes(tok));
+                if (coincide) {
+                    const opt = document.createElement('option');
+                    opt.value = item.value;
+                    opt.textContent = item.text;
+                    selProfesor.appendChild(opt);
+                    coincidencias++;
+                    if (primerMatchVal === null) primerMatchVal = item.value;
+                }
+            });
+
+            if (valorActual && Array.from(selProfesor.options).some(o => o.value === valorActual)) {
+                selProfesor.value = valorActual;
+            } else if (tokens.length > 0 && coincidencias === 1 && primerMatchVal) {
+                selProfesor.value = primerMatchVal;
+            } else {
+                selProfesor.value = '';
+            }
+
+            if (estadoBuscarProf) {
+                if (tokens.length > 0) {
+                    estadoBuscarProf.classList.remove('d-none');
+                    estadoBuscarProf.innerHTML = coincidencias > 0
+                        ? `<i class="fas fa-check-circle text-success me-1"></i>${coincidencias} profesor(es) encontrado(s) — seleccione en la lista de arriba.`
+                        : `<i class="fas fa-exclamation-circle text-danger me-1"></i>No se encontraron profesores con "${inputBuscarProf.value}".`;
+                } else {
+                    estadoBuscarProf.classList.add('d-none');
+                    estadoBuscarProf.innerHTML = '';
+                }
+            }
+            renderProfesorMeta();
+            verificarTodosLosBloques();
+        }
+
+        if (inputBuscarProf) {
+            inputBuscarProf.addEventListener('input', filtrarProfesoresSelect);
+            inputBuscarProf.addEventListener('keydown', function(e) {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    selProfesor.focus();
+                }
+            });
+        }
+        if (btnLimpiarProf) {
+            btnLimpiarProf.addEventListener('click', function() {
+                inputBuscarProf.value = '';
+                filtrarProfesoresSelect();
+                inputBuscarProf.focus();
+            });
+        }
+
+        selProfesor.addEventListener('change', renderProfesorMeta);
+        renderProfesorMeta();
     }
 
     verificarTodosLosBloques();

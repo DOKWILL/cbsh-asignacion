@@ -336,6 +336,19 @@ def _cursos_meta_json():
     return json.dumps(data)
 
 
+def _profesores_meta_json():
+    data = {}
+    for p in Profesor.objects.all():
+        data[str(p.pk)] = {
+            'nombres': p.nombres,
+            'identificacion': p.identificacion,
+            'documento': p.documento_completo,
+            'area': p.get_area_display(),
+            'vinculacion': p.get_tipo_vinculacion_display(),
+        }
+    return json.dumps(data)
+
+
 def _duracion_texto_minutos(total_min):
     if total_min <= 0:
         return '0h'
@@ -561,6 +574,7 @@ def asignacion_crear(request):
         'exclude_pk': '',
         'jornadas_catalogo': JORNADAS_CATALOGO,
         'cursos_meta_json': _cursos_meta_json(),
+        'profesores_meta_json': _profesores_meta_json(),
         'espacios_json': json.dumps(_espacios_activos_lista()),
         'dias_choices_json': json.dumps([{'value': k, 'label': v} for k, v in Asignacion.DIA_CHOICES]),
         'extra_bloques_json': json.dumps(extra_bloques_post),
@@ -603,6 +617,7 @@ def asignacion_editar(request, pk):
         'exclude_pk': asignacion.pk,
         'jornadas_catalogo': JORNADAS_CATALOGO,
         'cursos_meta_json': _cursos_meta_json(),
+        'profesores_meta_json': _profesores_meta_json(),
         'espacios_json': '[]',
         'dias_choices_json': '[]',
         'extra_bloques_json': '[]',
