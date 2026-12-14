@@ -7,7 +7,8 @@ Incluye:
 - Vista de Horarios por Profesor (con carga horaria y detección de cruces)
 - Vista de Ocupación por Espacio Físico (Aulas y Laboratorios)
 """
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
+from decimal import Decimal
 import json
 from django.shortcuts import render, redirect, get_object_or_404
 from django.http import JsonResponse
@@ -35,6 +36,146 @@ DIAS_SEMANA_ORDEN = [
     ('sabado', 'Sábado'),
     ('domingo', 'Domingo'),
 ]
+
+
+SECCIONES_HORARIO = [
+    ('MAÑANA', [
+        (time(6, 0), time(7, 0), '6:00 - 7:00 a.m.'),
+        (time(7, 0), time(8, 0), '7:00 - 8:00 a.m.'),
+        (time(8, 0), time(9, 0), '8:00 - 9:00 a.m.'),
+        (time(9, 0), time(10, 0), '9:00 - 10:00 a.m.'),
+        (time(10, 0), time(11, 0), '10:00 - 11:00 a.m.'),
+        (time(11, 0), time(12, 0), '11:00 - 12:00 m.'),
+    ]),
+    ('MEDIODÍA Y TARDE', [
+        (time(12, 0), time(13, 0), '12:00 - 1:00 p.m.'),
+        (time(13, 0), time(14, 0), '1:00 - 2:00 p.m.'),
+        (time(14, 0), time(15, 0), '2:00 - 3:00 p.m.'),
+        (time(15, 0), time(16, 0), '3:00 - 4:00 p.m.'),
+        (time(16, 0), time(17, 0), '4:00 - 5:00 p.m.'),
+        (time(17, 0), time(18, 0), '5:00 - 6:00 p.m.'),
+    ]),
+    ('NOCHE (Bloques de 45 min)', [
+        (time(18, 0), time(18, 45), '6:00 - 6:45 p.m.'),
+        (time(18, 45), time(19, 30), '6:45 - 7:30 p.m.'),
+        (time(19, 30), time(20, 15), '7:30 - 8:15 p.m.'),
+        (time(20, 15), time(21, 0), '8:15 - 9:00 p.m.'),
+    ]),
+]
+
+
+def construir_matriz_horario(asignaciones):
+    """
+    Construye una matriz semanal con días en HORIZONTAL y franjas horarias en VERTICAL,
+    combinando verticalmente (rowspan) bloques consecutivos de una misma clase dentro de cada jornada.
+    """
+    tiene_domingo = any(a.dia_semana == 'domingo' for a in asignaciones)
+    dias_base = list(DIAS_SEMANA_ORDEN if tiene_domingo else DIAS_SEMANA_ORDEN[:6])
+
+    # Horas académicas por día para mostrar en los encabezados de columna
+    dias_columnas = []
+    for dia_key, dia_nombre in dias_base:
+        asigs_d = [a for a in asignaciones if a.dia_semana == dia_key]
+        h_acad = sum((a.horas_academicas() for a in asigs_d), Decimal('0.00')).quantize(Decimal('0.01'))
+        h_txt = f"{int(h_acad)}h" if h_acad == int(h_acad) else f"{h_acad}h"
+        dias_columnas.append({
+            'key': dia_key,
+            'nombre': dia_nombre,
+            'horas_acad': h_acad,
+            'horas_texto': h_txt,
+            'tiene_clases': len(asigs_d) > 0,
+        })
+
+    asigs_ubicadas = set()
+    secciones = []
+
+    for sec_titulo, franjas in SECCIONES_HORARIO:
+        num_filas = len(franjas)
+        # Precalcular asignaciones coincidentes por (fila, dia_key)
+        coincidencias = []
+        for slot_ini, slot_fin, _ in franjas:
+            fila_map = {}
+            for d in dias_columnas:
+                dk = d['key']
+                matches = [
+                    a for a in asignaciones
+                    if a.dia_semana == dk and a.hora_inicio < slot_fin and a.hora_fin > slot_ini
+                ]
+                matches.sort(key=lambda x: x.hora_inicio)
+                for m in matches:
+                    asigs_ubicadas.add(m.pk)
+                fila_map[dk] = matches
+            coincidencias.append(fila_map)
+
+        skip_set = set()
+        filas_render = []
+
+        for r_idx, (slot_ini, slot_fin, etiqueta) in enumerate(franjas):
+            celdas = []
+            for d in dias_columnas:
+                dk = d['key']
+                if (r_idx, dk) in skip_set:
+                    celdas.append({'skip': True})
+                    continue
+
+                matches = coincidencias[r_idx][dk]
+                if len(matches) == 1:
+                    asig_unico = matches[0]
+                    span = 1
+                    nxt = r_idx + 1
+                    while nxt < num_filas:
+                        nxt_matches = coincidencias[nxt][dk]
+                        if len(nxt_matches) == 1 and nxt_matches[0].pk == asig_unico.pk:
+                            skip_set.add((nxt, dk))
+                            span += 1
+                            nxt += 1
+                        else:
+                            break
+                    celdas.append({
+                        'skip': False,
+                        'rowspan': span,
+                        'asignaciones': matches,
+                        'es_cruce': bool(getattr(asig_unico, 'tiene_cruce', False)),
+                    })
+                elif len(matches) > 1:
+                    celdas.append({
+                        'skip': False,
+                        'rowspan': 1,
+                        'asignaciones': matches,
+                        'es_cruce': True,
+                    })
+                else:
+                    celdas.append({
+                        'skip': False,
+                        'rowspan': 1,
+                        'asignaciones': [],
+                        'es_cruce': False,
+                    })
+
+            filas_render.append({
+                'etiqueta': etiqueta,
+                'hora_inicio': slot_ini,
+                'hora_fin': slot_fin,
+                'celdas': celdas,
+            })
+
+        secciones.append({
+            'titulo': sec_titulo,
+            'filas': filas_render,
+        })
+
+    fuera_rango = [a for a in asignaciones if a.pk not in asigs_ubicadas]
+    total_horas_acad = sum((a.horas_academicas() for a in asignaciones), Decimal('0.00')).quantize(Decimal('0.01'))
+    total_horas_acad_txt = f"{int(total_horas_acad)}" if total_horas_acad == int(total_horas_acad) else f"{total_horas_acad}"
+
+    return {
+        'dias_columnas': dias_columnas,
+        'colspan_total': len(dias_columnas) + 1,
+        'secciones': secciones,
+        'fuera_rango': fuera_rango,
+        'total_horas_acad': total_horas_acad,
+        'total_horas_acad_txt': total_horas_acad_txt,
+    }
 
 
 def detectar_cruces_en_lista(asignaciones):
@@ -691,13 +832,16 @@ def horario_docente_detalle(request, profesor_id):
 
     horas_total, minutos_total, _ = calcular_horas_asignaciones(asignaciones)
     dias_activos = sum(1 for d in horario_semanal if d['tiene_clases'])
+    matriz_horario = construir_matriz_horario(asignaciones)
 
     return render(request, 'asignaciones/horario_docente_detalle.html', {
         'profesor': profesor,
         'horario_semanal': horario_semanal,
+        'matriz_horario': matriz_horario,
         'total_asignaciones': len(asignaciones),
         'total_horas': horas_total,
         'total_minutos': minutos_total,
+        'total_horas_acad_txt': matriz_horario['total_horas_acad_txt'],
         'dias_activos': dias_activos,
         'cruces_horario': cruces_horario,
         'periodos': periodos,
@@ -780,12 +924,15 @@ def horario_espacio_detalle(request, espacio_id):
         })
 
     horas_total, minutos_total, _ = calcular_horas_asignaciones(asignaciones)
+    matriz_horario = construir_matriz_horario(asignaciones)
     return render(request, 'asignaciones/horario_espacio_detalle.html', {
         'espacio': espacio,
         'horario_semanal': horario_semanal,
+        'matriz_horario': matriz_horario,
         'total_asignaciones': len(asignaciones),
         'total_horas': horas_total,
         'total_minutos': minutos_total,
+        'total_horas_acad_txt': matriz_horario['total_horas_acad_txt'],
         'periodos': periodos,
         'periodo_filtro': periodo,
     })
