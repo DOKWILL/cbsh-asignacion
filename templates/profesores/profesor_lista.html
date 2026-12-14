@@ -5,13 +5,18 @@
 <div class="page-header">
     <h2><i class="fas fa-user-tie"></i> Profesores</h2>
     <div class="d-flex flex-wrap gap-2 align-items-center">
-        <form method="get" class="d-flex gap-2">
-            <select name="area" class="form-select form-select-sm" style="max-width:300px;" onchange="this.form.submit()">
+        <form method="get" class="d-flex gap-2 align-items-center">
+            <select name="area" class="form-select form-select-sm" style="max-width:260px;" onchange="this.form.submit()">
                 <option value="">Todas las áreas</option>
                 {% for val, lbl in areas %}
                 <option value="{{ val }}" {% if area_filtro == val %}selected{% endif %}>{{ lbl }}</option>
                 {% endfor %}
             </select>
+            {% if total_provisionales > 0 %}
+            <a href="{% url 'profesores:lista' %}{% if not solo_provisionales %}?provisionales=1{% endif %}" class="btn btn-sm {% if solo_provisionales %}btn-warning text-dark fw-semibold{% else %}btn-outline-secondary{% endif %}" title="Filtrar profesores provisionales por contratar">
+                <i class="fas fa-user-clock me-1"></i> Por contratar <span class="badge bg-dark ms-1">{{ total_provisionales }}</span>
+            </a>
+            {% endif %}
         </form>
         <a href="{% url 'reportes:profesores_excel' %}{% if area_filtro %}?area={{ area_filtro }}{% endif %}" class="btn btn-outline-success btn-sm" title="Descargar consolidado de profesores en Excel">
             <i class="fas fa-file-excel me-1"></i> Consolidado Excel
@@ -23,6 +28,9 @@
         <a href="{% url 'profesores:unificar' %}" class="btn {% if num_duplicados %}btn-warning text-dark fw-semibold{% else %}btn-outline-warning text-dark{% endif %} btn-sm" title="Unificar profesores duplicados y transferir asignaciones">
             <i class="fas fa-compress-arrows-alt me-1"></i> Unificar Duplicados{% if num_duplicados %} <span class="badge bg-danger ms-1">{{ num_duplicados }}</span>{% endif %}
         </a>
+        <button type="button" class="btn btn-info text-dark btn-sm fw-semibold" data-bs-toggle="modal" data-bs-target="#modalProfesorNuevo" title="Crear profesor provisional mientras se contrata">
+            <i class="fas fa-user-clock me-1"></i> + Profesor Nuevo_{{ siguiente_num_nuevo }}
+        </button>
         <a href="{% url 'profesores:importar' %}" class="btn btn-success btn-sm"><i class="fas fa-upload me-1"></i> Importar Excel</a>
         <a href="{% url 'profesores:crear' %}" class="btn btn-primary btn-sm"><i class="fas fa-plus me-1"></i> Nuevo Profesor</a>
         {% endif %}
@@ -52,6 +60,7 @@
                         <td>{{ forloop.counter }}</td>
                         <td>
                             <strong>{{ p.nombres }}</strong>
+                            {% if p.es_por_contratar %}<span class="badge bg-warning text-dark ms-1"><i class="fas fa-user-clock me-1"></i>Por contratar</span>{% endif %}
                             {% if p.especialidad %}<br><small class="text-muted">{{ p.especialidad }}</small>{% endif %}
                         </td>
                         <td class="text-nowrap"><span class="badge bg-light text-dark border me-1">{{ p.get_tipo_documento_display }}</span>{{ p.identificacion }}</td>
@@ -85,7 +94,83 @@
         </div>
     </div>
 </div>
+
+{% if user.es_admin %}
+<!-- Modal: Crear Profesor Provisional (PROFESOR NUEVO_1, PROFESOR NUEVO_2, ...) -->
+<div class="modal fade" id="modalProfesorNuevo" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <form method="post" action="{% url 'profesores:crear_nuevo' %}">
+                {% csrf_token %}
+                <div class="modal-header bg-info-subtle">
+                    <h5 class="modal-title fw-bold">
+                        <i class="fas fa-user-clock text-info me-2"></i>Crear Profesor Provisional (Por contratar)
+                    </h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="small text-muted mb-3">
+                        Crea la figura <strong>PROFESOR NUEVO_{{ siguiente_num_nuevo }}</strong> (y consecutivos si eliges varios) para ir asignando cursos y horarios mientras se formaliza la contratación. Cuando se contrate el docente, solo debes hacer clic en <strong>Editar</strong> y reemplazar el nombre, cédula y demás datos reales sin perder ninguna asignación.
+                    </p>
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Área</label>
+                        <select name="area" class="form-select">
+                            {% for val, lbl in areas %}
+                            <option value="{{ val }}" {% if area_filtro == val %}selected{% endif %}>{{ lbl }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="row g-2 mb-3">
+                        <div class="col-md-7">
+                            <label class="form-label fw-semibold">Tipo de vinculación esperada</label>
+                            <select name="tipo_vinculacion" class="form-select">
+                                {% for val, lbl in vinculaciones %}
+                                <option value="{{ val }}">{{ lbl }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-md-5">
+                            <label class="form-label fw-semibold">Cantidad a crear</label>
+                            <input type="number" name="cantidad" id="input-cant-nuevos" class="form-control" min="1" max="10" value="1" required>
+                        </div>
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label fw-semibold">Perfil / Especialidad (opcional)</label>
+                        <input type="text" name="especialidad" class="form-control" placeholder="Ej: Matemáticas, Física, Biología, Química...">
+                    </div>
+                    <div class="alert alert-light border small py-2 mb-0 mt-3" id="preview-nuevos">
+                        <i class="fas fa-tag text-primary me-1"></i> Se creará: <strong>PROFESOR NUEVO_{{ siguiente_num_nuevo }}</strong>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-info text-dark fw-bold">
+                        <i class="fas fa-plus-circle me-1"></i> Crear Profesor Provisional
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endif %}
 {% endblock %}
 {% block extra_js %}
-<script>$(document).ready(function(){$('#tabla-profesores').DataTable({language:{url:'https://cdn.datatables.net/plug-ins/1.13.8/i18n/es-CO.json'},pageLength:15});});</script>
+<script>
+$(document).ready(function(){
+    if ($('#tabla-profesores tbody tr').length > 0 && !$('#tabla-profesores tbody td[colspan]').length) {
+        $('#tabla-profesores').DataTable({language:{url:'https://cdn.datatables.net/plug-ins/1.13.8/i18n/es-CO.json'},pageLength:15});
+    }
+    const baseNum = {{ siguiente_num_nuevo }};
+    const inputCant = document.getElementById('input-cant-nuevos');
+    const preview = document.getElementById('preview-nuevos');
+    if (inputCant && preview) {
+        inputCant.addEventListener('input', function() {
+            const cant = Math.max(1, Math.min(10, parseInt(this.value, 10) || 1));
+            const nombres = [];
+            for (let i = 0; i < cant; i++) nombres.push(`PROFESOR NUEVO_${baseNum + i}`);
+            preview.innerHTML = `<i class="fas fa-tag text-primary me-1"></i> Se creará${cant > 1 ? 'n' : ''}: <strong>${nombres.join(', ')}</strong>`;
+        });
+    }
+});
+</script>
 {% endblock %}

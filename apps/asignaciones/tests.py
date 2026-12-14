@@ -907,6 +907,70 @@ class AsignacionAcademicaTests(TestCase):
         self.assertEqual(resp_imp.context['resultado']['profesores_creados'], 0)
         self.assertEqual(Asignacion.objects.filter(profesor=prof_bravo, periodo='2027-1').count(), 1)
 
+    def test_profesor_provisional_nuevo_1_2_y_edicion_a_real(self):
+        self.client.force_login(self.admin)
+
+        # 1. Crear 2 profesores provisionales consecutivos (PROFESOR NUEVO_1 y PROFESOR NUEVO_2)
+        resp_create = self.client.post(reverse('profesores:crear_nuevo'), {
+            'area': Profesor.AREA_CIENCIAS_EXACTAS,
+            'tipo_vinculacion': Profesor.VINC_TC,
+            'especialidad': 'Matemáticas',
+            'cantidad': '2',
+        })
+        self.assertEqual(resp_create.status_code, 302)
+
+        p1 = Profesor.objects.get(nombres='PROFESOR NUEVO_1')
+        p2 = Profesor.objects.get(nombres='PROFESOR NUEVO_2')
+        self.assertTrue(p1.es_por_contratar)
+        self.assertTrue(p2.es_por_contratar)
+        self.assertEqual(p1.identificacion, 'NUEVO-001')
+        self.assertEqual(p2.identificacion, 'NUEVO-002')
+        self.assertEqual(Profesor.siguiente_numero_nuevo(), 3)
+
+        # 2. Asignar un curso a PROFESOR NUEVO_1
+        asig = Asignacion.objects.create(
+            materia=self.mat_calc,
+            profesor=p1,
+            espacio=self.aula1,
+            area_coordinacion=Asignacion.AREA_EXACTAS,
+            periodo='2027-1',
+            grupo='T01',
+            dia_semana='lunes',
+            hora_inicio=time(8, 0),
+            hora_fin=time(10, 0),
+        )
+
+        # 3. Filtrar provisionales en listado
+        resp_list = self.client.get(reverse('profesores:lista') + '?provisionales=1')
+        self.assertEqual(resp_list.status_code, 200)
+        self.assertContains(resp_list, 'PROFESOR NUEVO_1')
+        self.assertContains(resp_list, 'PROFESOR NUEVO_2')
+
+        # 4. Al contratar el profesor real, editar PROFESOR NUEVO_1 -> quita es_por_contratar y conserva sus asignaciones
+        resp_edit = self.client.post(reverse('profesores:editar', args=[p1.pk]), {
+            'nombres': 'RAMIREZ GOMEZ ANDRES FELIPE',
+            'tipo_documento': Profesor.TIPO_DOC_CC,
+            'identificacion': '1090445566',
+            'area': Profesor.AREA_CIENCIAS_EXACTAS,
+            'tipo_vinculacion': Profesor.VINC_TC,
+            'nivel_formacion': Profesor.FORM_MAGISTER,
+            'categoria_894_833': Profesor.CAT_JUNIOR,
+            'especialidad': 'Matemáticas Aplicadas',
+            'telefono': '3154445566',
+            'correo': 'aramirez@unisimon.edu.co',
+            'es_por_contratar': True,  # Incluso si olvidan desmarcarla, se desmarca al poner datos reales
+            'activo': True,
+        })
+        self.assertEqual(resp_edit.status_code, 302)
+
+        p1.refresh_from_db()
+        self.assertEqual(p1.nombres, 'RAMIREZ GOMEZ ANDRES FELIPE')
+        self.assertEqual(p1.identificacion, '1090445566')
+        self.assertFalse(p1.es_por_contratar)
+        asig.refresh_from_db()
+        self.assertEqual(asig.profesor_id, p1.pk)
+
+
 
 
 

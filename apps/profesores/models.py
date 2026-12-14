@@ -1,4 +1,5 @@
 """Modelo del módulo de Profesores."""
+import re
 from django.db import models
 
 
@@ -91,6 +92,11 @@ class Profesor(models.Model):
         max_length=150, blank=True,
         verbose_name='Especialidad / Perfil'
     )
+    es_por_contratar = models.BooleanField(
+        default=False,
+        verbose_name='Por contratar (provisional)',
+        help_text='Marque si es un profesor provisional (ej. PROFESOR NUEVO_1) mientras se contrata el docente real.'
+    )
     activo = models.BooleanField(default=True, verbose_name='Activo')
 
     class Meta:
@@ -105,3 +111,39 @@ class Profesor(models.Model):
     @property
     def documento_completo(self):
         return f"{self.get_tipo_documento_display()} {self.identificacion}"
+
+    @classmethod
+    def siguiente_numero_nuevo(cls):
+        """Retorna el siguiente consecutivo disponible para PROFESOR NUEVO_1, PROFESOR NUEVO_2, etc."""
+        max_n = 0
+        pat_nom = re.compile(r'^(?:PROFESOR\s+)?NUEVO[_\s-]*(\d+)$', re.IGNORECASE)
+        pat_id = re.compile(r'^NUEVO-(\d+)$', re.IGNORECASE)
+        for nom, ident in cls.objects.values_list('nombres', 'identificacion'):
+            m1 = pat_nom.match((nom or '').strip())
+            if m1:
+                max_n = max(max_n, int(m1.group(1)))
+            m2 = pat_id.match((ident or '').strip())
+            if m2:
+                max_n = max(max_n, int(m2.group(1)))
+        return max_n + 1
+
+    @classmethod
+    def crear_profesor_nuevo(cls, area=None, tipo_vinculacion=None, especialidad=''):
+        """Crea un profesor provisional consecutivo (PROFESOR NUEVO_1, PROFESOR NUEVO_2, ...)."""
+        num = cls.siguiente_numero_nuevo()
+        ident = f"NUEVO-{num:03d}"
+        while cls.objects.filter(identificacion=ident).exists():
+            num += 1
+            ident = f"NUEVO-{num:03d}"
+        return cls.objects.create(
+            nombres=f"PROFESOR NUEVO_{num}",
+            tipo_documento=cls.TIPO_DOC_CC,
+            identificacion=ident,
+            area=area or cls.AREA_CIENCIAS_EXACTAS,
+            tipo_vinculacion=tipo_vinculacion or cls.VINC_TC,
+            nivel_formacion=cls.FORM_MAGISTER,
+            categoria_894_833=cls.CAT_NO_CATEGORIZADO,
+            especialidad=(especialidad or 'Por contratar').strip(),
+            es_por_contratar=True,
+            activo=True,
+        )

@@ -9,10 +9,10 @@ class ProfesorForm(forms.ModelForm):
         fields = [
             'nombres', 'tipo_documento', 'identificacion',
             'area', 'tipo_vinculacion', 'nivel_formacion', 'categoria_894_833',
-            'especialidad', 'telefono', 'correo', 'activo'
+            'especialidad', 'telefono', 'correo', 'es_por_contratar', 'activo'
         ]
         widgets = {
-            'nombres': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Ej: Dr. Carlos Mendoza'}),
+            'nombres': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Ej: APELLIDOS NOMBRES'}),
             'tipo_documento': forms.Select(attrs={'class': 'form-select'}),
             'identificacion': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Número de documento'}),
             'area': forms.Select(attrs={'class': 'form-select'}),
@@ -22,5 +22,6 @@ class ProfesorForm(forms.ModelForm):
             'especialidad': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Ej: Matemáticas, Física, Química, Biología'}),
             'telefono': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Teléfono de contacto'}),
             'correo': forms.EmailInput(attrs={'class': 'form-control', 'placeholder': 'profesor@unisimon.edu.co'}),
+            'es_por_contratar': forms.CheckboxInput(attrs={'class': 'form-check-input', 'id': 'chk-por-contratar'}),
             'activo': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
         }

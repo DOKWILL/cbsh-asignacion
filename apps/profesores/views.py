@@ -15,6 +15,7 @@ from apps.auth_app.decorators import admin_required, admin_o_asistente_required,
 def profesor_lista(request):
     query = request.GET.get('q', '')
     area = request.GET.get('area', '')
+    solo_provisionales = request.GET.get('provisionales', '') == '1'
     profesores = Profesor.objects.all()
     if query:
         profesores = profesores.filter(
@@ -24,14 +25,57 @@ def profesor_lista(request):
         )
     if area:
         profesores = profesores.filter(area=area)
+    if solo_provisionales:
+        profesores = profesores.filter(es_por_contratar=True)
     num_duplicados = len(detectar_pares_duplicados()) if request.user.es_admin else 0
+    total_provisionales = Profesor.objects.filter(es_por_contratar=True).count()
     return render(request, 'profesores/profesor_lista.html', {
         'profesores': profesores,
         'query': query,
         'area_filtro': area,
+        'solo_provisionales': solo_provisionales,
+        'total_provisionales': total_provisionales,
         'areas': Profesor.AREA_CHOICES,
+        'vinculaciones': Profesor.TIPO_VINCULACION_CHOICES,
+        'siguiente_num_nuevo': Profesor.siguiente_numero_nuevo(),
         'num_duplicados': num_duplicados,
     })
+
+
+@admin_required
+def profesor_crear_nuevo(request):
+    """Crea uno o varios profesores provisionales consecutivos (PROFESOR NUEVO_1, PROFESOR NUEVO_2, ...)."""
+    if request.method == 'POST':
+        area = request.POST.get('area', '').strip() or Profesor.AREA_CIENCIAS_EXACTAS
+        tipo_vinculacion = request.POST.get('tipo_vinculacion', '').strip() or Profesor.VINC_TC
+        especialidad = request.POST.get('especialidad', '').strip()
+        try:
+            cantidad = max(1, min(10, int(request.POST.get('cantidad', '1'))))
+        except ValueError:
+            cantidad = 1
+
+        creados = []
+        for _ in range(cantidad):
+            p = Profesor.crear_profesor_nuevo(
+                area=area,
+                tipo_vinculacion=tipo_vinculacion,
+                especialidad=especialidad,
+            )
+            creados.append(p.nombres)
+
+        if len(creados) == 1:
+            messages.success(
+                request,
+                f'Se creó el profesor provisional "{creados[0]}" (Por contratar). '
+                'Ya puedes asignarle horarios y luego editarlo con los datos reales al contratar.'
+            )
+        else:
+            messages.success(
+                request,
+                f'Se crearon {len(creados)} profesores provisionales: {", ".join(creados)}. '
+                'Ya puedes asignarles horarios y luego editarlos con los datos reales.'
+            )
+    return redirect('profesores:lista')
 
 
 @admin_required
@@ -52,16 +96,33 @@ def profesor_crear(request):
 @admin_o_asistente_required
 def profesor_editar(request, pk):
     profesor = get_object_or_404(Profesor, pk=pk)
+    era_provisional = profesor.es_por_contratar
     if request.method == 'POST':
         form = ProfesorForm(request.POST, instance=profesor)
         if form.is_valid():
-            form.save()
-            messages.success(request, 'Profesor actualizado exitosamente.')
+            prof = form.save(commit=False)
+            # Si era provisional y ya se reemplazaron el nombre y la identificación temporal por datos reales,
+            # desmarcar automáticamente "Por contratar".
+            nom_up = (prof.nombres or '').strip().upper()
+            id_up = (prof.identificacion or '').strip().upper()
+            if (
+                era_provisional
+                and not nom_up.startswith('PROFESOR NUEVO')
+                and not nom_up.startswith('NUEVO')
+                and not id_up.startswith('NUEVO-')
+                and not id_up.startswith('PEND-')
+            ):
+                prof.es_por_contratar = False
+            prof.save()
+            messages.success(request, f'Profesor "{prof.nombres}" actualizado exitosamente.')
             return redirect('profesores:lista')
     else:
         form = ProfesorForm(instance=profesor)
     return render(request, 'profesores/profesor_form.html', {
-        'form': form, 'titulo': 'Editar Profesor', 'accion': 'Actualizar'
+        'form': form,
+        'profesor_actual': profesor,
+        'titulo': 'Editar Profesor',
+        'accion': 'Actualizar',
     })
 
 
