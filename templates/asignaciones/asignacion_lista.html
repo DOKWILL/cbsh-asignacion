@@ -67,11 +67,20 @@
                     {% for ml in mallas %}<option value="{{ ml }}" {% if malla_filtro == ml %}selected{% endif %}>{{ ml }}</option>{% endfor %}
                 </select>
             </div>
-            <div class="col-md-2">
-                <label class="form-label small fw-semibold mb-1">Buscar</label>
-                <input type="text" name="q" value="{{ query }}" class="form-control form-control-sm" placeholder="Código, profe, aula...">
+            <div class="col-md-4">
+                <label class="form-label small fw-semibold mb-1"><i class="fas fa-book text-primary me-1"></i>Buscar curso por nombre</label>
+                <input type="text" name="curso" value="{{ curso_filtro }}" list="lista-cursos-nombres" class="form-control form-control-sm" placeholder="Escriba el nombre o código del curso...">
+                <datalist id="lista-cursos-nombres">
+                    {% for nom_c in cursos_nombres %}
+                    <option value="{{ nom_c }}"></option>
+                    {% endfor %}
+                </datalist>
             </div>
-            <div class="col-md-12 col-lg-2 d-flex gap-1">
+            <div class="col-md-4">
+                <label class="form-label small fw-semibold mb-1">Búsqueda general</label>
+                <input type="text" name="q" value="{{ query }}" class="form-control form-control-sm" placeholder="Profesor, grupo, programa, aula...">
+            </div>
+            <div class="col-md-4 d-flex gap-1">
                 <button type="submit" class="btn btn-primary btn-sm flex-grow-1"><i class="fas fa-filter me-1"></i> Filtrar</button>
                 <a href="{% url 'asignaciones:lista' %}" class="btn btn-outline-secondary btn-sm" title="Limpiar"><i class="fas fa-undo"></i></a>
             </div>

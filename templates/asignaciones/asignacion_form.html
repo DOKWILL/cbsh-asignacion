@@ -63,7 +63,13 @@
             <div class="row g-3 mb-4">
                 <div class="col-md-5">
                     <label class="form-label">{{ form.materia.label }}</label>
+                    <div class="input-group input-group-sm mb-1">
+                        <span class="input-group-text bg-light"><i class="fas fa-search text-primary"></i></span>
+                        <input type="text" id="buscar-curso-input" class="form-control" placeholder="Buscar curso por nombre, código, programa o malla..." autocomplete="off">
+                        <button type="button" id="btn-limpiar-curso" class="btn btn-outline-secondary d-none" title="Limpiar búsqueda"><i class="fas fa-times"></i></button>
+                    </div>
                     {{ form.materia }}
+                    <div id="buscar-curso-estado" class="small text-muted mt-1 d-none"></div>
                     {% if form.materia.errors %}<div class="text-danger small">{{ form.materia.errors.0 }}</div>{% endif %}
                     <div id="curso-meta-box" class="d-none mt-2 p-2 rounded border bg-light small"></div>
                 </div>
@@ -624,9 +630,16 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     }
 
-    // Panel dinámico de detalles del Curso (Programa, Tipo de malla, Semestre y Créditos)
+    // Panel dinámico de detalles del Curso + Buscador instantáneo por nombre/código/programa/malla
     const selMateria = document.getElementById('asig-materia');
     const cursoMetaBox = document.getElementById('curso-meta-box');
+    const inputBuscarCurso = document.getElementById('buscar-curso-input');
+    const btnLimpiarCurso = document.getElementById('btn-limpiar-curso');
+    const estadoBuscarCurso = document.getElementById('buscar-curso-estado');
+
+    function normalizarTexto(s) {
+        return (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+    }
 
     function renderCursoMeta() {
         const val = selMateria?.value;
@@ -646,6 +659,85 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     if (selMateria) {
+        const opcionesOriginales = Array.from(selMateria.options).map(opt => {
+            const info = opt.value ? cursosMeta[opt.value] : null;
+            const textoBusqueda = info
+                ? normalizarTexto(`${opt.text} ${info.codigo} ${info.nombre} ${info.programa} ${info.tipo_malla} semestre ${info.semestre}`)
+                : normalizarTexto(opt.text);
+            return { value: opt.value, text: opt.text, search: textoBusqueda };
+        });
+
+        function filtrarCursosSelect() {
+            const q = normalizarTexto(inputBuscarCurso?.value || '');
+            const valorActual = selMateria.value;
+            const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
+
+            if (btnLimpiarCurso) {
+                btnLimpiarCurso.classList.toggle('d-none', !q);
+            }
+
+            selMateria.innerHTML = '';
+            let coincidencias = 0;
+            let primerMatchVal = null;
+
+            opcionesOriginales.forEach(item => {
+                if (!item.value) {
+                    const opt = document.createElement('option');
+                    opt.value = '';
+                    opt.textContent = item.text;
+                    selMateria.appendChild(opt);
+                    return;
+                }
+                const coincide = tokens.length === 0 || tokens.every(tok => item.search.includes(tok));
+                if (coincide) {
+                    const opt = document.createElement('option');
+                    opt.value = item.value;
+                    opt.textContent = item.text;
+                    selMateria.appendChild(opt);
+                    coincidencias++;
+                    if (primerMatchVal === null) primerMatchVal = item.value;
+                }
+            });
+
+            if (valorActual && Array.from(selMateria.options).some(o => o.value === valorActual)) {
+                selMateria.value = valorActual;
+            } else if (tokens.length > 0 && coincidencias === 1 && primerMatchVal) {
+                selMateria.value = primerMatchVal;
+            } else {
+                selMateria.value = '';
+            }
+
+            if (estadoBuscarCurso) {
+                if (tokens.length > 0) {
+                    estadoBuscarCurso.classList.remove('d-none');
+                    estadoBuscarCurso.innerHTML = coincidencias > 0
+                        ? `<i class="fas fa-check-circle text-success me-1"></i>${coincidencias} curso(s) encontrado(s) — seleccione en la lista de arriba.`
+                        : `<i class="fas fa-exclamation-circle text-danger me-1"></i>No se encontraron cursos con "${inputBuscarCurso.value}".`;
+                } else {
+                    estadoBuscarCurso.classList.add('d-none');
+                    estadoBuscarCurso.innerHTML = '';
+                }
+            }
+            renderCursoMeta();
+        }
+
+        if (inputBuscarCurso) {
+            inputBuscarCurso.addEventListener('input', filtrarCursosSelect);
+            inputBuscarCurso.addEventListener('keydown', function(e) {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    selMateria.focus();
+                }
+            });
+        }
+        if (btnLimpiarCurso) {
+            btnLimpiarCurso.addEventListener('click', function() {
+                inputBuscarCurso.value = '';
+                filtrarCursosSelect();
+                inputBuscarCurso.focus();
+            });
+        }
+
         selMateria.addEventListener('change', renderCursoMeta);
         renderCursoMeta();
     }

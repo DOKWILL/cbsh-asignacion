@@ -21,6 +21,7 @@ from .forms import AsignacionForm
 from .jornadas import JORNADAS_CATALOGO, JORNADA_FILTER_CHOICES, obtener_jornada_info
 from .horario_importer import importar_horarios_pm_do_cib_fo14
 from apps.profesores.models import Profesor
+from apps.profesores.unificador import normalizar_nombre
 from apps.materias.models import Materia
 from apps.espacios.models import EspacioFisico, Sede
 from apps.auth_app.models import ConfiguracionSistema
@@ -235,6 +236,7 @@ def calcular_horas_asignaciones(asignaciones):
 @asignacion_required
 def asignacion_lista(request):
     query = request.GET.get('q', '').strip()
+    curso = request.GET.get('curso', '').strip()
     periodo = request.GET.get('periodo', '').strip()
     area = request.GET.get('area', '').strip()
     tipo_espacio = request.GET.get('tipo_espacio', '').strip()
@@ -271,6 +273,16 @@ def asignacion_lista(request):
         asignaciones_qs = asignaciones_qs.filter(materia__tipo_malla=malla)
 
     asignaciones_list = list(asignaciones_qs)
+    if curso:
+        curso_norm = normalizar_nombre(curso)
+        tokens_busq = curso_norm.split()
+        asignaciones_list = [
+            a for a in asignaciones_list
+            if all(
+                tok in normalizar_nombre(f"{a.materia.codigo} {a.materia.nombre}")
+                for tok in tokens_busq
+            )
+        ]
     if jornada:
         asignaciones_list = [a for a in asignaciones_list if a.jornada_codigo == jornada]
 
@@ -285,11 +297,16 @@ def asignacion_lista(request):
     mallas = list(
         Materia.objects.exclude(tipo_malla='').values_list('tipo_malla', flat=True).distinct().order_by('tipo_malla')
     )
+    cursos_nombres = list(
+        Materia.objects.filter(activo=True).values_list('nombre', flat=True).distinct().order_by('nombre')
+    )
 
     return render(request, 'asignaciones/asignacion_lista.html', {
         'asignaciones': asignaciones_list,
         'cruces_detectados': cruces_detectados,
         'query': query,
+        'curso_filtro': curso,
+        'cursos_nombres': cursos_nombres,
         'periodo_filtro': periodo,
         'area_filtro': area,
         'tipo_espacio_filtro': tipo_espacio,
