@@ -45,7 +45,7 @@
         <div class="d-flex flex-wrap gap-2">
             {% for br in bloques_relacionados %}
             <a href="{% url 'asignaciones:editar' br.pk %}" class="btn btn-sm btn-outline-secondary">
-                <i class="fas fa-clock me-1"></i>{{ br.horario_display }} ({{ br.duracion_display }}) · {{ br.espacio }}
+                <i class="fas fa-clock me-1"></i>{{ br.horario_display }} ({{ br.duracion_display }}) · {{ br.espacio_display }}
             </a>
             {% endfor %}
         </div>
@@ -544,7 +544,7 @@ document.addEventListener('DOMContentLoaded', function() {
         const diasOptions = ['<option value="">---------</option>'].concat(
             diasChoices.map(d => `<option value="${d.value}" ${d.value === defDia ? 'selected' : ''}>${d.label}</option>`)
         ).join('');
-        const espaciosOptions = ['<option value="">-- Seleccione otro salón / laboratorio --</option>'].concat(
+        const espaciosOptions = ['<option value="">-- Por asignar (definir salón después) --</option>'].concat(
             espaciosData.map(e => `<option value="${e.id}" ${String(e.id) === String(defEspacio) ? 'selected' : ''}>${e.label}</option>`)
         ).join('');
 
@@ -578,7 +578,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 </div>
                 <div class="col-md-5">
                     <label class="form-label">Aula / Laboratorio</label>
-                    <select name="extra_espacio" class="form-select extra-espacio" required>${espaciosOptions}</select>
+                    <select name="extra_espacio" class="form-select extra-espacio">${espaciosOptions}</select>
                 </div>
                 <div class="col-12">
                     <div class="extra-jornada-box d-none"></div>

@@ -295,8 +295,12 @@
                         <td><span class="badge {{ asig.area_badge_class }}">{{ asig.get_area_coordinacion_display }}</span></td>
                         <td><a href="{% url 'asignaciones:horario_docente_detalle' asig.profesor_id %}">{{ asig.profesor.nombres }}</a></td>
                         <td>
+                            {% if asig.espacio %}
                             <span class="badge {% if asig.espacio.es_laboratorio %}bg-warning text-dark{% else %}bg-secondary{% endif %}">{{ asig.espacio.get_tipo_display }}</span>
                             {{ asig.espacio.nombre }} <small class="text-muted">({{ asig.espacio.sede.nombre }})</small>
+                            {% else %}
+                            <span class="badge bg-warning-subtle text-warning-emphasis border border-warning">Por asignar</span>
+                            {% endif %}
                         </td>
                         <td><span class="badge bg-dark">{{ asig.horario_display }}</span></td>
                         <td style="max-width:220px;">

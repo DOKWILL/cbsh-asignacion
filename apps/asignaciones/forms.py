@@ -49,11 +49,14 @@ class AsignacionForm(forms.ModelForm):
         if self.instance and self.instance.pk:
             prof_qs = Profesor.objects.filter(pk=self.instance.profesor_id) | prof_qs
             mat_qs = Materia.objects.filter(pk=self.instance.materia_id) | mat_qs
-            esp_qs = EspacioFisico.objects.filter(pk=self.instance.espacio_id).select_related('sede') | esp_qs
+            if self.instance.espacio_id:
+                esp_qs = EspacioFisico.objects.filter(pk=self.instance.espacio_id).select_related('sede') | esp_qs
 
         self.fields['profesor'].queryset = prof_qs.distinct().order_by('nombres')
         self.fields['materia'].queryset = mat_qs.select_related('programa').distinct().order_by('programa__nombre', 'semestre', 'codigo')
         self.fields['espacio'].queryset = esp_qs.distinct().order_by('sede__nombre', 'tipo', 'nombre')
+        self.fields['espacio'].required = False
+        self.fields['espacio'].empty_label = '-- Por asignar (definir salón después) --'
 
     def clean_periodo(self):
         return self.cleaned_data['periodo'].strip()
@@ -96,7 +99,7 @@ class AsignacionForm(forms.ModelForm):
                     f'CRUCE DE DOCENTE: El profesor "{c.profesor}" ya fue asignado por {coord_info} '
                     f'a "{c.materia.codigo} - {c.materia.nombre}" (Grupo {c.grupo or "N/A"}) '
                     f'el {c.get_dia_semana_display()} de {c.hora_inicio.strftime("%H:%M")} a '
-                    f'{c.hora_fin.strftime("%H:%M")} en {c.espacio} (periodo {c.periodo}). '
+                    f'{c.hora_fin.strftime("%H:%M")} en {c.espacio_display} (periodo {c.periodo}). '
                     f'No puede asignarse de {hora_inicio.strftime("%H:%M")} a {hora_fin.strftime("%H:%M")}.'
                 )
 
@@ -105,7 +108,7 @@ class AsignacionForm(forms.ModelForm):
                 if c.creado_por:
                     coord_info += f" (usuario: {c.creado_por.username})"
                 errores.append(
-                    f'CRUCE DE ESPACIO FÍSICO: "{c.espacio}" ya está ocupado por {coord_info} '
+                    f'CRUCE DE ESPACIO FÍSICO: "{c.espacio_display}" ya está ocupado por {coord_info} '
                     f'con "{c.materia.codigo} - {c.materia.nombre}" (Prof. {c.profesor}) '
                     f'el {c.get_dia_semana_display()} de {c.hora_inicio.strftime("%H:%M")} a '
                     f'{c.hora_fin.strftime("%H:%M")} (periodo {c.periodo}).'

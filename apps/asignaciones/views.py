@@ -18,6 +18,7 @@ from django.db.models import Q
 from .models import Asignacion
 from .forms import AsignacionForm
 from .jornadas import JORNADAS_CATALOGO, JORNADA_FILTER_CHOICES, obtener_jornada_info
+from .horario_importer import importar_horarios_pm_do_cib_fo14
 from apps.profesores.models import Profesor
 from apps.materias.models import Materia
 from apps.espacios.models import EspacioFisico, Sede
@@ -54,20 +55,20 @@ def detectar_cruces_en_lista(asignaciones):
                         'materia1': f"{a.materia.codigo} - {a.materia.nombre}",
                         'area1': a.get_area_coordinacion_display(),
                         'horario1': f"{a.hora_inicio.strftime('%H:%M')}-{a.hora_fin.strftime('%H:%M')}",
-                        'espacio1': str(a.espacio),
+                        'espacio1': a.espacio_display,
                         'materia2': f"{b.materia.codigo} - {b.materia.nombre}",
                         'area2': b.get_area_coordinacion_display(),
                         'horario2': f"{b.hora_inicio.strftime('%H:%M')}-{b.hora_fin.strftime('%H:%M')}",
-                        'espacio2': str(b.espacio),
+                        'espacio2': b.espacio_display,
                         'dia': a.get_dia_semana_display(),
                         'periodo': a.periodo,
                     })
                     ids_con_cruce.update([a.pk, b.pk])
 
-                if a.espacio_id == b.espacio_id:
+                if a.espacio_id and b.espacio_id and a.espacio_id == b.espacio_id:
                     cruces.append({
                         'tipo': 'espacio',
-                        'espacio': str(a.espacio),
+                        'espacio': a.espacio_display,
                         'materia1': f"{a.materia.codigo} - {a.materia.nombre}",
                         'area1': a.get_area_coordinacion_display(),
                         'horario1': f"{a.hora_inicio.strftime('%H:%M')}-{a.hora_fin.strftime('%H:%M')}",
@@ -119,7 +120,9 @@ def asignacion_lista(request):
         asignaciones_qs = asignaciones_qs.filter(periodo=periodo)
     if area:
         asignaciones_qs = asignaciones_qs.filter(area_coordinacion=area)
-    if tipo_espacio:
+    if tipo_espacio == 'por_asignar':
+        asignaciones_qs = asignaciones_qs.filter(espacio__isnull=True)
+    elif tipo_espacio:
         asignaciones_qs = asignaciones_qs.filter(espacio__tipo=tipo_espacio)
     if dia:
         asignaciones_qs = asignaciones_qs.filter(dia_semana=dia)
@@ -155,7 +158,7 @@ def asignacion_lista(request):
         'periodos': periodos,
         'mallas': mallas,
         'areas': Asignacion.AREA_CHOICES,
-        'tipos_espacio': EspacioFisico.TIPO_CHOICES,
+        'tipos_espacio': list(EspacioFisico.TIPO_CHOICES) + [('por_asignar', 'Por asignar (sin salón)')],
         'dias': Asignacion.DIA_CHOICES,
         'jornadas': JORNADA_FILTER_CHOICES,
     })
@@ -259,9 +262,9 @@ def asignacion_crear(request):
                 b_hf_str = b['hora_fin']
                 b_esp_id = b['espacio']
 
-                if not (b_dia and b_hi_str and b_hf_str and b_esp_id):
+                if not (b_dia and b_hi_str and b_hf_str):
                     errores_bloques.append(
-                        f'Bloque {idx}: debe completar Día, Hora inicio, Hora fin y Aula/Laboratorio.'
+                        f'Bloque {idx}: debe completar Día, Hora inicio y Hora fin.'
                     )
                     continue
 
@@ -285,10 +288,12 @@ def asignacion_crear(request):
                     errores_bloques.append(f'Bloque {idx}: {info_j["error_regla"]}')
                     continue
 
-                esp_obj = EspacioFisico.objects.select_related('sede').filter(pk=b_esp_id).first() if b_esp_id.isdigit() else None
-                if not esp_obj:
-                    errores_bloques.append(f'Bloque {idx}: seleccione un Aula o Laboratorio válido.')
-                    continue
+                esp_obj = None
+                if b_esp_id:
+                    esp_obj = EspacioFisico.objects.select_related('sede').filter(pk=b_esp_id).first() if b_esp_id.isdigit() else None
+                    if not esp_obj:
+                        errores_bloques.append(f'Bloque {idx}: seleccione un Aula o Laboratorio válido.')
+                        continue
 
                 # 1. Validar cruce interno contra bloques anteriores de este mismo formulario
                 cruce_interno = False
@@ -310,7 +315,7 @@ def asignacion_crear(request):
                 if cd.get('activa', True):
                     cruces = Asignacion.buscar_cruces_globales(
                         profesor_id=cd['profesor'].pk,
-                        espacio_id=esp_obj.pk,
+                        espacio_id=esp_obj.pk if esp_obj else None,
                         dia_semana=b_dia,
                         hora_inicio=b_hi,
                         hora_fin=b_hf,
@@ -324,14 +329,14 @@ def asignacion_crear(request):
                             f'Bloque {idx} — CRUCE DE DOCENTE: El profesor "{c.profesor}" ya fue asignado por {coord_info} '
                             f'a "{c.materia.codigo} - {c.materia.nombre}" (Grupo {c.grupo or "N/A"}) '
                             f'el {c.get_dia_semana_display()} de {c.hora_inicio.strftime("%H:%M")} a '
-                            f'{c.hora_fin.strftime("%H:%M")} en {c.espacio} (periodo {c.periodo}).'
+                            f'{c.hora_fin.strftime("%H:%M")} en {c.espacio_display} (periodo {c.periodo}).'
                         )
                     for c in cruces['cruces_espacio']:
                         coord_info = c.get_area_coordinacion_display()
                         if c.creado_por:
                             coord_info += f" (usuario: {c.creado_por.username})"
                         errores_bloques.append(
-                            f'Bloque {idx} — CRUCE DE ESPACIO FÍSICO: "{c.espacio}" ya está ocupado por {coord_info} '
+                            f'Bloque {idx} — CRUCE DE ESPACIO FÍSICO: "{c.espacio_display}" ya está ocupado por {coord_info} '
                             f'con "{c.materia.codigo} - {c.materia.nombre}" (Prof. {c.profesor}) '
                             f'el {c.get_dia_semana_display()} de {c.hora_inicio.strftime("%H:%M")} a '
                             f'{c.hora_fin.strftime("%H:%M")} (periodo {c.periodo}).'
@@ -450,6 +455,56 @@ def asignacion_editar(request, pk):
 
 
 @asignacion_required
+def asignacion_importar(request):
+    """Importación masiva de horarios docentes en formato PM-DO-CIB-FO14 (Excel .xlsx o CSV)."""
+    resultado = None
+    error_importacion = ''
+    periodo_default = ConfiguracionSistema.get_periodo_activo()
+    area_default = request.user.area_coordinacion_default if request.user.es_coordinador else Asignacion.AREA_EXACTAS
+
+    if request.method == 'POST':
+        archivo = request.FILES.get('archivo_horarios')
+        texto_csv = request.POST.get('texto_csv', '').strip()
+        periodo = request.POST.get('periodo', '').strip()
+        area = request.POST.get('area_coordinacion', '').strip()
+        reemplazar = request.POST.get('reemplazar_existentes') == 'on'
+        importar_otras = request.POST.get('importar_otras_actividades') == 'on'
+
+        if not archivo and not texto_csv:
+            error_importacion = 'Por favor seleccione un archivo Excel (.xlsx) / CSV (.csv) o pegue el contenido CSV.'
+        else:
+            try:
+                resultado = importar_horarios_pm_do_cib_fo14(
+                    archivo=archivo,
+                    texto_csv=texto_csv,
+                    periodo=periodo,
+                    area_coordinacion=area,
+                    usuario=request.user,
+                    reemplazar_docentes_periodo=reemplazar,
+                    importar_otras_actividades=importar_otras,
+                )
+                messages.success(
+                    request,
+                    f"Importación completada ({resultado['periodo']}): "
+                    f"{resultado['docentes_procesados']} docente(s), "
+                    f"{resultado['asignaciones_creadas']} bloque(s) creados "
+                    f"({resultado['horas_clase_importadas']} h clase) y "
+                    f"{resultado['funciones_actualizadas']} registro(s) en Funciones Adicionales "
+                    f"({resultado['horas_otras_importadas']} h otras actividades)."
+                )
+            except Exception as exc:
+                error_importacion = f'Error al procesar el archivo de horarios: {exc}'
+
+    return render(request, 'asignaciones/asignacion_importar.html', {
+        'resultado': resultado,
+        'error_importacion': error_importacion,
+        'periodo_default': periodo_default,
+        'area_default': area_default,
+        'areas': Asignacion.AREA_CHOICES,
+    })
+
+
+@asignacion_required
 def asignacion_eliminar(request, pk):
     asignacion = get_object_or_404(
         Asignacion.objects.select_related('profesor', 'materia', 'materia__programa', 'espacio', 'espacio__sede'),
@@ -523,7 +578,7 @@ def verificar_cruce_api(request):
             'materia': f"{c.materia.codigo} - {c.materia.nombre}",
             'grupo': c.grupo or '-',
             'profesor': c.profesor.nombres,
-            'espacio': str(c.espacio),
+            'espacio': c.espacio_display,
             'dia': c.get_dia_semana_display(),
             'horario': f"{c.hora_inicio.strftime('%H:%M')} - {c.hora_fin.strftime('%H:%M')}",
             'area': c.get_area_coordinacion_display(),
@@ -618,11 +673,11 @@ def horario_docente_detalle(request, profesor_id):
                         'materia1': f"{a.materia.codigo} - {a.materia.nombre}",
                         'area1': a.get_area_coordinacion_display(),
                         'horario1': f"{a.hora_inicio.strftime('%H:%M')}-{a.hora_fin.strftime('%H:%M')}",
-                        'espacio1': str(a.espacio),
+                        'espacio1': a.espacio_display,
                         'materia2': f"{b.materia.codigo} - {b.materia.nombre}",
                         'area2': b.get_area_coordinacion_display(),
                         'horario2': f"{b.hora_inicio.strftime('%H:%M')}-{b.hora_fin.strftime('%H:%M')}",
-                        'espacio2': str(b.espacio),
+                        'espacio2': b.espacio_display,
                     })
 
         horario_semanal.append({

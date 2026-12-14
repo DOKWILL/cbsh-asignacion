@@ -38,8 +38,7 @@ def index(request):
     total_cruces = len(cruces_detectados)
 
     # KPIs de Funciones Adicionales (Horas Aula, Horas Otras Actividades, Total Horas y Est. Proyectados)
-    total_min_aula = sum(a.duracion_minutos() for a in asignaciones_list)
-    total_horas_aula = (Decimal(total_min_aula) / Decimal('60')).quantize(Decimal('0.01'))
+    total_horas_aula = sum((a.horas_academicas() for a in asignaciones_list), Decimal('0.00')).quantize(Decimal('0.01'))
 
     funciones_qs = FuncionAdicional.objects.all()
     if periodo:
@@ -79,8 +78,8 @@ def index(request):
     ]
 
     # Distribución Aulas vs Laboratorios en asignaciones
-    asig_aulas = sum(1 for a in asignaciones_list if a.espacio.tipo == EspacioFisico.TIPO_AULA)
-    asig_labs = sum(1 for a in asignaciones_list if a.espacio.tipo == EspacioFisico.TIPO_LABORATORIO)
+    asig_aulas = sum(1 for a in asignaciones_list if a.espacio and a.espacio.tipo == EspacioFisico.TIPO_AULA)
+    asig_labs = sum(1 for a in asignaciones_list if a.espacio and a.espacio.tipo == EspacioFisico.TIPO_LABORATORIO)
 
     # Periodos disponibles
     periodos = sorted(

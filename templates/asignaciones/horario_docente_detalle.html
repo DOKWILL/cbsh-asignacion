@@ -151,13 +151,17 @@
                                 <span class="badge {{ asig.area_badge_class }}">{{ asig.get_area_coordinacion_display }}</span>
                             </td>
                             <td class="align-middle">
-                                {% if asig.espacio.es_laboratorio %}
-                                <span class="badge bg-warning text-dark"><i class="fas fa-flask"></i> Lab</span>
+                                {% if asig.espacio %}
+                                    {% if asig.espacio.es_laboratorio %}
+                                    <span class="badge bg-warning text-dark"><i class="fas fa-flask"></i> Lab</span>
+                                    {% else %}
+                                    <span class="badge bg-secondary"><i class="fas fa-door-open"></i> Aula</span>
+                                    {% endif %}
+                                    <strong>{{ asig.espacio.nombre }}</strong>
+                                    <br><small class="text-muted">{{ asig.espacio.sede.nombre }}</small>
                                 {% else %}
-                                <span class="badge bg-secondary"><i class="fas fa-door-open"></i> Aula</span>
+                                    <span class="badge bg-warning-subtle text-warning-emphasis border border-warning"><i class="fas fa-clock me-1"></i>Por asignar</span>
                                 {% endif %}
-                                <strong>{{ asig.espacio.nombre }}</strong>
-                                <br><small class="text-muted">{{ asig.espacio.sede.nombre }}</small>
                             </td>
                             <td class="text-center align-middle fw-bold">{{ asig.duracion_display }}</td>
                             <td class="text-center align-middle">{{ asig.periodo }}</td>

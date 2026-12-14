@@ -12,3 +12,5 @@ media/
 Thumbs.db
 *.xlsx
 *.xls
+*.csv
+*.pdf

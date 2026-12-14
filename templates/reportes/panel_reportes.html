@@ -235,14 +235,18 @@
                         <td>{{ a.grupo|default:"-" }}</td>
                         <td><span class="badge {{ a.area_badge_class }}">{{ a.get_area_coordinacion_display }}</span></td>
                         <td><a href="{% url 'asignaciones:horario_docente_detalle' a.profesor_id %}">{{ a.profesor.nombres }}</a></td>
-                        <td>{{ a.espacio.sede.nombre }}</td>
+                        <td>{{ a.espacio_sede_nombre }}</td>
                         <td>
-                            {% if a.espacio.es_laboratorio %}
-                            <span class="badge bg-warning text-dark">Lab</span>
+                            {% if a.espacio %}
+                                {% if a.espacio.es_laboratorio %}
+                                <span class="badge bg-warning text-dark">Lab</span>
+                                {% else %}
+                                <span class="badge bg-secondary">Aula</span>
+                                {% endif %}
+                                {{ a.espacio.nombre }}
                             {% else %}
-                            <span class="badge bg-secondary">Aula</span>
+                                <span class="badge bg-warning-subtle text-warning-emphasis border border-warning">Por asignar</span>
                             {% endif %}
-                            {{ a.espacio.nombre }}
                         </td>
                         <td>{{ a.get_dia_semana_display }}</td>
                         <td><span class="badge bg-dark">{{ a.hora_inicio|time:"H:i" }} - {{ a.hora_fin|time:"H:i" }}</span></td>

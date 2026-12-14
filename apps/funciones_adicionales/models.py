@@ -77,15 +77,14 @@ class FuncionAdicional(models.Model):
         return f"{self.profesor.nombres} ({self.periodo}) — {self.horas_otras_actividades}h otras act."
 
     def horas_clase(self):
-        """Calcula las horas semanales de clase (Horas Aula) del profesor en este periodo."""
+        """Calcula las horas académicas semanales de clase (Horas Aula) del profesor en este periodo."""
         from apps.asignaciones.models import Asignacion
         asigs = Asignacion.objects.filter(
             profesor=self.profesor,
             periodo=self.periodo,
             activa=True,
         )
-        total_min = sum(a.duracion_minutos() for a in asigs)
-        return (Decimal(total_min) / Decimal('60')).quantize(Decimal('0.01'))
+        return sum((a.horas_academicas() for a in asigs), Decimal('0.00')).quantize(Decimal('0.01'))
 
     def total_horas(self):
         return (self.horas_clase() + (self.horas_otras_actividades or Decimal('0.00'))).quantize(Decimal('0.01'))

@@ -103,7 +103,10 @@ def generar_pdf_general(asignaciones, filtros_texto='Todas las asignaciones acti
 
     for idx, a in enumerate(asignaciones_ord, 1):
         horario_str = f"{a.hora_inicio.strftime('%H:%M')}-{a.hora_fin.strftime('%H:%M')}<br/>({a.duracion_display()})"
-        espacio_str = f"<b>[{a.espacio.get_tipo_display()}]</b> {a.espacio.nombre}<br/><i>{a.espacio.sede.nombre}</i>"
+        espacio_str = (
+                f"<b>[{a.espacio.get_tipo_display()}]</b> {a.espacio.nombre}<br/><i>{a.espacio.sede.nombre}</i>"
+                if a.espacio else "<b>[Por asignar]</b>"
+            )
         jornada_str = f"<b>{a.jornada_nombre}</b><br/>{a.jornada_particularidad}"
         curso_meta = []
         if a.materia.programa:
@@ -157,9 +160,9 @@ def generar_pdf_general(asignaciones, filtros_texto='Todas las asignaciones acti
 
     # Resumen estadístico
     profs_unicos = len({a.profesor_id for a in asignaciones_ord})
-    esp_unicos = len({a.espacio_id for a in asignaciones_ord})
-    labs_cnt = sum(1 for a in asignaciones_ord if a.espacio.es_laboratorio)
-    aulas_cnt = len(asignaciones_ord) - labs_cnt
+    esp_unicos = len({a.espacio_id for a in asignaciones_ord if a.espacio_id})
+    labs_cnt = sum(1 for a in asignaciones_ord if a.espacio_es_laboratorio)
+    aulas_cnt = sum(1 for a in asignaciones_ord if a.espacio and not a.espacio_es_laboratorio)
 
     resumen = Table([
         ['Total Asignaciones:', str(len(asignaciones_ord)), 'Profesores asignados:', str(profs_unicos)],
@@ -247,7 +250,10 @@ def generar_pdf_horario_profesor(profesor, asignaciones, periodo_texto='Todos lo
         for a in asignaciones_ord:
             horario_str = f"{a.hora_inicio.strftime('%H:%M')} - {a.hora_fin.strftime('%H:%M')}<br/>({a.duracion_display()})"
             jornada_str = f"<b>{a.jornada_nombre}</b><br/>{a.jornada_particularidad}"
-            espacio_str = f"<b>[{a.espacio.get_tipo_display()}]</b> {a.espacio.nombre}<br/><i>{a.espacio.sede.nombre}</i>"
+            espacio_str = (
+                f"<b>[{a.espacio.get_tipo_display()}]</b> {a.espacio.nombre}<br/><i>{a.espacio.sede.nombre}</i>"
+                if a.espacio else "<b>[Por asignar]</b>"
+            )
             curso_meta = []
             if a.materia.programa:
                 curso_meta.append(a.materia.programa.nombre)

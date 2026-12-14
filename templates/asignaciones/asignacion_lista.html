@@ -12,6 +12,9 @@
         <a href="{% url 'reportes:general_pdf' %}?{{ request.GET.urlencode }}" class="btn btn-outline-danger btn-sm">
             <i class="fas fa-file-pdf me-1"></i> PDF
         </a>
+        <a href="{% url 'asignaciones:importar' %}" class="btn btn-success">
+            <i class="fas fa-file-upload me-1"></i> Importar Horarios (Excel/CSV)
+        </a>
         <a href="{% url 'asignaciones:crear' %}" class="btn btn-primary">
             <i class="fas fa-plus me-1"></i> Nueva Asignación
         </a>
@@ -147,13 +150,17 @@
                             </a>
                         </td>
                         <td>
-                            {% if asig.espacio.es_laboratorio %}
-                            <span class="badge bg-warning text-dark"><i class="fas fa-flask"></i> Lab</span>
+                            {% if asig.espacio %}
+                                {% if asig.espacio.es_laboratorio %}
+                                <span class="badge bg-warning text-dark"><i class="fas fa-flask"></i> Lab</span>
+                                {% else %}
+                                <span class="badge bg-secondary"><i class="fas fa-door-open"></i> Aula</span>
+                                {% endif %}
+                                <strong>{{ asig.espacio.nombre }}</strong>
+                                <br><small class="text-muted">{{ asig.espacio.sede.nombre }}</small>
                             {% else %}
-                            <span class="badge bg-secondary"><i class="fas fa-door-open"></i> Aula</span>
+                                <span class="badge bg-warning-subtle text-warning-emphasis border border-warning"><i class="fas fa-clock me-1"></i>Por asignar</span>
                             {% endif %}
-                            <strong>{{ asig.espacio.nombre }}</strong>
-                            <br><small class="text-muted">{{ asig.espacio.sede.nombre }}</small>
                         </td>
                         <td>{{ asig.get_dia_semana_display }}</td>
                         <td>

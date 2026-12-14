@@ -60,13 +60,12 @@ def construir_datos_profesor(profesor, periodo):
     asigs.sort(key=lambda a: (DIA_ORDEN_IDX.get(a.dia_semana, 99), a.hora_inicio))
 
     cursos = []
-    total_min = 0
+    horas_clase = Decimal('0.00')
     total_estudiantes = 0
 
     for a in asigs:
-        mins = a.duracion_minutos()
-        total_min += mins
-        horas_curso = (Decimal(mins) / Decimal('60')).quantize(Decimal('0.01'))
+        horas_curso = a.horas_academicas()
+        horas_clase += horas_curso
         try:
             est_proy = a.proyeccion.estudiantes_proyectados
         except ProyeccionAsignacion.DoesNotExist:
@@ -83,7 +82,7 @@ def construir_datos_profesor(profesor, periodo):
             'grupo': a.grupo or '-',
             'malla': a.materia.tipo_malla or '-',
             'horario': a.horario_display(),
-            'espacio': str(a.espacio),
+            'espacio': a.espacio_display,
             'franja': a.jornada_nombre,
             'particularidad': a.jornada_particularidad,
             'jornada_badge': a.jornada_badge_class,
@@ -92,7 +91,7 @@ def construir_datos_profesor(profesor, periodo):
             'estudiantes_proyectados': est_proy,
         })
 
-    horas_clase = (Decimal(total_min) / Decimal('60')).quantize(Decimal('0.01'))
+    horas_clase = horas_clase.quantize(Decimal('0.01'))
     funcion = FuncionAdicional.objects.filter(profesor=profesor, periodo=periodo).first()
     horas_otras = funcion.horas_otras_actividades if funcion else Decimal('0.00')
     descripcion = funcion.descripcion_actividad if funcion else ''

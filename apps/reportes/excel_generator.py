@@ -117,9 +117,9 @@ def generar_excel_general(asignaciones, filtros_texto='Todas las asignaciones ac
             a.get_area_coordinacion_display(),
             a.profesor.nombres,
             a.profesor.identificacion,
-            a.espacio.sede.nombre,
-            a.espacio.nombre,
-            a.espacio.get_tipo_display(),
+            a.espacio_sede_nombre,
+            a.espacio_nombre,
+            a.espacio_tipo_display,
             a.get_dia_semana_display(),
             horario_txt,
             a.jornada_nombre,
@@ -132,7 +132,7 @@ def generar_excel_general(asignaciones, filtros_texto='Todas las asignaciones ac
             cell.alignment = est['center'] if col in (1, 2, 3, 7, 8, 11, 14, 15, 16, 17) else est['left']
             if idx % 2 == 0:
                 cell.fill = est['alt_fill']
-            if col == 14 and a.espacio.es_laboratorio:
+            if col == 14 and a.espacio_es_laboratorio:
                 cell.fill = est['lab_fill']
                 cell.font = est['info_bold']
 
@@ -278,8 +278,8 @@ def generar_excel_horario_profesor(profesor, asignaciones, periodo_texto='Todos 
                 a.materia.tipo_malla or '-',
                 a.grupo or '-',
                 a.get_area_coordinacion_display(),
-                a.espacio.sede.nombre,
-                f"{a.espacio.nombre} ({a.espacio.get_tipo_display()})",
+                a.espacio_sede_nombre,
+                f"{a.espacio_nombre} ({a.espacio_tipo_display})" if a.espacio else 'Por asignar',
             ]
             for col, val in enumerate(vals, 1):
                 cell = ws.cell(row=row, column=col, value=val)
@@ -288,7 +288,7 @@ def generar_excel_horario_profesor(profesor, asignaciones, periodo_texto='Todos 
                 cell.alignment = est['center'] if col in (1, 2, 3, 4, 5, 7, 11) else est['left']
                 if idx % 2 == 0:
                     cell.fill = est['alt_fill']
-                if col == 14 and a.espacio.es_laboratorio:
+                if col == 14 and a.espacio_es_laboratorio:
                     cell.fill = est['lab_fill']
 
     # Fila total

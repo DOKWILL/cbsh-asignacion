@@ -6,6 +6,7 @@ app_name = 'asignaciones'
 urlpatterns = [
     path('', views.asignacion_lista, name='lista'),
     path('crear/', views.asignacion_crear, name='crear'),
+    path('importar/', views.asignacion_importar, name='importar'),
     path('<int:pk>/editar/', views.asignacion_editar, name='editar'),
     path('<int:pk>/eliminar/', views.asignacion_eliminar, name='eliminar'),
     path('api/verificar-cruce/', views.verificar_cruce_api, name='verificar_cruce_api'),

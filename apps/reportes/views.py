@@ -62,7 +62,10 @@ def _filtrar_asignaciones_reporte(request):
         sede_obj = Sede.objects.filter(pk=int(sede_id)).first()
         if sede_obj:
             partes.append(f'Sede: {sede_obj.nombre}')
-    if tipo_espacio:
+    if tipo_espacio == 'por_asignar':
+        qs = qs.filter(espacio__isnull=True)
+        partes.append('Tipo espacio: Por asignar')
+    elif tipo_espacio:
         qs = qs.filter(espacio__tipo=tipo_espacio)
         tipo_label = dict(EspacioFisico.TIPO_CHOICES).get(tipo_espacio, tipo_espacio)
         partes.append(f'Tipo espacio: {tipo_label}')

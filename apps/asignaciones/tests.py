@@ -692,5 +692,103 @@ class AsignacionAcademicaTests(TestCase):
         self.assertContains(resp_cruce_bd, 'Bloque 2')
         self.assertEqual(Asignacion.objects.count(), conteo_antes)
 
+    def test_importar_horarios_pm_do_cib_fo14_y_aula_por_asignar(self):
+        from decimal import Decimal
+        from apps.funciones_adicionales.models import FuncionAdicional
+
+        # 1. Dos profesores distintos con aula "Por asignar" (espacio=None) al mismo horario NO deben generar cruce de espacio
+        self.client.force_login(self.coord_exactas)
+        r1 = self.client.post(reverse('asignaciones:crear'), {
+            'materia': self.mat_calc.pk,
+            'grupo': 'T01',
+            'profesor': self.prof1.pk,
+            'espacio': '',
+            'area_coordinacion': Asignacion.AREA_EXACTAS,
+            'periodo': '2027-1',
+            'dia_semana': 'lunes',
+            'hora_inicio': '08:00',
+            'hora_fin': '10:00',
+            'activa': True,
+        })
+        self.assertEqual(r1.status_code, 302)
+
+        r2 = self.client.post(reverse('asignaciones:crear'), {
+            'materia': self.mat_bio.pk,
+            'grupo': 'T01',
+            'profesor': self.prof2.pk,
+            'espacio': '',
+            'area_coordinacion': Asignacion.AREA_NATURALES,
+            'periodo': '2027-1',
+            'dia_semana': 'lunes',
+            'hora_inicio': '08:00',
+            'hora_fin': '10:00',
+            'activa': True,
+        })
+        self.assertEqual(r2.status_code, 302)
+
+        # Verificar que reportes Excel/PDF y listado renderizan OK con espacio=None
+        self.assertEqual(self.client.get(reverse('asignaciones:lista') + '?tipo_espacio=por_asignar').status_code, 200)
+        self.assertEqual(self.client.get(reverse('reportes:general_excel')).status_code, 200)
+        self.assertEqual(self.client.get(reverse('reportes:general_pdf')).status_code, 200)
+
+        # 2. Importar formato PM-DO-CIB-FO14 (diurno + nocturno 45 min + otras actividades)
+        csv_sample = (
+            ",,UNIVERSIDAD SIMÓN BOLÍVAR - SEDE CÚCUTA,,,,,,,,,PM-DO-CIB-FO14\n"
+            ",,'Departamento de Ciencias Básicas, Sociales y Humanas - Ciencias Exactas',,,,,,,,,Periodo 2027-1\n"
+            "DOCENTE:,DOCENTE PRUEBA FO14,,,,,HORAS CLASE,,5,TOTAL,15,LINEAMIENTO\n"
+            "HORA,MAÑANA,,,,,,,,,,\n"
+            ",LUNES,,MARTES,,MIERCOLES,,JUEVES,,VIERNES ,,SABADO \n"
+            "8:00 - 9:00 a.m.,INGENIERIA DE SISTEMAS - SEM 4,,,,,,,,,,\n"
+            ",FISICA PRUEBA (5099),,,,,,,,,,\n"
+            ",Aula:,Grupo: T01,,,,,,,,,\n"
+            "9:00 - 10:00 a.m.,INGENIERIA DE SISTEMAS - SEM 4,,,,,,,,,,\n"
+            ",FISICA PRUEBA (5099),,,,,,,,,,\n"
+            ",Aula:,Grupo: T01,,,,,,,,,\n"
+            "HORA,NOCHE,,,,,,,,,,\n"
+            ",LUNES,,MARTES,,MIERCOLES,,JUEVES,,VIERNES ,,SABADO \n"
+            "18:00 -18:45 p.m.,INGENIERIA INDUSTRIAL - SEM 4,,,,,,,,,,\n"
+            ",FISICA NOCTURNA (5399),,,,,,,,,,\n"
+            ",Aula:,Grupo: T01,,,,,,,,,\n"
+            "18:45 -19:30 p.m.,INGENIERIA INDUSTRIAL - SEM 4,,,,,,,,,,\n"
+            ",FISICA NOCTURNA (5399),,,,,,,,,,\n"
+            ",Aula:,Grupo: T01,,,,,,,,,\n"
+            "19:30 - 20:15 p.m.,INGENIERIA INDUSTRIAL - SEM 4,,,,,,,,,,\n"
+            ",FISICA NOCTURNA (5399),,,,,,,,,,\n"
+            ",Aula:,Grupo: T01,,,,,,,,,\n"
+            "OTRAS ACTIVIDADES (horas semanales),,,,,,,,,,,\n"
+            "TUTORIAS CAMFI,,,,,,,,,,,6\n"
+            "PLANIFICACION,,,,,,,,,,,4\n"
+        )
+
+        resp_imp = self.client.post(reverse('asignaciones:importar'), {
+            'texto_csv': csv_sample,
+            'periodo': '2027-1',
+            'area_coordinacion': Asignacion.AREA_EXACTAS,
+            'importar_otras_actividades': 'on',
+        })
+        self.assertEqual(resp_imp.status_code, 200)
+        res = resp_imp.context['resultado']
+        self.assertEqual(res['docentes_procesados'], 1)
+        self.assertEqual(res['asignaciones_creadas'], 2)  # 1 bloque diurno (2h) + 1 bloque nocturno (3h acad.)
+        self.assertEqual(res['horas_clase_importadas'], Decimal('5.00'))
+        self.assertEqual(res['horas_otras_importadas'], Decimal('10.00'))
+
+        prof_imp = Profesor.objects.get(nombres='DOCENTE PRUEBA FO14')
+        func_imp = FuncionAdicional.objects.get(profesor=prof_imp, periodo='2027-1')
+        self.assertEqual(func_imp.horas_otras_actividades, Decimal('10.00'))
+        self.assertIn('TUTORIAS CAMFI', func_imp.descripcion_actividad)
+
+        # 3. Re-importar sin reemplazar debe omitir duplicados (0 creadas, 2 omitidas)
+        resp_imp2 = self.client.post(reverse('asignaciones:importar'), {
+            'texto_csv': csv_sample,
+            'periodo': '2027-1',
+            'area_coordinacion': Asignacion.AREA_EXACTAS,
+            'importar_otras_actividades': 'on',
+        })
+        self.assertEqual(resp_imp2.status_code, 200)
+        self.assertEqual(resp_imp2.context['resultado']['asignaciones_creadas'], 0)
+        self.assertEqual(resp_imp2.context['resultado']['asignaciones_omitidas'], 2)
+
+
 
 

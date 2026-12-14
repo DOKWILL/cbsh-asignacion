@@ -6,6 +6,7 @@ Incluye detección GLOBAL de cruces de horario por docente y espacio físico
 sin importar qué coordinador o rol realizó la asignación.
 """
 from datetime import timedelta
+from decimal import Decimal
 from django.db import models
 from django.core.exceptions import ValidationError
 
@@ -51,6 +52,7 @@ class Asignacion(models.Model):
     )
     espacio = models.ForeignKey(
         'espacios.EspacioFisico', on_delete=models.PROTECT,
+        null=True, blank=True,
         related_name='asignaciones', verbose_name='Aula / Laboratorio'
     )
     area_coordinacion = models.CharField(
@@ -113,6 +115,39 @@ class Asignacion(models.Model):
         if horas:
             return f"{horas}h"
         return f"{minutos}min"
+
+    def horas_academicas(self):
+        """
+        Retorna las horas académicas de clase (Decimal con 2 decimales).
+        En jornada Noche (18:00-21:00) cada bloque de 45 min equivale a 1 hora académica;
+        en las demás jornadas cada 60 min equivale a 1 hora académica.
+        """
+        mins = self.duracion_minutos()
+        if mins <= 0:
+            return Decimal('0.00')
+        if self.jornada_codigo == 'noche':
+            return (Decimal(mins) / Decimal('45')).quantize(Decimal('0.01'))
+        return (Decimal(mins) / Decimal('60')).quantize(Decimal('0.01'))
+
+    @property
+    def espacio_display(self):
+        return str(self.espacio) if self.espacio else 'Por asignar'
+
+    @property
+    def espacio_nombre(self):
+        return self.espacio.nombre if self.espacio else 'Por asignar'
+
+    @property
+    def espacio_sede_nombre(self):
+        return self.espacio.sede.nombre if self.espacio else 'Por asignar'
+
+    @property
+    def espacio_tipo_display(self):
+        return self.espacio.get_tipo_display() if self.espacio else 'Por asignar'
+
+    @property
+    def espacio_es_laboratorio(self):
+        return bool(self.espacio and self.espacio.es_laboratorio)
 
     @property
     def area_badge_class(self):
@@ -215,14 +250,14 @@ class Asignacion(models.Model):
                     f'CRUCE DE DOCENTE: El profesor "{c.profesor}" ya fue asignado por {coord_info} '
                     f'en "{c.materia.codigo} - {c.materia.nombre}" (Grupo {c.grupo or "N/A"}) '
                     f'el {c.get_dia_semana_display()} de {c.hora_inicio.strftime("%H:%M")} a '
-                    f'{c.hora_fin.strftime("%H:%M")} en {c.espacio} (periodo {c.periodo}).'
+                    f'{c.hora_fin.strftime("%H:%M")} en {c.espacio_display} (periodo {c.periodo}).'
                 )
             for c in cruces['cruces_espacio']:
                 coord_info = c.get_area_coordinacion_display()
                 if c.creado_por:
                     coord_info += f" (usuario: {c.creado_por.username})"
                 errores.append(
-                    f'CRUCE DE ESPACIO FÍSICO: "{c.espacio}" ya está ocupado por {coord_info} '
+                    f'CRUCE DE ESPACIO FÍSICO: "{c.espacio_display}" ya está ocupado por {coord_info} '
                     f'con "{c.materia.codigo} - {c.materia.nombre}" (Prof. {c.profesor}) '
                     f'el {c.get_dia_semana_display()} de {c.hora_inicio.strftime("%H:%M")} a '
                     f'{c.hora_fin.strftime("%H:%M")} (periodo {c.periodo}).'
