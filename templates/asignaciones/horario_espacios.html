@@ -5,20 +5,47 @@
 {% block content %}
 <div class="page-header">
     <h2><i class="fas fa-flask"></i> Ocupación de Aulas y Laboratorios</h2>
-    <form method="get" class="d-flex flex-wrap gap-2">
-        <select name="periodo" class="form-select form-select-sm" style="width:auto;" onchange="this.form.submit()">
-            <option value="">Todos los periodos</option>
-            {% for p in periodos %}<option value="{{ p }}" {% if periodo_filtro == p %}selected{% endif %}>Periodo {{ p }}</option>{% endfor %}
-        </select>
-        <select name="sede" class="form-select form-select-sm" style="width:auto;" onchange="this.form.submit()">
-            <option value="">Todas las sedes</option>
-            {% for s in sedes %}<option value="{{ s.pk }}" {% if sede_filtro == s.pk|stringformat:"s" %}selected{% endif %}>{{ s.nombre }}</option>{% endfor %}
-        </select>
-        <select name="tipo" class="form-select form-select-sm" style="width:auto;" onchange="this.form.submit()">
-            <option value="">Aulas y Labs</option>
-            {% for val, lbl in tipos %}<option value="{{ val }}" {% if tipo_filtro == val %}selected{% endif %}>{{ lbl }}</option>{% endfor %}
-        </select>
-    </form>
+</div>
+
+<!-- Filtros -->
+<div class="card mb-3">
+    <div class="card-body py-3">
+        <form method="get" class="row g-2 align-items-end">
+            <div class="col-md-2">
+                <label class="form-label small fw-semibold mb-1">Periodo</label>
+                <select name="periodo" class="form-select form-select-sm" onchange="this.form.submit()">
+                    <option value="">Todos los periodos</option>
+                    {% for p in periodos %}<option value="{{ p }}" {% if periodo_filtro == p %}selected{% endif %}>Periodo {{ p }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label small fw-semibold mb-1">Sede</label>
+                <select name="sede" class="form-select form-select-sm" onchange="this.form.submit()">
+                    <option value="">Todas las sedes</option>
+                    {% for s in sedes %}<option value="{{ s.pk }}" {% if sede_filtro == s.pk|stringformat:"s" %}selected{% endif %}>{{ s.nombre }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small fw-semibold mb-1">Tipo</label>
+                <select name="tipo" class="form-select form-select-sm" onchange="this.form.submit()">
+                    <option value="">Aulas y Labs</option>
+                    {% for val, lbl in tipos %}<option value="{{ val }}" {% if tipo_filtro == val %}selected{% endif %}>{{ lbl }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-6 col-md-2">
+                <label class="form-label small fw-semibold mb-1"><i class="fas fa-users text-primary me-1"></i>Capacidad mín.</label>
+                <input type="number" min="0" step="1" name="cap_min" value="{{ cap_min_filtro }}" class="form-control form-control-sm" placeholder="Ej: 30">
+            </div>
+            <div class="col-6 col-md-2">
+                <label class="form-label small fw-semibold mb-1">Capacidad máx.</label>
+                <input type="number" min="0" step="1" name="cap_max" value="{{ cap_max_filtro }}" class="form-control form-control-sm" placeholder="Ej: 60">
+            </div>
+            <div class="col-md-1 d-flex gap-1">
+                <button type="submit" class="btn btn-primary btn-sm flex-grow-1" title="Filtrar"><i class="fas fa-filter"></i></button>
+                <a href="{% url 'asignaciones:horario_espacios' %}" class="btn btn-outline-secondary btn-sm" title="Limpiar filtros"><i class="fas fa-undo"></i></a>
+            </div>
+        </form>
+    </div>
 </div>
 
 <div class="card">
@@ -51,9 +78,9 @@
                             {% endif %}
                         </td>
                         <td>{{ item.espacio.sede.nombre }}</td>
-                        <td class="text-center">{{ item.espacio.capacidad }}</td>
+                        <td class="text-center fw-semibold">{{ item.espacio.capacidad }}</td>
                         <td class="text-center"><span class="badge bg-primary">{{ item.total_asignaciones }}</span></td>
-                        <td class="text-center fw-bold text-success">{{ item.total_horas }}{% if item.total_minutos %}:{{ item.total_minutos|stringformat:"02d" }}{% endif %}h</td>
+                        <td class="text-center fw-bold text-success">{{ item.total_horas_acad_txt }}h</td>
                         <td class="text-center">{{ item.dias_ocupados }}</td>
                         <td class="text-center">
                             <a href="{% url 'asignaciones:horario_espacio_detalle' item.espacio.pk %}{% if periodo_filtro %}?periodo={{ periodo_filtro }}{% endif %}" class="btn btn-sm btn-outline-primary">
@@ -62,7 +89,7 @@
                         </td>
                     </tr>
                     {% empty %}
-                    <tr><td colspan="9" class="text-center text-muted py-4">No hay espacios físicos activos.</td></tr>
+                    <tr><td colspan="9" class="text-center text-muted py-4">No hay espacios físicos activos que coincidan con los filtros seleccionados.</td></tr>
                     {% endfor %}
                 </tbody>
             </table>
@@ -71,5 +98,14 @@
 </div>
 {% endblock %}
 {% block extra_js %}
-<script>$(document).ready(function(){$('#tabla-ocupacion').DataTable({language:{url:'https://cdn.datatables.net/plug-ins/1.13.8/i18n/es-CO.json'},pageLength:15});});</script>
+<script>
+$(document).ready(function(){
+    if ($('#tabla-ocupacion tbody tr').length > 0 && !$('#tabla-ocupacion tbody td[colspan]').length) {
+        $('#tabla-ocupacion').DataTable({
+            language: { url: 'https://cdn.datatables.net/plug-ins/1.13.8/i18n/es-CO.json' },
+            pageLength: 15
+        });
+    }
+});
+</script>
 {% endblock %}

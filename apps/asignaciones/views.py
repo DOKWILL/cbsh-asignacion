@@ -875,12 +875,18 @@ def horario_espacios(request):
     periodo = request.GET.get('periodo', '').strip()
     tipo = request.GET.get('tipo', '').strip()
     sede_id = request.GET.get('sede', '').strip()
+    cap_min = request.GET.get('cap_min', '').strip()
+    cap_max = request.GET.get('cap_max', '').strip()
 
     espacios_qs = EspacioFisico.objects.filter(activo=True).select_related('sede')
     if tipo:
         espacios_qs = espacios_qs.filter(tipo=tipo)
     if sede_id:
         espacios_qs = espacios_qs.filter(sede_id=sede_id)
+    if cap_min.isdigit():
+        espacios_qs = espacios_qs.filter(capacidad__gte=int(cap_min))
+    if cap_max.isdigit():
+        espacios_qs = espacios_qs.filter(capacidad__lte=int(cap_max))
 
     periodos = list(
         Asignacion.objects.values_list('periodo', flat=True).distinct().order_by('-periodo')
@@ -893,11 +899,14 @@ def horario_espacios(request):
             qs = qs.filter(periodo=periodo)
         asigs = list(qs)
         horas, minutos, _ = calcular_horas_asignaciones(asigs)
+        h_acad = sum((a.horas_academicas() for a in asigs), Decimal('0.00')).quantize(Decimal('0.01'))
+        h_acad_txt = f"{int(h_acad)}" if h_acad == int(h_acad) else f"{h_acad}"
         resumen.append({
             'espacio': esp,
             'total_asignaciones': len(asigs),
             'total_horas': horas,
             'total_minutos': minutos,
+            'total_horas_acad_txt': h_acad_txt,
             'dias_ocupados': len({a.dia_semana for a in asigs}),
         })
 
@@ -907,6 +916,8 @@ def horario_espacios(request):
         'periodo_filtro': periodo,
         'tipo_filtro': tipo,
         'sede_filtro': sede_id,
+        'cap_min_filtro': cap_min,
+        'cap_max_filtro': cap_max,
         'sedes': Sede.objects.filter(activa=True),
         'tipos': EspacioFisico.TIPO_CHOICES,
     })
