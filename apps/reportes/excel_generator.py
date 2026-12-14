@@ -146,9 +146,9 @@ def generar_excel_general(asignaciones, filtros_texto='Todas las asignaciones ac
     # =========================================================================
     # HOJA 2: RESUMEN DE CARGA POR DOCENTE
     # =========================================================================
-    ws2 = wb.create_sheet(title='Resumen por Docente')
+    ws2 = wb.create_sheet(title='Resumen por Profesor')
     ws2.merge_cells('A1:G1')
-    ws2['A1'] = 'RESUMEN DE CARGA HORARIA POR DOCENTE'
+    ws2['A1'] = 'RESUMEN DE CARGA HORARIA POR PROFESOR'
     ws2['A1'].font = est['titulo']
     ws2['A1'].alignment = est['center']
 
@@ -217,7 +217,7 @@ def generar_excel_horario_profesor(profesor, asignaciones, periodo_texto='Todos 
     ws['A1'].alignment = est['center']
 
     ws.merge_cells(f'A2:{last_col_letter}2')
-    ws['A2'] = f'HORARIO SEMANAL DOCENTE (DÍAS × HORAS) — CBSH | Periodo: {periodo_texto}'
+    ws['A2'] = f'HORARIO SEMANAL DEL PROFESOR (DÍAS × HORAS) — CBSH | Periodo: {periodo_texto}'
     ws['A2'].font = est['subtitulo']
     ws['A2'].alignment = est['center']
 

@@ -203,7 +203,7 @@ def generar_pdf_horario_profesor(profesor, asignaciones, periodo_texto='Todos lo
     styles = getSampleStyleSheet()
     elements = []
 
-    _encabezado_institucional(elements, styles, 'Horario Semanal Docente')
+    _encabezado_institucional(elements, styles, 'Horario Semanal del Profesor')
 
     matriz = construir_matriz_horario(asignaciones)
     dias_cols = matriz['dias_columnas']

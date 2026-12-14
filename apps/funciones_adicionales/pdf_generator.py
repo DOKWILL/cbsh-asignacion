@@ -54,7 +54,7 @@ def generar_pdf_funciones_general(resumen, totales, periodo_texto, filtros_texto
     styles = getSampleStyleSheet()
     elements = []
 
-    _encabezado(elements, styles, f'Reporte General de Funciones Adicionales y Carga Docente ({periodo_texto})')
+    _encabezado(elements, styles, f'Reporte General de Funciones Adicionales por Profesor ({periodo_texto})')
 
     info_st = ParagraphStyle('In', parent=styles['Normal'], fontSize=8.5, spaceAfter=2)
     cell_l = ParagraphStyle('CL', parent=styles['Normal'], fontSize=6.6, leading=8.2, alignment=TA_LEFT)

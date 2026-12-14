@@ -48,7 +48,7 @@ def generar_excel_funciones_general(resumen, totales, periodo_texto, filtros_tex
     ws['A1'].alignment = est['center']
 
     ws.merge_cells('A2:P2')
-    ws['A2'] = f'REPORTE GENERAL DE FUNCIONES ADICIONALES Y CARGA DOCENTE — {periodo_texto}'
+    ws['A2'] = f'REPORTE GENERAL DE FUNCIONES ADICIONALES POR PROFESOR — {periodo_texto}'
     ws['A2'].font = est['subtitulo']
     ws['A2'].alignment = est['center']
 
