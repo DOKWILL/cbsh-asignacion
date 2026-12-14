@@ -1,0 +1,174 @@
+{% extends "base.html" %}
+{% block title %}Unificar Profesores Duplicados{% endblock %}
+{% block page_title %}Unificar Profesores Duplicados{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h2><i class="fas fa-compress-arrows-alt"></i> Unificar Profesores Duplicados</h2>
+        <small class="text-muted">Conserva el registro oficial (Apellidos Nombres, cédula real, correo, celular, vinculación y categoría), transfiere las asignaciones y funciones adicionales, y elimina el duplicado PEND-XXXX</small>
+    </div>
+    <a href="{% url 'profesores:lista' %}" class="btn btn-outline-primary">
+        <i class="fas fa-arrow-left me-1"></i> Volver a Profesores
+    </a>
+</div>
+
+{% if resultados %}
+<div class="card mb-4 border-success">
+    <div class="card-header bg-success text-white fw-bold">
+        <i class="fas fa-check-circle me-2"></i> Unificaciones Realizadas ({{ resultados|length }})
+    </div>
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table table-sm table-bordered mb-0 align-middle">
+                <thead class="table-light">
+                    <tr>
+                        <th>Registro Duplicado Eliminado</th>
+                        <th>Registro Oficial Conservado</th>
+                        <th class="text-center">Asignaciones Transferidas</th>
+                        <th class="text-center">Funciones Adic. Transferidas</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for r in resultados %}
+                    <tr>
+                        <td class="text-muted text-decoration-line-through">{{ r.eliminado }} ({{ r.identificacion_eliminada }})</td>
+                        <td class="fw-bold text-success">{{ r.oficial }} <span class="badge bg-dark ms-1">{{ r.identificacion_oficial }}</span></td>
+                        <td class="text-center"><span class="badge bg-primary">{{ r.asignaciones_movidas }}</span></td>
+                        <td class="text-center"><span class="badge bg-info text-dark">{{ r.funciones_movidas }}</span></td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endif %}
+
+<!-- Sección 1: Detección Automática -->
+<div class="card mb-4">
+    <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <span class="fw-bold">
+            <i class="fas fa-magic text-warning me-2"></i>
+            Duplicados Detectados Automáticamente ({{ pares|length }})
+        </span>
+        {% if pares %}
+        <span class="badge bg-warning text-dark">Revise y haga clic en «Unificar Seleccionados»</span>
+        {% else %}
+        <span class="badge bg-success"><i class="fas fa-check me-1"></i> Sin duplicados pendientes</span>
+        {% endif %}
+    </div>
+    <div class="card-body">
+        {% if pares %}
+        <form method="post">
+            {% csrf_token %}
+            <input type="hidden" name="modo" value="lote">
+            <div class="table-responsive mb-3">
+                <table class="table table-bordered table-hover align-middle mb-0">
+                    <thead class="table-dark">
+                        <tr>
+                            <th class="text-center" style="width:45px;">
+                                <input type="checkbox" class="form-check-input" id="chk-todos" checked>
+                            </th>
+                            <th>Registro Oficial a Conservar (Apellidos, Cédula, Contacto)</th>
+                            <th>Registro Duplicado a Absorber y Eliminar</th>
+                            <th class="text-center">Coincidencia</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for par in pares %}
+                        <tr>
+                            <td class="text-center">
+                                <input type="checkbox" class="form-check-input chk-par" name="par_unificar" value="{{ par.oficial.pk }}:{{ par.duplicado.pk }}" checked>
+                            </td>
+                            <td class="table-success">
+                                <div class="fw-bold text-dark">{{ par.oficial.nombres }}</div>
+                                <div class="small">
+                                    <span class="badge bg-dark">{{ par.oficial.get_tipo_documento_display }} {{ par.oficial.identificacion }}</span>
+                                    <span class="badge bg-primary">{{ par.oficial.get_tipo_vinculacion_display }}</span>
+                                    <span class="badge bg-secondary">{{ par.oficial.get_categoria_894_833_display }}</span>
+                                </div>
+                                <div class="small text-muted mt-1">
+                                    <i class="fas fa-envelope me-1"></i>{{ par.oficial.correo|default:"-" }} ·
+                                    <i class="fas fa-phone me-1"></i>{{ par.oficial.telefono|default:"-" }}
+                                </div>
+                                <div class="small text-muted">
+                                    Actual: <strong>{{ par.asig_oficial }}</strong> asig. · <strong>{{ par.func_oficial }}</strong> func. adic.
+                                </div>
+                            </td>
+                            <td class="table-warning">
+                                <div class="fw-bold text-dark">{{ par.duplicado.nombres }}</div>
+                                <div class="small">
+                                    <span class="badge bg-danger">{{ par.duplicado.identificacion }}</span>
+                                    <span class="badge bg-primary">{{ par.asig_duplicado }} asignación(es) → se transfieren</span>
+                                    <span class="badge bg-info text-dark">{{ par.func_duplicado }} func. adic. → se transfieren</span>
+                                </div>
+                                <div class="small text-muted mt-1">{{ par.motivo }}</div>
+                            </td>
+                            <td class="text-center">
+                                <span class="badge bg-success fs-6">{{ par.score }}%</span>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            <div class="d-flex justify-content-end gap-2">
+                <button type="submit" class="btn btn-warning text-dark btn-lg fw-bold" onclick="return confirm('¿Confirma unificar los profesores seleccionados? Todas las asignaciones y funciones adicionales pasarán al registro oficial con cédula real y se eliminarán los duplicados.');">
+                    <i class="fas fa-compress-arrows-alt me-2"></i> Unificar Seleccionados ({{ pares|length }})
+                </button>
+            </div>
+        </form>
+        {% else %}
+        <div class="text-center text-muted py-4">
+            <i class="fas fa-check-circle fa-2x text-success mb-2"></i>
+            <p class="mb-0">No se detectaron profesores duplicados automáticamente.</p>
+        </div>
+        {% endif %}
+    </div>
+</div>
+
+<!-- Sección 2: Unificación Manual -->
+<div class="card border-secondary">
+    <div class="card-header fw-bold bg-light">
+        <i class="fas fa-hand-pointer text-secondary me-2"></i> Unificación Manual (si desea fusionar algún otro caso específico)
+    </div>
+    <div class="card-body">
+        <form method="post" class="row g-3 align-items-end">
+            {% csrf_token %}
+            <input type="hidden" name="modo" value="manual">
+            <div class="col-md-5">
+                <label class="form-label fw-semibold text-success">1. Profesor Oficial a Conservar (cédula real y datos completos)</label>
+                <select name="oficial_id" class="form-select" required>
+                    <option value="">-- Seleccione el registro oficial --</option>
+                    {% for p in todos_profesores %}
+                    <option value="{{ p.pk }}">{{ p.nombres }} ({{ p.identificacion }})</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-5">
+                <label class="form-label fw-semibold text-danger">2. Profesor Duplicado a Absorber y Eliminar</label>
+                <select name="duplicado_id" class="form-select" required>
+                    <option value="">-- Seleccione el duplicado a eliminar --</option>
+                    {% for p in todos_profesores %}
+                    <option value="{{ p.pk }}">{{ p.nombres }} ({{ p.identificacion }})</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-2">
+                <button type="submit" class="btn btn-outline-danger w-100 fw-semibold" onclick="return confirm('¿Unificar estos dos profesores y eliminar el segundo registro?');">
+                    <i class="fas fa-compress-arrows-alt me-1"></i> Unificar
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+document.getElementById('chk-todos')?.addEventListener('change', function(){
+    document.querySelectorAll('.chk-par').forEach(cb => cb.checked = this.checked);
+});
+</script>
+{% endblock %}

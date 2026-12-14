@@ -757,6 +757,8 @@ def horario_docentes(request):
             qs = qs.filter(periodo=periodo)
         asigs = list(qs)
         horas, minutos, _ = calcular_horas_asignaciones(asigs)
+        h_acad = sum((a.horas_academicas() for a in asigs), Decimal('0.00')).quantize(Decimal('0.01'))
+        h_acad_txt = f"{int(h_acad)}" if h_acad == int(h_acad) else f"{h_acad}"
         dias_set = sorted({a.dia_semana for a in asigs if a.dia_semana})
         areas_set = sorted({a.get_area_coordinacion_display() for a in asigs})
         cruces, _ = detectar_cruces_en_lista(asigs)
@@ -766,6 +768,7 @@ def horario_docentes(request):
             'total_asignaciones': len(asigs),
             'total_horas': horas,
             'total_minutos': minutos,
+            'total_horas_acad_txt': h_acad_txt,
             'num_dias': len(dias_set),
             'areas': areas_set,
             'num_cruces': len(cruces),

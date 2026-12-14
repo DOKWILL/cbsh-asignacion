@@ -23,6 +23,7 @@ from django.db import transaction
 from openpyxl import load_workbook
 
 from apps.profesores.models import Profesor
+from apps.profesores.unificador import buscar_profesor_coincidente
 from apps.materias.models import Materia, Programa
 from apps.espacios.models import EspacioFisico
 from apps.asignaciones.models import Asignacion
@@ -373,19 +374,18 @@ def _parsear_bloques_pm_do_cib_fo14(filas):
 
 
 def _obtener_o_crear_profesor(nombre, area_profesor_default, cache_profs, stats):
-    """Busca un profesor existente por nombre normalizado o crea uno nuevo si no existe."""
+    """
+    Busca un profesor existente por coincidencia exacta, orden invertido (APELLIDOS NOMBRES)
+    o similitud de tokens, evitando crear duplicados PEND-XXXX. Solo crea uno nuevo si no existe.
+    """
     norm_busq = _norm(nombre)
     if norm_busq in cache_profs:
         return cache_profs[norm_busq]
 
-    # Intento de coincidencia por prefijo/tokens si el nombre en BD incluye segundo apellido
-    coincidencias = [
-        p for k, p in cache_profs.items()
-        if k.startswith(norm_busq + ' ') or norm_busq.startswith(k + ' ')
-    ]
-    if len(coincidencias) == 1:
-        cache_profs[norm_busq] = coincidencias[0]
-        return coincidencias[0]
+    coincidente = buscar_profesor_coincidente(nombre, list(cache_profs.values()))
+    if coincidente is not None:
+        cache_profs[norm_busq] = coincidente
+        return coincidente
 
     # Generar identificación temporal única editable
     base_num = Profesor.objects.count() + 1

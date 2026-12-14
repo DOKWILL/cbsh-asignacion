@@ -789,6 +789,125 @@ class AsignacionAcademicaTests(TestCase):
         self.assertEqual(resp_imp2.context['resultado']['asignaciones_creadas'], 0)
         self.assertEqual(resp_imp2.context['resultado']['asignaciones_omitidas'], 2)
 
+    def test_unificar_profesores_duplicados_y_match_apellidos_nombres(self):
+        from decimal import Decimal
+        from apps.funciones_adicionales.models import FuncionAdicional
+        from apps.profesores.unificador import detectar_pares_duplicados
+
+        # 1. Crear profesor oficial (Apellidos Nombres, cédula real, correo, celular, 0 asignaciones)
+        prof_oficial = Profesor.objects.create(
+            nombres='ZAMBRANO MEDINA NIXON',
+            tipo_documento=Profesor.TIPO_DOC_CC,
+            identificacion='1130245816',
+            area=Profesor.AREA_CIENCIAS_EXACTAS,
+            tipo_vinculacion=Profesor.VINC_CATEDRA,
+            nivel_formacion=Profesor.FORM_MAGISTER,
+            categoria_894_833=Profesor.CAT_JUNIOR,
+            telefono='3109998877',
+            correo='nzambrano@unisimon.edu.co',
+            activo=True,
+        )
+        # Crear profesor duplicado temporal (Nombres Apellidos, PEND-0070, con asignaciones y función adicional)
+        prof_pend = Profesor.objects.create(
+            nombres='NIXON ZAMBRANO MEDINA',
+            tipo_documento=Profesor.TIPO_DOC_CC,
+            identificacion='PEND-0070',
+            area=Profesor.AREA_CIENCIAS_EXACTAS,
+            activo=True,
+        )
+        asig1 = Asignacion.objects.create(
+            materia=self.mat_calc,
+            profesor=prof_pend,
+            espacio=None,
+            area_coordinacion=Asignacion.AREA_EXACTAS,
+            periodo='2027-1',
+            grupo='T01',
+            dia_semana='miercoles',
+            hora_inicio=time(8, 0),
+            hora_fin=time(10, 0),
+        )
+        asig2 = Asignacion.objects.create(
+            materia=self.mat_calc,
+            profesor=prof_pend,
+            espacio=None,
+            area_coordinacion=Asignacion.AREA_EXACTAS,
+            periodo='2027-1',
+            grupo='T01',
+            dia_semana='lunes',
+            hora_inicio=time(18, 0),
+            hora_fin=time(19, 30),
+        )
+        FuncionAdicional.objects.create(
+            profesor=prof_pend,
+            periodo='2027-1',
+            horas_otras_actividades=Decimal('5.00'),
+            descripcion_actividad='- TUTORIAS (5 h)',
+        )
+
+        # 2. Verificar detección automática del par
+        pares = detectar_pares_duplicados()
+        self.assertTrue(
+            any(p['oficial'].pk == prof_oficial.pk and p['duplicado'].pk == prof_pend.pk for p in pares)
+        )
+
+        # 3. Unificar desde la vista web como Admin
+        self.client.force_login(self.admin)
+        resp_get = self.client.get(reverse('profesores:unificar'))
+        self.assertEqual(resp_get.status_code, 200)
+        self.assertContains(resp_get, 'ZAMBRANO MEDINA NIXON')
+        self.assertContains(resp_get, 'PEND-0070')
+
+        resp_post = self.client.post(reverse('profesores:unificar'), {
+            'modo': 'lote',
+            'par_unificar': [f'{prof_oficial.pk}:{prof_pend.pk}'],
+        })
+        self.assertEqual(resp_post.status_code, 200)
+
+        # El registro PEND-0070 fue eliminado y todas las asignaciones/funciones pasaron al oficial
+        self.assertFalse(Profesor.objects.filter(identificacion='PEND-0070').exists())
+        prof_oficial.refresh_from_db()
+        self.assertEqual(prof_oficial.nombres, 'ZAMBRANO MEDINA NIXON')
+        self.assertEqual(prof_oficial.identificacion, '1130245816')
+        self.assertEqual(prof_oficial.correo, 'nzambrano@unisimon.edu.co')
+        self.assertEqual(prof_oficial.telefono, '3109998877')
+        self.assertEqual(Asignacion.objects.filter(profesor=prof_oficial).count(), 2)
+        self.assertEqual(
+            FuncionAdicional.objects.get(profesor=prof_oficial, periodo='2027-1').horas_otras_actividades,
+            Decimal('5.00'),
+        )
+
+        # 4. Futuro importador con variación de orden y ortografía NO crea duplicados PEND-XXXX
+        prof_bravo = Profesor.objects.create(
+            nombres='BRAVO VALERO JOSE ANTONIO',
+            tipo_documento=Profesor.TIPO_DOC_CE,
+            identificacion='99881122',
+            area=Profesor.AREA_CIENCIAS_EXACTAS,
+            correo='abravo@unisimon.edu.co',
+            activo=True,
+        )
+        csv_match = (
+            ",,UNIVERSIDAD SIMÓN BOLÍVAR - SEDE CÚCUTA,,,,,,,,,PM-DO-CIB-FO14\n"
+            ",,Ciencias Exactas,,,,,,,,,Periodo 2027-1\n"
+            "DOCENTE:,ANTONIO JOSE BRAVO ALERO,,,,,HORAS CLASE,,2,TOTAL,2,LINEAMIENTO\n"
+            "HORA,MAÑANA,,,,,,,,,,\n"
+            ",LUNES,,MARTES,,MIERCOLES,,JUEVES,,VIERNES ,,SABADO \n"
+            "8:00 - 9:00 a.m.,INGENIERIA INDUSTRIAL - SEM 2,,,,,,,,,,\n"
+            ",CALCULO DIFERENCIAL (2793),,,,,,,,,,\n"
+            ",Aula:,Grupo: T01,,,,,,,,,\n"
+            "9:00 - 10:00 a.m.,INGENIERIA INDUSTRIAL - SEM 2,,,,,,,,,,\n"
+            ",CALCULO DIFERENCIAL (2793),,,,,,,,,,\n"
+            ",Aula:,Grupo: T01,,,,,,,,,\n"
+        )
+        resp_imp = self.client.post(reverse('asignaciones:importar'), {
+            'texto_csv': csv_match,
+            'periodo': '2027-1',
+            'area_coordinacion': Asignacion.AREA_EXACTAS,
+        })
+        self.assertEqual(resp_imp.status_code, 200)
+        self.assertEqual(resp_imp.context['resultado']['profesores_creados'], 0)
+        self.assertEqual(Asignacion.objects.filter(profesor=prof_bravo, periodo='2027-1').count(), 1)
+
+
 
 
 

@@ -20,6 +20,9 @@
             <i class="fas fa-file-pdf me-1"></i> Consolidado PDF
         </a>
         {% if user.es_admin %}
+        <a href="{% url 'profesores:unificar' %}" class="btn {% if num_duplicados %}btn-warning text-dark fw-semibold{% else %}btn-outline-warning text-dark{% endif %} btn-sm" title="Unificar profesores duplicados y transferir asignaciones">
+            <i class="fas fa-compress-arrows-alt me-1"></i> Unificar Duplicados{% if num_duplicados %} <span class="badge bg-danger ms-1">{{ num_duplicados }}</span>{% endif %}
+        </a>
         <a href="{% url 'profesores:importar' %}" class="btn btn-success btn-sm"><i class="fas fa-upload me-1"></i> Importar Excel</a>
         <a href="{% url 'profesores:crear' %}" class="btn btn-primary btn-sm"><i class="fas fa-plus me-1"></i> Nuevo Profesor</a>
         {% endif %}
