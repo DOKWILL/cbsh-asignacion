@@ -90,6 +90,12 @@
 <div class="page-header no-print">
     <h2><i class="fas fa-project-diagram"></i> Horario — {{ programa.nombre }}</h2>
     <div class="d-flex flex-wrap gap-2">
+        <a href="{% url 'reportes:programa_excel' programa.pk %}{% if request.GET.urlencode %}?{{ request.GET.urlencode }}{% endif %}" class="btn btn-success btn-sm" title="Descargar Excel (1 hoja por semestre + Resumen)">
+            <i class="fas fa-file-excel me-1"></i> Descargar Excel (1 hoja/sem.)
+        </a>
+        <a href="{% url 'reportes:programa_pdf' programa.pk %}{% if request.GET.urlencode %}?{{ request.GET.urlencode }}{% endif %}" class="btn btn-danger btn-sm">
+            <i class="fas fa-file-pdf me-1"></i> Descargar PDF
+        </a>
         <button onclick="window.print()" class="btn btn-outline-primary btn-sm"><i class="fas fa-print me-1"></i> Imprimir</button>
         <a href="{% url 'asignaciones:horario_programas' %}{% if periodo_filtro %}?periodo={{ periodo_filtro }}{% endif %}" class="btn btn-outline-secondary btn-sm">
             <i class="fas fa-arrow-left me-1"></i> Todos los Programas

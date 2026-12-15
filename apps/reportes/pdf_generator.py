@@ -12,7 +12,8 @@ from reportlab.lib import colors
 from reportlab.lib.pagesizes import letter, landscape
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.units import inch, cm
-from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer, Image
+from xml.sax.saxutils import escape as xml_escape
+from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer, Image, PageBreak
 from reportlab.lib.enums import TA_CENTER, TA_LEFT
 from django.conf import settings
 
@@ -409,6 +410,172 @@ def generar_pdf_consolidado_profesores(profesores_info, filtros_texto='Todos los
     elements.append(tabla)
 
     _pie_pagina(elements, styles)
+    doc.build(elements)
+    buffer.seek(0)
+    return buffer
+
+
+def generar_pdf_horario_programa(programa, asignaciones, periodo_texto='Todos los periodos', buffer=None):
+    """
+    Genera el horario semanal de un Programa Académico en PDF horizontal,
+    separando cada semestre en su propia página y destacando los cursos fusionados.
+    """
+    from collections import defaultdict
+
+    if buffer is None:
+        buffer = io.BytesIO()
+
+    doc = SimpleDocTemplate(
+        buffer,
+        pagesize=landscape(letter),
+        rightMargin=0.9 * cm,
+        leftMargin=0.9 * cm,
+        topMargin=0.8 * cm,
+        bottomMargin=0.8 * cm,
+    )
+    styles = getSampleStyleSheet()
+    elements = []
+
+    info_style = ParagraphStyle('InfoP', parent=styles['Normal'], fontSize=8.3, spaceAfter=2)
+    cell_style = ParagraphStyle('CellP', parent=styles['Normal'], fontSize=6.2, leading=7.5, alignment=TA_CENTER)
+    hora_style = ParagraphStyle('HoraP', parent=styles['Normal'], fontSize=6.4, leading=7.8, alignment=TA_CENTER)
+
+    por_semestre = defaultdict(list)
+    info_por_asig = {}
+    for a in asignaciones:
+        ip = a.info_para_programa(programa.pk)
+        info_por_asig[a.pk] = ip
+        sem = ip['curso_local'].semestre or 1
+        por_semestre[sem].append(a)
+
+    semestres_orden = sorted(por_semestre.keys())
+
+    if not semestres_orden:
+        _encabezado_institucional(elements, styles, f'Horario por Programa — {programa.nombre}')
+        elements.append(Spacer(1, 14))
+        elements.append(Paragraph(
+            f'No hay bloques de horario registrados para <b>{xml_escape(programa.nombre)}</b> ({xml_escape(periodo_texto)}).',
+            info_style,
+        ))
+        _pie_pagina(elements, styles)
+        doc.build(elements)
+        buffer.seek(0)
+        return buffer
+
+    for idx_sem, sem in enumerate(semestres_orden):
+        if idx_sem > 0:
+            elements.append(PageBreak())
+
+        asigs_sem = por_semestre[sem]
+        matriz = construir_matriz_horario(asigs_sem)
+        dias_cols = matriz['dias_columnas']
+        num_dias = len(dias_cols)
+        fus_sem = sum(1 for a in asigs_sem if info_por_asig[a.pk]['es_fusionado'])
+
+        _encabezado_institucional(elements, styles, f'Horario por Programa — {programa.nombre} · Semestre {sem}')
+
+        info_table = Table([
+            [
+                Paragraph(f'<b>Programa:</b> {xml_escape(programa.nombre)} ({xml_escape(programa.codigo)})', info_style),
+                Paragraph(f'<b>Semestre:</b> {sem} &nbsp;|&nbsp; <b>Periodo:</b> {xml_escape(periodo_texto)}', info_style),
+            ],
+            [
+                Paragraph(f'<b>Bloques asignados:</b> {len(asigs_sem)} &nbsp;|&nbsp; <b>Cursos fusionados:</b> {fus_sem}', info_style),
+                Paragraph(f'<b>Total horas clase:</b> {matriz["total_horas_acad_txt"]}h', info_style),
+            ],
+        ], colWidths=[doc.width * 0.58, doc.width * 0.42])
+        info_table.setStyle(TableStyle([
+            ('BACKGROUND', (0, 0), (-1, -1), colors.HexColor('#f4f8f6')),
+            ('BOX', (0, 0), (-1, -1), 0.6, colors.HexColor('#09843B')),
+            ('TOPPADDING', (0, 0), (-1, -1), 3),
+            ('BOTTOMPADDING', (0, 0), (-1, -1), 3),
+            ('LEFTPADDING', (0, 0), (-1, -1), 6),
+        ]))
+        elements.append(info_table)
+        elements.append(Spacer(1, 5))
+
+        headers = ['HORA'] + [
+            f"{d['nombre'].upper()}\n({d['horas_texto']})" if d['tiene_clases'] else d['nombre'].upper()
+            for d in dias_cols
+        ]
+        table_data = [headers]
+        style_cmds = [
+            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#09843B')),
+            ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
+            ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+            ('FONTSIZE', (0, 0), (-1, 0), 7.0),
+            ('ALIGN', (0, 0), (-1, 0), 'CENTER'),
+            ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+            ('GRID', (0, 0), (-1, -1), 0.4, colors.HexColor('#cccccc')),
+            ('TOPPADDING', (0, 0), (-1, -1), 2.5),
+            ('BOTTOMPADDING', (0, 0), (-1, -1), 2.5),
+            ('LEFTPADDING', (0, 0), (-1, -1), 3),
+            ('RIGHTPADDING', (0, 0), (-1, -1), 3),
+        ]
+
+        cur_row = 0
+        for seccion in matriz['secciones']:
+            cur_row += 1
+            table_data.append([seccion['titulo']] + [''] * num_dias)
+            style_cmds.append(('SPAN', (0, cur_row), (num_dias, cur_row)))
+            style_cmds.append(('BACKGROUND', (0, cur_row), (num_dias, cur_row), colors.HexColor('#e8f5e9')))
+            style_cmds.append(('TEXTCOLOR', (0, cur_row), (num_dias, cur_row), colors.HexColor('#065C28')))
+            style_cmds.append(('FONTNAME', (0, cur_row), (num_dias, cur_row), 'Helvetica-Bold'))
+            style_cmds.append(('FONTSIZE', (0, cur_row), (num_dias, cur_row), 6.6))
+            style_cmds.append(('ALIGN', (0, cur_row), (num_dias, cur_row), 'LEFT'))
+
+            for fila in seccion['filas']:
+                cur_row += 1
+                row_vals = [Paragraph(f"<b>{xml_escape(fila['etiqueta'])}</b>", hora_style)]
+                style_cmds.append(('BACKGROUND', (0, cur_row), (0, cur_row), colors.HexColor('#f8faf9')))
+
+                for d_idx, celda in enumerate(fila['celdas'], start=1):
+                    if celda.get('skip'):
+                        row_vals.append('')
+                        continue
+                    asigs_c = celda.get('asignaciones') or []
+                    if asigs_c:
+                        partes = []
+                        hay_fusion = False
+                        for a in asigs_c:
+                            ip = info_por_asig[a.pk]
+                            cur = ip['curso_local']
+                            fus_html = ''
+                            if ip['es_fusionado']:
+                                hay_fusion = True
+                                fus_html = f"<br/><font color='#6d28d9'><b>{xml_escape(ip['fusion_con_texto'])}</b></font>"
+                            partes.append(
+                                f"<b>{xml_escape(cur.nombre)}</b> ({xml_escape(cur.codigo)})<br/>"
+                                f"<i>{xml_escape(a.profesor.nombres)}</i><br/>"
+                                f"Grp: {xml_escape(a.grupo or '-')} | {xml_escape(a.espacio_display)}{fus_html}"
+                            )
+                        row_vals.append(Paragraph('<br/>---<br/>'.join(partes), cell_style))
+                        if hay_fusion:
+                            bg = colors.HexColor('#f3e8ff')
+                        elif any(a.espacio_es_laboratorio for a in asigs_c):
+                            bg = colors.HexColor('#fff8e1')
+                        else:
+                            bg = colors.HexColor('#f0fdf4')
+                        span = celda.get('rowspan', 1)
+                        if span > 1:
+                            style_cmds.append(('SPAN', (d_idx, cur_row), (d_idx, cur_row + span - 1)))
+                            style_cmds.append(('BACKGROUND', (d_idx, cur_row), (d_idx, cur_row + span - 1), bg))
+                        else:
+                            style_cmds.append(('BACKGROUND', (d_idx, cur_row), (d_idx, cur_row), bg))
+                    else:
+                        row_vals.append('')
+
+                table_data.append(row_vals)
+
+        hora_col_w = 1.0 * inch
+        dia_col_w = (doc.width - hora_col_w) / num_dias
+        col_widths = [hora_col_w] + [dia_col_w] * num_dias
+
+        tabla = Table(table_data, colWidths=col_widths, repeatRows=1)
+        tabla.setStyle(TableStyle(style_cmds))
+        elements.append(tabla)
+        _pie_pagina(elements, styles)
+
     doc.build(elements)
     buffer.seek(0)
     return buffer

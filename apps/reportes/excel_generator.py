@@ -806,3 +806,294 @@ def generar_excel_consolidado_profesores(profesores_info, filtros_texto='Todos l
     wb.save(buffer)
     buffer.seek(0)
     return buffer
+
+
+def generar_excel_horario_programa(programa, asignaciones, periodo_texto='Todos los periodos', buffer=None):
+    """
+    Genera un libro Excel de Horarios por Programa Académico:
+    - Hoja 1: 'RESUMEN' con totales por semestre y enlaces directos a cada hoja.
+    - 1 hoja por cada semestre con horarios asignados ('Semestre 1', 'Semestre 2', ...),
+      con matriz semanal Días × Horas (celdas combinadas), etiqueta de curso fusionado
+      con otros programas, y tabla detallada debajo.
+    """
+    if buffer is None:
+        buffer = io.BytesIO()
+
+    est = _estilos_base()
+    wb = Workbook()
+
+    # Agrupar asignaciones por semestre del curso perteneciente a este programa
+    por_semestre = defaultdict(list)
+    info_por_asig = {}
+    for a in asignaciones:
+        ip = a.info_para_programa(programa.pk)
+        info_por_asig[a.pk] = ip
+        sem = ip['curso_local'].semestre or 1
+        por_semestre[sem].append(a)
+
+    semestres_orden = sorted(por_semestre.keys())
+
+    sec_fill = PatternFill(start_color='E8F5E9', end_color='E8F5E9', fill_type='solid')
+    clase_fill = PatternFill(start_color='F0FDF4', end_color='F0FDF4', fill_type='solid')
+    fusion_fill = PatternFill(start_color='F3E8FF', end_color='F3E8FF', fill_type='solid')
+    hora_fill = PatternFill(start_color='F8FAF9', end_color='F8FAF9', fill_type='solid')
+    total_fill = PatternFill(start_color='DCFCE7', end_color='DCFCE7', fill_type='solid')
+    link_font = Font(name='Calibri', size=10, color='09843B', underline='single', bold=True)
+
+    # =========================================================================
+    # HOJA 1: RESUMEN POR SEMESTRE
+    # =========================================================================
+    ws_res = wb.active
+    ws_res.title = 'RESUMEN'
+
+    ws_res.merge_cells('A1:F1')
+    ws_res['A1'] = 'UNIVERSIDAD SIMÓN BOLÍVAR — SEDE CÚCUTA'
+    ws_res['A1'].font = est['titulo']
+    ws_res['A1'].alignment = est['center']
+
+    ws_res.merge_cells('A2:F2')
+    ws_res['A2'] = f'HORARIOS POR PROGRAMA ACADÉMICO (1 HOJA POR SEMESTRE) — CBSH | Periodo: {periodo_texto}'
+    ws_res['A2'].font = est['subtitulo']
+    ws_res['A2'].alignment = est['center']
+
+    total_bloques_all = len(asignaciones)
+    total_fusion_all = sum(1 for a in asignaciones if info_por_asig[a.pk]['es_fusionado'])
+    total_horas_all = sum((a.horas_academicas() for a in asignaciones), Decimal('0.00')).quantize(Decimal('0.01'))
+    total_horas_all_txt = f"{int(total_horas_all)}" if total_horas_all == int(total_horas_all) else f"{total_horas_all}"
+
+    meta_rows = [
+        ('Programa:', programa.nombre, 'Código:', programa.codigo),
+        ('Periodo:', periodo_texto, 'Semestres con horario:', str(len(semestres_orden))),
+        ('Total bloques:', str(total_bloques_all), 'Cursos fusionados:', f"{total_fusion_all} · Total horas: {total_horas_all_txt}h"),
+    ]
+    r_m = 4
+    for l1, v1, l2, v2 in meta_rows:
+        ws_res.cell(row=r_m, column=1, value=l1).font = est['info_bold']
+        ws_res.merge_cells(start_row=r_m, start_column=2, end_row=r_m, end_column=3)
+        ws_res.cell(row=r_m, column=2, value=v1).font = est['info']
+        ws_res.cell(row=r_m, column=4, value=l2).font = est['info_bold']
+        ws_res.merge_cells(start_row=r_m, start_column=5, end_row=r_m, end_column=6)
+        ws_res.cell(row=r_m, column=5, value=v2).font = est['info']
+        r_m += 1
+
+    res_headers = ['#', 'Semestre', 'Bloques Programados', 'Cursos Fusionados', 'Horas Clase', 'Hoja de Horario']
+    hdr_row = r_m + 1
+    for col, title in enumerate(res_headers, 1):
+        c = ws_res.cell(row=hdr_row, column=col, value=title)
+        c.font = est['th_font']
+        c.fill = est['th_fill']
+        c.alignment = est['center']
+        c.border = est['border']
+    ws_res.row_dimensions[hdr_row].height = 24
+
+    r_cur = hdr_row
+    for idx, sem in enumerate(semestres_orden, 1):
+        r_cur += 1
+        asigs_sem = por_semestre[sem]
+        hoja_nom = f'Semestre {sem}'
+        fus_cnt = sum(1 for a in asigs_sem if info_por_asig[a.pk]['es_fusionado'])
+        h_sem = sum((a.horas_academicas() for a in asigs_sem), Decimal('0.00')).quantize(Decimal('0.01'))
+        h_sem_txt = f"{int(h_sem)}h" if h_sem == int(h_sem) else f"{h_sem}h"
+        vals = [idx, f'Semestre {sem}', len(asigs_sem), fus_cnt, h_sem_txt, 'Abrir horario']
+        for col, val in enumerate(vals, 1):
+            c = ws_res.cell(row=r_cur, column=col, value=val)
+            c.font = est['info']
+            c.border = est['border']
+            c.alignment = est['center']
+            if idx % 2 == 0:
+                c.fill = est['alt_fill']
+            if col == 6:
+                c.hyperlink = f"#'{hoja_nom}'!A1"
+                c.font = link_font
+
+    if semestres_orden:
+        r_cur += 1
+        tot_vals = ['', 'TOTAL GENERAL', total_bloques_all, total_fusion_all, f'{total_horas_all_txt}h', '']
+        for col, val in enumerate(tot_vals, 1):
+            c = ws_res.cell(row=r_cur, column=col, value=val)
+            c.font = est['info_bold']
+            c.fill = total_fill
+            c.alignment = est['center']
+            c.border = est['border']
+    else:
+        r_cur += 1
+        ws_res.merge_cells(start_row=r_cur, start_column=1, end_row=r_cur, end_column=6)
+        c = ws_res.cell(row=r_cur, column=1, value=f'No hay horarios asignados para {programa.nombre} en {periodo_texto}.')
+        c.font = est['info']
+        c.alignment = est['center']
+        c.border = est['border']
+
+    for col_i, width in enumerate([6, 22, 22, 20, 16, 18], 1):
+        ws_res.column_dimensions[get_column_letter(col_i)].width = width
+    ws_res.freeze_panes = f'A{hdr_row + 1}'
+
+    # =========================================================================
+    # HOJAS POR SEMESTRE (1 HOJA POR SEMESTRE)
+    # =========================================================================
+    for sem in semestres_orden:
+        asigs_sem = por_semestre[sem]
+        ws = wb.create_sheet(title=f'Semestre {sem}')
+
+        matriz = construir_matriz_horario(asigs_sem)
+        dias_cols = matriz['dias_columnas']
+        total_cols = len(dias_cols) + 1
+        last_col_letter = get_column_letter(total_cols)
+
+        ws.merge_cells(f'A1:{last_col_letter}1')
+        ws['A1'] = 'UNIVERSIDAD SIMÓN BOLÍVAR — SEDE CÚCUTA'
+        ws['A1'].font = est['titulo']
+        ws['A1'].alignment = est['center']
+
+        ws.merge_cells(f'A2:{last_col_letter}2')
+        ws['A2'] = f'HORARIO SEMANAL — {programa.nombre.upper()} · SEMESTRE {sem} | Periodo: {periodo_texto}'
+        ws['A2'].font = est['subtitulo']
+        ws['A2'].alignment = est['center']
+
+        c_back = ws.cell(row=3, column=1, value='← Volver al Resumen')
+        c_back.hyperlink = "#'RESUMEN'!A1"
+        c_back.font = link_font
+
+        fus_sem = sum(1 for a in asigs_sem if info_por_asig[a.pk]['es_fusionado'])
+        ws.merge_cells(f'B3:{last_col_letter}3')
+        ws['B3'] = (
+            f"Código Programa: {programa.codigo}  |  Bloques: {len(asigs_sem)}  |  "
+            f"Fusionados: {fus_sem}  |  Total Horas: {matriz['total_horas_acad_txt']}h"
+        )
+        ws['B3'].font = est['info_bold']
+        ws['B3'].alignment = Alignment(horizontal='right', vertical='center', wrap_text=True)
+
+        header_row = 5
+        c_hora = ws.cell(row=header_row, column=1, value='HORA')
+        c_hora.font = est['th_font']
+        c_hora.fill = est['th_fill']
+        c_hora.alignment = est['center']
+        c_hora.border = est['border']
+
+        for idx_d, d in enumerate(dias_cols, start=2):
+            lbl = f"{d['nombre'].upper()}\n({d['horas_texto']})" if d['tiene_clases'] else d['nombre'].upper()
+            c = ws.cell(row=header_row, column=idx_d, value=lbl)
+            c.font = est['th_font']
+            c.fill = est['th_fill']
+            c.alignment = est['center']
+            c.border = est['border']
+        ws.row_dimensions[header_row].height = 28
+
+        row = header_row
+        for seccion in matriz['secciones']:
+            row += 1
+            ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=total_cols)
+            sc = ws.cell(row=row, column=1, value=seccion['titulo'])
+            sc.font = est['info_bold']
+            sc.fill = sec_fill
+            sc.alignment = est['left']
+            for col_i in range(1, total_cols + 1):
+                ws.cell(row=row, column=col_i).border = est['border']
+                ws.cell(row=row, column=col_i).fill = sec_fill
+            ws.row_dimensions[row].height = 19
+
+            for fila in seccion['filas']:
+                row += 1
+                ch = ws.cell(row=row, column=1, value=fila['etiqueta'])
+                ch.font = est['info_bold']
+                ch.fill = hora_fill
+                ch.alignment = est['center']
+                ch.border = est['border']
+
+                max_lines = 2
+                for d_idx, celda in enumerate(fila['celdas'], start=2):
+                    cell = ws.cell(row=row, column=d_idx)
+                    cell.border = est['border']
+                    if celda.get('skip'):
+                        continue
+                    asigs_c = celda.get('asignaciones') or []
+                    if asigs_c:
+                        bloques_txt = []
+                        hay_fusion = False
+                        for a in asigs_c:
+                            ip = info_por_asig[a.pk]
+                            cur = ip['curso_local']
+                            linea_fus = f"\n★ {ip['fusion_con_texto']}" if ip['es_fusionado'] else ''
+                            if ip['es_fusionado']:
+                                hay_fusion = True
+                            malla_s = f" | {cur.tipo_malla}" if cur.tipo_malla else ''
+                            bloques_txt.append(
+                                f"{cur.nombre} ({cur.codigo}){malla_s}\n"
+                                f"Prof: {a.profesor.nombres}\n"
+                                f"Grp: {a.grupo or '-'} | Aula: {a.espacio_display}{linea_fus}"
+                            )
+                        txt_final = '\n---\n'.join(bloques_txt)
+                        cell.value = txt_final
+                        cell.font = est['info']
+                        cell.alignment = est['center']
+                        if hay_fusion:
+                            cell.fill = fusion_fill
+                        elif any(a.espacio_es_laboratorio for a in asigs_c):
+                            cell.fill = est['lab_fill']
+                        else:
+                            cell.fill = clase_fill
+
+                        span = celda.get('rowspan', 1)
+                        if span > 1:
+                            ws.merge_cells(start_row=row, start_column=d_idx, end_row=row + span - 1, end_column=d_idx)
+                            for mr in range(row, row + span):
+                                ws.cell(row=mr, column=d_idx).border = est['border']
+                        else:
+                            max_lines = max(max_lines, txt_final.count('\n') + 1)
+                ws.row_dimensions[row].height = max(30, min(80, max_lines * 13))
+
+        # Tabla detallada del semestre debajo de la matriz
+        row += 2
+        ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=total_cols)
+        ct = ws.cell(row=row, column=1, value=f'DETALLE DE CURSOS — {programa.nombre.upper()} · SEMESTRE {sem}')
+        ct.font = est['info_bold']
+        ct.fill = sec_fill
+        ct.alignment = est['left']
+        ws.row_dimensions[row].height = 20
+
+        det_headers = ['Código', 'Curso', 'Malla', 'Grupo', 'Profesor', 'Horario', 'Salón / Fusión']
+        row += 1
+        for col_i, title in enumerate(det_headers[:total_cols], 1):
+            c = ws.cell(row=row, column=col_i, value=title)
+            c.font = est['th_font']
+            c.fill = est['sub_th_fill']
+            c.alignment = est['center']
+            c.border = est['border']
+        ws.row_dimensions[row].height = 22
+
+        asigs_ord = sorted(asigs_sem, key=lambda a: (DIA_ORDEN_IDX.get(a.dia_semana, 99), a.hora_inicio))
+        for idx_a, a in enumerate(asigs_ord, 1):
+            row += 1
+            ip = info_por_asig[a.pk]
+            cur = ip['curso_local']
+            salon_fus = f"{a.espacio_display} | {ip['fusion_con_texto']}" if ip['es_fusionado'] else a.espacio_display
+            vals_d = [
+                cur.codigo,
+                cur.nombre,
+                cur.tipo_malla or '-',
+                a.grupo or '-',
+                a.profesor.nombres,
+                a.horario_display(),
+                salon_fus,
+            ]
+            for col_i, val in enumerate(vals_d[:total_cols], 1):
+                c = ws.cell(row=row, column=col_i, value=val)
+                c.font = est['info']
+                c.border = est['border']
+                c.alignment = est['center'] if col_i in (1, 4, 6) else est['left']
+                if ip['es_fusionado']:
+                    c.fill = fusion_fill
+                elif idx_a % 2 == 0:
+                    c.fill = est['alt_fill']
+
+        ws.column_dimensions['A'].width = 18
+        for col_i in range(2, total_cols + 1):
+            ws.column_dimensions[get_column_letter(col_i)].width = 28
+        ws.freeze_panes = f'B{header_row + 1}'
+        ws.page_setup.orientation = ws.ORIENTATION_LANDSCAPE
+        ws.page_setup.fitToWidth = 1
+        ws.page_setup.fitToHeight = 0
+        ws.sheet_properties.pageSetUpPr.fitToPage = True
+
+    wb.save(buffer)
+    buffer.seek(0)
+    return buffer

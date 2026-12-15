@@ -1832,6 +1832,80 @@ class AsignacionAcademicaTests(TestCase):
         self.assertEqual(r_isi.status_code, 200)
         self.assertContains(r_isi, 'Curso fusionado con Medicina')
 
+    def test_reporte_horarios_por_programa_excel_hoja_por_semestre_y_pdf(self):
+        from openpyxl import load_workbook
+
+        # Crear cursos en Semestre 1 y Semestre 2 de Ingeniería de Sistemas + curso fusionado de Medicina (Semestre 1)
+        mat_isi_s2 = Materia.objects.create(
+            codigo='MAT201', nombre='Cálculo II', programa=self.prog_isi, semestre=2, tipo_malla='Malla 22, 9 semestres'
+        )
+        mat_med_s1 = Materia.objects.create(
+            codigo='MAT101MED', nombre='Cálculo I', programa=self.prog_med, semestre=1, tipo_malla='Malla 22, 9 semestres'
+        )
+        a1 = Asignacion.objects.create(
+            materia=self.mat_calc,  # Semestre 1 ISI
+            profesor=self.prof1,
+            espacio=self.aula1,
+            area_coordinacion=Asignacion.AREA_EXACTAS,
+            periodo='2027-1',
+            grupo='G01',
+            dia_semana='lunes',
+            hora_inicio=time(8, 0),
+            hora_fin=time(10, 0),
+            activa=True,
+        )
+        a1.materias_fusionadas.add(mat_med_s1)
+
+        Asignacion.objects.create(
+            materia=mat_isi_s2,  # Semestre 2 ISI
+            profesor=self.prof2,
+            espacio=self.aula1,
+            area_coordinacion=Asignacion.AREA_EXACTAS,
+            periodo='2027-1',
+            grupo='G01',
+            dia_semana='martes',
+            hora_inicio=time(10, 0),
+            hora_fin=time(12, 0),
+            activa=True,
+        )
+
+        # Verificar que incluso el rol Asistente puede ver el panel y descargar Excel/PDF por programa
+        self.client.force_login(self.asistente)
+        r_panel = self.client.get(reverse('reportes:panel'))
+        self.assertEqual(r_panel.status_code, 200)
+        self.assertContains(r_panel, 'Horarios por Programa Académico')
+
+        # 1. Excel de Ingeniería de Sistemas -> RESUMEN + Semestre 1 + Semestre 2 (1 hoja por semestre)
+        r_xls = self.client.get(reverse('reportes:programa_excel', args=[self.prog_isi.pk]) + '?periodo=2027-1')
+        self.assertEqual(r_xls.status_code, 200)
+        self.assertTrue(r_xls.content.startswith(b'PK'))
+        wb = load_workbook(io.BytesIO(r_xls.content))
+        self.assertEqual(wb.sheetnames, ['RESUMEN', 'Semestre 1', 'Semestre 2'])
+        ws_s1_text = ' '.join(
+            str(cell.value) for row in wb['Semestre 1'].iter_rows() for cell in row if cell.value is not None
+        )
+        self.assertIn('Curso fusionado con Medicina', ws_s1_text)
+
+        # 2. Excel de Medicina (participa vía fusión en Semestre 1) -> RESUMEN + Semestre 1
+        r_xls_med = self.client.get(reverse('reportes:programa_excel', args=[self.prog_med.pk]) + '?periodo=2027-1')
+        self.assertEqual(r_xls_med.status_code, 200)
+        wb_med = load_workbook(io.BytesIO(r_xls_med.content))
+        self.assertEqual(wb_med.sheetnames, ['RESUMEN', 'Semestre 1'])
+        ws_med_s1 = ' '.join(
+            str(cell.value) for row in wb_med['Semestre 1'].iter_rows() for cell in row if cell.value is not None
+        )
+        self.assertIn('MAT101MED', ws_med_s1)
+        self.assertIn('Curso fusionado con Ingeniería de Sistemas', ws_med_s1)
+
+        # 3. PDF por programa (con múltiples semestres y con programa vacío)
+        r_pdf = self.client.get(reverse('reportes:programa_pdf', args=[self.prog_isi.pk]) + '?periodo=2027-1')
+        self.assertEqual(r_pdf.status_code, 200)
+        self.assertTrue(r_pdf.content.startswith(b'%PDF'))
+
+        r_pdf_vacio = self.client.get(reverse('reportes:programa_pdf', args=[self.prog_isi.pk]) + '?periodo=2099-1')
+        self.assertEqual(r_pdf_vacio.status_code, 200)
+        self.assertTrue(r_pdf_vacio.content.startswith(b'%PDF'))
+
 
 
 

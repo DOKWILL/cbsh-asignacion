@@ -7,6 +7,7 @@ Permite:
 - Consultar y descargar el horario individual por profesor en Excel (.xlsx) o PDF (.pdf)
 """
 import io
+from django.db.models import Q
 from django.shortcuts import render, get_object_or_404
 from django.http import HttpResponse
 
@@ -14,19 +15,21 @@ from apps.asignaciones.models import Asignacion
 from apps.asignaciones.jornadas import JORNADA_FILTER_CHOICES, JORNADAS_BY_CODE
 from apps.asignaciones.views import calcular_horas_asignaciones
 from apps.profesores.models import Profesor
-from apps.materias.models import Materia
+from apps.materias.models import Materia, Programa
 from apps.espacios.models import Sede, EspacioFisico
 from apps.funciones_adicionales.models import FuncionAdicional
 from apps.auth_app.decorators import login_required_custom
 from .excel_generator import (
     generar_excel_general,
     generar_excel_horario_profesor,
+    generar_excel_horario_programa,
     generar_excel_horarios_todos_profesores,
     generar_excel_consolidado_profesores,
 )
 from .pdf_generator import (
     generar_pdf_general,
     generar_pdf_horario_profesor,
+    generar_pdf_horario_programa,
     generar_pdf_consolidado_profesores,
 )
 
@@ -111,6 +114,7 @@ def panel_reportes(request):
         Materia.objects.exclude(tipo_malla='').values_list('tipo_malla', flat=True).distinct().order_by('tipo_malla')
     )
     profesores = Profesor.objects.filter(activo=True).order_by('nombres')
+    programas = Programa.objects.filter(activo=True).order_by('nombre')
     sedes = Sede.objects.filter(activa=True).order_by('nombre')
 
     return render(request, 'reportes/panel_reportes.html', {
@@ -121,6 +125,7 @@ def panel_reportes(request):
         'periodos': periodos,
         'mallas': mallas,
         'profesores': profesores,
+        'programas': programas,
         'profesores_areas': Profesor.AREA_CHOICES,
         'sedes': sedes,
         'areas': Asignacion.AREA_CHOICES,
@@ -327,5 +332,72 @@ def descargar_consolidado_profesores_pdf(request):
 
     response = HttpResponse(content, content_type='application/pdf')
     response['Content-Disposition'] = 'attachment; filename="Consolidado_Profesores_CBSH.pdf"'
+    response['Content-Length'] = len(content)
+    return response
+
+
+def _datos_horario_programa(request, programa_id):
+    """Retorna (programa, asignaciones, periodo_texto) incluyendo cursos propios y fusionados."""
+    programa = get_object_or_404(Programa, pk=programa_id)
+    periodo = request.GET.get('periodo', '').strip()
+    malla = request.GET.get('malla', '').strip()
+    semestre = request.GET.get('semestre', '').strip()
+
+    qs = Asignacion.objects.filter(activa=True).filter(
+        Q(materia__programa=programa) | Q(materias_fusionadas__programa=programa)
+    ).select_related(
+        'profesor', 'materia', 'materia__programa', 'espacio', 'espacio__sede', 'creado_por'
+    ).prefetch_related('materias_fusionadas__programa').distinct().order_by('hora_inicio')
+
+    if periodo:
+        qs = qs.filter(periodo=periodo)
+
+    asignaciones = []
+    for a in qs:
+        ip = a.info_para_programa(programa.pk)
+        cur = ip['curso_local']
+        if malla and (cur.tipo_malla or '') != malla:
+            continue
+        if semestre and semestre.isdigit() and cur.semestre != int(semestre):
+            continue
+        asignaciones.append(a)
+
+    partes_txt = [periodo if periodo else 'Todos los periodos']
+    if malla:
+        partes_txt.append(f'Malla: {malla}')
+    if semestre:
+        partes_txt.append(f'Semestre {semestre}')
+    return programa, asignaciones, ' | '.join(partes_txt)
+
+
+@login_required_custom
+def descargar_programa_excel(request, programa_id):
+    """Descarga los horarios de un Programa Académico en Excel (Hoja RESUMEN + 1 hoja por semestre)."""
+    programa, asignaciones, periodo_texto = _datos_horario_programa(request, programa_id)
+    buffer = io.BytesIO()
+    generar_excel_horario_programa(programa, asignaciones, periodo_texto=periodo_texto, buffer=buffer)
+    content = buffer.getvalue()
+
+    nombre_limpio = ''.join(c if c.isalnum() or c in ' _-' else '_' for c in programa.nombre).strip().replace(' ', '_')
+    response = HttpResponse(
+        content,
+        content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    )
+    response['Content-Disposition'] = f'attachment; filename="Horario_Programa_{nombre_limpio}.xlsx"'
+    response['Content-Length'] = len(content)
+    return response
+
+
+@login_required_custom
+def descargar_programa_pdf(request, programa_id):
+    """Descarga los horarios de un Programa Académico en PDF horizontal (1 página por semestre)."""
+    programa, asignaciones, periodo_texto = _datos_horario_programa(request, programa_id)
+    buffer = io.BytesIO()
+    generar_pdf_horario_programa(programa, asignaciones, periodo_texto=periodo_texto, buffer=buffer)
+    content = buffer.getvalue()
+
+    nombre_limpio = ''.join(c if c.isalnum() or c in ' _-' else '_' for c in programa.nombre).strip().replace(' ', '_')
+    response = HttpResponse(content, content_type='application/pdf')
+    response['Content-Disposition'] = f'attachment; filename="Horario_Programa_{nombre_limpio}.pdf"'
     response['Content-Length'] = len(content)
     return response

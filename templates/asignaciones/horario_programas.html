@@ -54,9 +54,15 @@
                             {% endif %}
                         </td>
                         <td class="text-center fw-bold text-success">{{ item.total_horas_acad_txt }}h</td>
-                        <td class="text-center">
+                        <td class="text-center text-nowrap">
                             <a href="{% url 'asignaciones:horario_programa_detalle' item.programa.pk %}{% if periodo_filtro %}?periodo={{ periodo_filtro }}{% endif %}" class="btn btn-sm btn-success">
                                 <i class="fas fa-calendar-week me-1"></i> Ver Horario
+                            </a>
+                            <a href="{% url 'reportes:programa_excel' item.programa.pk %}{% if periodo_filtro %}?periodo={{ periodo_filtro }}{% endif %}" class="btn btn-sm btn-outline-success" title="Descargar Excel (1 hoja por semestre)">
+                                <i class="fas fa-file-excel"></i>
+                            </a>
+                            <a href="{% url 'reportes:programa_pdf' item.programa.pk %}{% if periodo_filtro %}?periodo={{ periodo_filtro }}{% endif %}" class="btn btn-sm btn-outline-danger" title="Descargar PDF">
+                                <i class="fas fa-file-pdf"></i>
                             </a>
                         </td>
                     </tr>
