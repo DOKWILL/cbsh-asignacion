@@ -5,12 +5,17 @@
 {% block content %}
 <div class="page-header">
     <h2><i class="fas fa-chalkboard-teacher"></i> Horarios por Profesor</h2>
-    <form method="get" class="d-flex gap-2 align-items-center">
-        <select name="periodo" class="form-select form-select-sm" style="min-width:170px;" onchange="this.form.submit()">
-            <option value="">Todos los periodos</option>
-            {% for p in periodos %}<option value="{{ p }}" {% if periodo_filtro == p %}selected{% endif %}>Periodo {{ p }}</option>{% endfor %}
-        </select>
-    </form>
+    <div class="d-flex flex-wrap gap-2 align-items-center">
+        <form method="get" class="d-flex gap-2 align-items-center">
+            <select name="periodo" class="form-select form-select-sm" style="min-width:170px;" onchange="this.form.submit()">
+                <option value="">Todos los periodos</option>
+                {% for p in periodos %}<option value="{{ p }}" {% if periodo_filtro == p %}selected{% endif %}>Periodo {{ p }}</option>{% endfor %}
+            </select>
+        </form>
+        <a href="{% url 'reportes:todos_profesores_excel' %}?solo_con_carga=1{% if periodo_filtro %}&periodo={{ periodo_filtro|urlencode }}{% endif %}" class="btn btn-success btn-sm" title="Descargar un solo Excel con 1 hoja por cada profesor">
+            <i class="fas fa-file-excel me-1"></i> Descargar Todos (1 hoja/profesor)
+        </a>
+    </div>
 </div>
 
 <div class="card">

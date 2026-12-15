@@ -2,7 +2,9 @@
 import json
 from decimal import Decimal
 from django.shortcuts import render
+from django.http import JsonResponse
 from django.db.models import Count, Sum
+from django.views.decorators.http import require_POST
 
 from apps.auth_app.decorators import login_required_custom
 from apps.auth_app.models import ConfiguracionSistema
@@ -12,6 +14,7 @@ from apps.espacios.models import Sede, EspacioFisico
 from apps.asignaciones.models import Asignacion
 from apps.asignaciones.views import detectar_cruces_en_lista, DIAS_SEMANA_ORDEN
 from apps.funciones_adicionales.models import FuncionAdicional, ProyeccionAsignacion
+from .chat_engine import responder_pregunta_chat
 
 
 @login_required_custom
@@ -114,3 +117,23 @@ def index(request):
         'por_dia_json': json.dumps(por_dia),
         'ultimas_asignaciones': ultimas_asignaciones,
     })
+
+
+@login_required_custom
+@require_POST
+def chat_api(request):
+    """Endpoint JSON del Chat Asistente CBSH."""
+    try:
+        payload = json.loads(request.body.decode('utf-8')) if request.body else {}
+    except (ValueError, UnicodeDecodeError):
+        payload = request.POST
+
+    pregunta = (payload.get('pregunta') or '').strip()
+    periodo = payload.get('periodo')
+    if periodo is None:
+        periodo = ConfiguracionSistema.get_periodo_activo()
+    else:
+        periodo = str(periodo).strip()
+
+    resultado = responder_pregunta_chat(pregunta, periodo_ui=periodo)
+    return JsonResponse({'ok': True, 'data': resultado})

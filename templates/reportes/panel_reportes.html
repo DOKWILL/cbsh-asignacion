@@ -43,6 +43,44 @@
     </div>
 </div>
 
+<!-- Sección: Libro Excel de Horarios (Todos los Profesores — 1 Hoja por Profesor) -->
+<div class="card mb-4 border-info">
+    <div class="card-header bg-light fw-bold">
+        <i class="fas fa-book-open text-info me-2"></i> Libro Excel de Horarios — Todos los Profesores (1 hoja por profesor + Resumen)
+    </div>
+    <div class="card-body">
+        <form method="get" action="{% url 'reportes:todos_profesores_excel' %}" class="row g-2 align-items-end">
+            <div class="col-md-3">
+                <label class="form-label small fw-semibold mb-1">Periodo</label>
+                <select name="periodo" class="form-select">
+                    <option value="">Todos los periodos</option>
+                    {% for per in periodos %}<option value="{{ per }}">{{ per }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-md-4">
+                <label class="form-label small fw-semibold mb-1">Filtrar por Área (opcional)</label>
+                <select name="area" class="form-select">
+                    <option value="">Todas las áreas</option>
+                    {% for val, lbl in profesores_areas %}
+                    <option value="{{ val }}">{{ lbl }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-2">
+                <div class="form-check mb-2">
+                    <input class="form-check-input" type="checkbox" name="solo_con_carga" value="1" id="chk-solo-carga" checked>
+                    <label class="form-check-label small" for="chk-solo-carga">Solo con clases o actividades</label>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <button type="submit" class="btn btn-success w-100 fw-semibold">
+                    <i class="fas fa-file-excel me-1"></i> Descargar Libro (1 hoja/profesor)
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
 <!-- Sección: Reportes de Funciones Adicionales (Individual y General) -->
 <div class="card mb-4 border-warning">
     <div class="card-header bg-light fw-bold d-flex justify-content-between align-items-center flex-wrap gap-2">

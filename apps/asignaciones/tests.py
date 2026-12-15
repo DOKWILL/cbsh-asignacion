@@ -970,6 +970,92 @@ class AsignacionAcademicaTests(TestCase):
         asig.refresh_from_db()
         self.assertEqual(asig.profesor_id, p1.pk)
 
+    def test_chat_asistente_y_excel_horarios_todos_profesores_por_hoja(self):
+        import json
+        from decimal import Decimal
+        from openpyxl import load_workbook
+        from apps.funciones_adicionales.models import FuncionAdicional
+
+        # Crear asignaciones: prof1 ocupado lunes 08:00-10:00 en aula1 (2h), prof2 libre (0h)
+        Asignacion.objects.create(
+            materia=self.mat_calc,
+            profesor=self.prof1,
+            espacio=self.aula1,
+            area_coordinacion=Asignacion.AREA_EXACTAS,
+            periodo='2027-1',
+            grupo='T01',
+            dia_semana='lunes',
+            hora_inicio=time(8, 0),
+            hora_fin=time(10, 0),
+        )
+        FuncionAdicional.objects.create(
+            profesor=self.prof1,
+            periodo='2027-1',
+            horas_otras_actividades=Decimal('10.00'),
+            descripcion_actividad='- INVESTIGACION (10 h)',
+        )
+
+        self.client.force_login(self.admin)
+        chat_url = reverse('dashboard:chat_api')
+
+        # 1. Chat: Profesores con horas inferiores a 24
+        r1 = self.client.post(
+            chat_url,
+            data=json.dumps({'pregunta': 'Listado de profesores con horas asignadas inferiores a 24', 'periodo': '2027-1'}),
+            content_type='application/json',
+        )
+        self.assertEqual(r1.status_code, 200)
+        d1 = r1.json()['data']
+        self.assertGreaterEqual(len(d1['filas']), 2)
+        self.assertIn('24', d1['titulo'])
+
+        # 2. Chat: Disponibilidad lunes de 8 a 10 (prof1 ocupado, prof2 disponible)
+        r2 = self.client.post(
+            chat_url,
+            data=json.dumps({'pregunta': '¿Qué profesores tienen disponibilidad el lunes de 8 a 10?', 'periodo': '2027-1'}),
+            content_type='application/json',
+        )
+        self.assertEqual(r2.status_code, 200)
+        nombres_disp = [f[0]['texto'] if isinstance(f[0], dict) else f[0] for f in r2.json()['data']['filas']]
+        self.assertIn(self.prof2.nombres, nombres_disp)
+        self.assertNotIn(self.prof1.nombres, nombres_disp)
+
+        # 3. Chat: Aulas disponibles lunes de 8 a 10 (aula1 ocupada, lab1 libre)
+        r3 = self.client.post(
+            chat_url,
+            data=json.dumps({'pregunta': 'Aulas o espacios disponibles el lunes de 8 a 10', 'periodo': '2027-1'}),
+            content_type='application/json',
+        )
+        self.assertEqual(r3.status_code, 200)
+        esp_disp = [f[0] for f in r3.json()['data']['filas']]
+        self.assertNotIn(self.aula1.nombre, esp_disp)
+
+        # 4. Chat: Consulta por profesor específico
+        r4 = self.client.post(
+            chat_url,
+            data=json.dumps({'pregunta': 'Horario de Carlos Mendoza', 'periodo': '2027-1'}),
+            content_type='application/json',
+        )
+        self.assertEqual(r4.status_code, 200)
+        self.assertIn('Carlos Mendoza', r4.json()['data']['titulo'])
+        self.assertEqual(len(r4.json()['data']['filas']), 1)
+
+        # 5. Reporte Excel multi-hoja (1 hoja por profesor + hoja RESUMEN)
+        r_xls = self.client.get(reverse('reportes:todos_profesores_excel') + '?periodo=2027-1')
+        self.assertEqual(r_xls.status_code, 200)
+        self.assertTrue(r_xls.content.startswith(b'PK'))
+        wb = load_workbook(io.BytesIO(r_xls.content))
+        self.assertIn('RESUMEN', wb.sheetnames)
+        # RESUMEN + 2 profesores activos = 3 hojas
+        self.assertEqual(len(wb.sheetnames), 3)
+
+        # Con filtro solo_con_carga=1: RESUMEN + prof1 (prof2 no tiene clases ni otras act.) = 2 hojas
+        r_xls_carga = self.client.get(reverse('reportes:todos_profesores_excel') + '?periodo=2027-1&solo_con_carga=1')
+        self.assertEqual(r_xls_carga.status_code, 200)
+        wb2 = load_workbook(io.BytesIO(r_xls_carga.content))
+        self.assertEqual(len(wb2.sheetnames), 2)
+
+
 
 
 

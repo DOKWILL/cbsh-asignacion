@@ -16,10 +16,12 @@ from apps.asignaciones.views import calcular_horas_asignaciones
 from apps.profesores.models import Profesor
 from apps.materias.models import Materia
 from apps.espacios.models import Sede, EspacioFisico
+from apps.funciones_adicionales.models import FuncionAdicional
 from apps.auth_app.decorators import login_required_custom
 from .excel_generator import (
     generar_excel_general,
     generar_excel_horario_profesor,
+    generar_excel_horarios_todos_profesores,
     generar_excel_consolidado_profesores,
 )
 from .pdf_generator import (
@@ -226,6 +228,78 @@ def _datos_consolidado_profesores(request):
             'minutos': m,
         })
     return datos, filtros_texto
+
+
+@login_required_custom
+def descargar_horarios_todos_profesores_excel(request):
+    """Descarga un libro Excel con los horarios de todos los profesores, una hoja por cada profesor."""
+    periodo = request.GET.get('periodo', '').strip()
+    area = request.GET.get('area', '').strip()
+    solo_con_carga = request.GET.get('solo_con_carga', '') == '1'
+
+    profs_qs = Profesor.objects.filter(activo=True).order_by('nombres')
+    filtros_partes = []
+    if periodo:
+        filtros_partes.append(f'Periodo: {periodo}')
+    if area:
+        profs_qs = profs_qs.filter(area=area)
+        filtros_partes.append(f'Área: {dict(Profesor.AREA_CHOICES).get(area, area)}')
+    if solo_con_carga:
+        filtros_partes.append('Solo profesores con clases o funciones registradas')
+
+    asigs_qs = Asignacion.objects.filter(activa=True).select_related(
+        'materia', 'materia__programa', 'espacio', 'espacio__sede', 'profesor'
+    )
+    if periodo:
+        asigs_qs = asigs_qs.filter(periodo=periodo)
+    asigs_por_prof = {}
+    for a in asigs_qs:
+        asigs_por_prof.setdefault(a.profesor_id, []).append(a)
+
+    funcs_qs = FuncionAdicional.objects.all()
+    if periodo:
+        funcs_qs = funcs_qs.filter(periodo=periodo)
+    otras_por_prof = {}
+    desc_por_prof = {}
+    for f in funcs_qs:
+        otras_por_prof[f.profesor_id] = otras_por_prof.get(f.profesor_id, 0) + f.horas_otras_actividades
+        if f.descripcion_actividad:
+            desc_por_prof[f.profesor_id] = f.descripcion_actividad
+
+    profesores_datos = []
+    for p in profs_qs:
+        asigs = asigs_por_prof.get(p.pk, [])
+        h_otras = otras_por_prof.get(p.pk, 0)
+        desc_otras = desc_por_prof.get(p.pk, '')
+        if solo_con_carga and not asigs and not h_otras:
+            continue
+        profesores_datos.append({
+            'profesor': p,
+            'asignaciones': asigs,
+            'horas_otras': h_otras,
+            'descripcion_otras': desc_otras,
+        })
+
+    periodo_texto = periodo if periodo else 'Todos los periodos'
+    filtros_texto = ' | '.join(filtros_partes) if filtros_partes else 'Todos los profesores activos'
+
+    buffer = io.BytesIO()
+    generar_excel_horarios_todos_profesores(
+        profesores_datos,
+        periodo_texto=periodo_texto,
+        filtros_texto=filtros_texto,
+        buffer=buffer,
+    )
+    content = buffer.getvalue()
+
+    sufijo = f'_{periodo}' if periodo else '_General'
+    response = HttpResponse(
+        content,
+        content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    )
+    response['Content-Disposition'] = f'attachment; filename="Horarios_Todos_Profesores{sufijo}.xlsx"'
+    response['Content-Length'] = len(content)
+    return response
 
 
 @login_required_custom

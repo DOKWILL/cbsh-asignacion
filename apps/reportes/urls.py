@@ -9,6 +9,7 @@ urlpatterns = [
     path('general/pdf/', views.descargar_general_pdf, name='general_pdf'),
     path('profesor/<int:profesor_id>/excel/', views.descargar_profesor_excel, name='profesor_excel'),
     path('profesor/<int:profesor_id>/pdf/', views.descargar_profesor_pdf, name='profesor_pdf'),
+    path('horarios-profesores/excel/', views.descargar_horarios_todos_profesores_excel, name='todos_profesores_excel'),
     path('profesores/excel/', views.descargar_consolidado_profesores_excel, name='profesores_excel'),
     path('profesores/pdf/', views.descargar_consolidado_profesores_pdf, name='profesores_pdf'),
 ]

@@ -167,12 +167,320 @@
         <strong>Universidad Simón Bolívar</strong> — Ing. Wilson Castellanos — © 2026 Todos los derechos reservados.
     </footer>
 
+    {% if user.is_authenticated %}
+    <!-- ============ ASISTENTE CHAT CBSH ============ -->
+    <style>
+        #btn-chat-cbsh {
+            position: fixed;
+            bottom: 22px;
+            right: 22px;
+            z-index: 1080;
+            border-radius: 999px;
+            padding: 12px 18px;
+            background: linear-gradient(135deg, #09843B, #23987E);
+            color: #fff;
+            border: none;
+            box-shadow: 0 6px 20px rgba(9, 132, 59, 0.35);
+            font-weight: 600;
+            font-size: 0.9rem;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            transition: transform 0.15s ease, box-shadow 0.15s ease;
+        }
+        #btn-chat-cbsh:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 24px rgba(9, 132, 59, 0.45);
+            color: #fff;
+        }
+        #panel-chat-cbsh {
+            position: fixed;
+            bottom: 78px;
+            right: 22px;
+            width: 470px;
+            max-width: calc(100vw - 24px);
+            height: 580px;
+            max-height: calc(100vh - 105px);
+            z-index: 1085;
+            background: #ffffff;
+            border-radius: 14px;
+            border: 1px solid #cbd5e1;
+            box-shadow: 0 14px 40px rgba(15, 23, 42, 0.22);
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            transition: width 0.2s ease, height 0.2s ease;
+        }
+        #panel-chat-cbsh.chat-expandido {
+            width: 820px;
+            height: 82vh;
+        }
+        [data-theme="dark"] #panel-chat-cbsh {
+            background: #1e293b;
+            border-color: #334155;
+            color: #f1f5f9;
+        }
+        .chat-cbsh-header {
+            background: linear-gradient(135deg, #065C28, #09843B);
+            color: #fff;
+            padding: 10px 14px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 8px;
+        }
+        .chat-cbsh-body {
+            flex: 1 1 auto;
+            overflow-y: auto;
+            padding: 12px;
+            background: #f8fafc;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+        [data-theme="dark"] .chat-cbsh-body {
+            background: #0f172a;
+        }
+        .chat-msg-user {
+            align-self: flex-end;
+            max-width: 85%;
+            background: #09843B;
+            color: #fff;
+            padding: 8px 12px;
+            border-radius: 12px 12px 2px 12px;
+            font-size: 0.85rem;
+        }
+        .chat-msg-bot {
+            align-self: flex-start;
+            width: 100%;
+            background: #ffffff;
+            color: #1e293b;
+            border: 1px solid #e2e8f0;
+            padding: 10px 12px;
+            border-radius: 12px 12px 12px 2px;
+            font-size: 0.83rem;
+        }
+        [data-theme="dark"] .chat-msg-bot {
+            background: #1e293b;
+            color: #e2e8f0;
+            border-color: #334155;
+        }
+        .chat-msg-bot table {
+            font-size: 0.75rem;
+            margin-top: 6px;
+            margin-bottom: 4px;
+        }
+        .chat-chip {
+            border: 1px solid #09843B;
+            color: #065C28;
+            background: #ecfdf5;
+            border-radius: 999px;
+            padding: 3px 10px;
+            font-size: 0.74rem;
+            cursor: pointer;
+            transition: background 0.12s ease;
+        }
+        .chat-chip:hover {
+            background: #09843B;
+            color: #fff;
+        }
+        .chat-cbsh-footer {
+            padding: 10px;
+            border-top: 1px solid #e2e8f0;
+            background: #fff;
+        }
+        [data-theme="dark"] .chat-cbsh-footer {
+            background: #1e293b;
+            border-color: #334155;
+        }
+        @media print {
+            #btn-chat-cbsh, #panel-chat-cbsh { display: none !important; }
+        }
+    </style>
+
+    <button type="button" id="btn-chat-cbsh" title="Consultar profesores, horas, disponibilidad, aulas y cursos">
+        <i class="fas fa-robot"></i>
+        <span>Asistente CBSH</span>
+    </button>
+
+    <div id="panel-chat-cbsh" class="d-none" role="dialog" aria-label="Asistente CBSH">
+        <div class="chat-cbsh-header">
+            <div class="d-flex align-items-center gap-2">
+                <i class="fas fa-robot fa-lg"></i>
+                <div>
+                    <div class="fw-bold lh-1" style="font-size:0.9rem;">Asistente CBSH</div>
+                    <small class="opacity-75" style="font-size:0.7rem;">Consultas en tiempo real del sistema</small>
+                </div>
+            </div>
+            <div class="d-flex align-items-center gap-1">
+                <input type="text" id="chat-periodo-input" class="form-control form-control-sm" style="width:82px; font-size:0.74rem;" placeholder="Activo" title="Periodo (vacío = periodo activo, ej: 2027-1)">
+                <button type="button" id="btn-chat-expandir" class="btn btn-sm btn-outline-light py-0 px-2" title="Expandir / reducir ventana"><i class="fas fa-expand-alt"></i></button>
+                <button type="button" id="btn-chat-cerrar" class="btn btn-sm btn-outline-light py-0 px-2" title="Cerrar"><i class="fas fa-times"></i></button>
+            </div>
+        </div>
+
+        <div class="chat-cbsh-body" id="chat-cbsh-mensajes">
+            <div class="chat-msg-bot">
+                <div class="fw-bold text-success mb-1"><i class="fas fa-sparkles me-1"></i>¡Hola! Soy el Asistente CBSH</div>
+                <div class="mb-2">Pregúntame en lenguaje natural sobre profesores, horas asignadas, disponibilidad, aulas, cursos o cruces de horario.</div>
+                <div class="d-flex flex-wrap gap-1">
+                    <button type="button" class="chat-chip" data-q="Listado de profesores con horas asignadas inferiores a 24">Profesores &lt; 24 h</button>
+                    <button type="button" class="chat-chip" data-q="¿Qué profesores tienen disponibilidad de dar un curso?">Disponibilidad profesores</button>
+                    <button type="button" class="chat-chip" data-q="Aulas disponibles el lunes de 8 a 10">Aulas libres Lun 8-10</button>
+                    <button type="button" class="chat-chip" data-q="Bloques sin salón por asignar">Sin salón (Por asignar)</button>
+                    <button type="button" class="chat-chip" data-q="¿Hay cruces de horario?">Control de cruces</button>
+                    <button type="button" class="chat-chip" data-q="Resumen general del sistema">Resumen general</button>
+                </div>
+            </div>
+        </div>
+
+        <form class="chat-cbsh-footer" id="form-chat-cbsh">
+            {% csrf_token %}
+            <div class="input-group input-group-sm">
+                <input type="text" id="input-chat-cbsh" class="form-control" placeholder="Ej: Profesores con menos de 24 horas..." autocomplete="off" required>
+                <button type="submit" class="btn btn-success" id="btn-enviar-chat">
+                    <i class="fas fa-paper-plane"></i>
+                </button>
+            </div>
+        </form>
+    </div>
+    {% endif %}
+
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
     <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
     <script src="https://cdn.datatables.net/1.13.8/js/jquery.dataTables.min.js"></script>
     <script src="https://cdn.datatables.net/1.13.8/js/dataTables.bootstrap5.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
     <script src="{% static 'js/app.js' %}"></script>
+
+    {% if user.is_authenticated %}
+    <script>
+    (function(){
+        const btnAbrir = document.getElementById('btn-chat-cbsh');
+        const panel = document.getElementById('panel-chat-cbsh');
+        const btnCerrar = document.getElementById('btn-chat-cerrar');
+        const btnExpandir = document.getElementById('btn-chat-expandir');
+        const form = document.getElementById('form-chat-cbsh');
+        const input = document.getElementById('input-chat-cbsh');
+        const inputPeriodo = document.getElementById('chat-periodo-input');
+        const cont = document.getElementById('chat-cbsh-mensajes');
+        const chatUrl = '{% url "dashboard:chat_api" %}';
+
+        if (!btnAbrir || !panel || !form) return;
+
+        function escHtml(s) {
+            return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        }
+
+        function agregarMensajeUsuario(texto) {
+            const div = document.createElement('div');
+            div.className = 'chat-msg-user';
+            div.textContent = texto;
+            cont.appendChild(div);
+            cont.scrollTop = cont.scrollHeight;
+        }
+
+        function agregarRespuestaBot(data) {
+            const div = document.createElement('div');
+            div.className = 'chat-msg-bot';
+            let html = `<div class="d-flex justify-content-between align-items-center mb-1">
+                <strong class="text-success">${escHtml(data.titulo)}</strong>
+                <span class="badge bg-light text-dark border">${escHtml(data.periodo)}</span>
+            </div>`;
+            html += `<div style="white-space:pre-line;">${escHtml(data.respuesta)}</div>`;
+
+            if (data.columnas && data.columnas.length > 0 && data.filas && data.filas.length > 0) {
+                html += `<div class="table-responsive"><table class="table table-sm table-bordered table-hover mb-1 align-middle"><thead class="table-light"><tr>`;
+                data.columnas.forEach(c => { html += `<th>${escHtml(c)}</th>`; });
+                html += `</tr></thead><tbody>`;
+                data.filas.forEach(fila => {
+                    html += `<tr>`;
+                    fila.forEach(celda => {
+                        if (celda && typeof celda === 'object' && celda.url) {
+                            html += `<td><a href="${escHtml(celda.url)}" class="fw-semibold text-decoration-none">${escHtml(celda.texto)}</a></td>`;
+                        } else {
+                            html += `<td>${escHtml(celda)}</td>`;
+                        }
+                    });
+                    html += `</tr>`;
+                });
+                html += `</tbody></table></div>`;
+            }
+
+            if (data.nota) {
+                html += `<div class="small text-muted mt-1"><i class="fas fa-info-circle me-1"></i>${escHtml(data.nota)}</div>`;
+            }
+            if (data.enlaces && data.enlaces.length > 0) {
+                html += `<div class="d-flex flex-wrap gap-1 mt-2">`;
+                data.enlaces.forEach(e => {
+                    html += `<a href="${escHtml(e.url)}" class="btn btn-xs btn-outline-success py-0 px-2" style="font-size:0.74rem;"><i class="fas fa-external-link-alt me-1"></i>${escHtml(e.texto)}</a>`;
+                });
+                html += `</div>`;
+            }
+
+            div.innerHTML = html;
+            cont.appendChild(div);
+            cont.scrollTop = cont.scrollHeight;
+        }
+
+        function enviarPregunta(texto) {
+            const q = (texto || '').trim();
+            if (!q) return;
+            agregarMensajeUsuario(q);
+            input.value = '';
+
+            const loading = document.createElement('div');
+            loading.className = 'chat-msg-bot text-muted';
+            loading.innerHTML = '<i class="fas fa-spinner fa-spin me-2"></i>Consultando la base de datos...';
+            cont.appendChild(loading);
+            cont.scrollTop = cont.scrollHeight;
+
+            const csrf = form.querySelector('input[name="csrfmiddlewaretoken"]')?.value || '';
+            const perVal = inputPeriodo.value.trim();
+            const bodyObj = { pregunta: q };
+            if (perVal) bodyObj.periodo = perVal;
+
+            fetch(chatUrl, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRFToken': csrf,
+                },
+                body: JSON.stringify(bodyObj),
+            })
+            .then(r => r.json())
+            .then(res => {
+                loading.remove();
+                if (res.ok && res.data) {
+                    agregarRespuestaBot(res.data);
+                } else {
+                    agregarRespuestaBot({ titulo: 'Aviso', periodo: '', respuesta: 'No se pudo procesar la consulta.' });
+                }
+            })
+            .catch(() => {
+                loading.remove();
+                agregarRespuestaBot({ titulo: 'Error de conexión', periodo: '', respuesta: 'No fue posible conectar con el servidor.' });
+            });
+        }
+
+        btnAbrir.addEventListener('click', () => {
+            panel.classList.toggle('d-none');
+            if (!panel.classList.contains('d-none')) input.focus();
+        });
+        btnCerrar.addEventListener('click', () => panel.classList.add('d-none'));
+        btnExpandir.addEventListener('click', () => panel.classList.toggle('chat-expandido'));
+
+        form.addEventListener('submit', e => {
+            e.preventDefault();
+            enviarPregunta(input.value);
+        });
+
+        cont.querySelectorAll('.chat-chip').forEach(chip => {
+            chip.addEventListener('click', () => enviarPregunta(chip.dataset.q));
+        });
+    })();
+    </script>
+    {% endif %}
 
     {% block extra_js %}{% endblock %}
 </body>

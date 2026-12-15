@@ -6,13 +6,21 @@ Genera:
 2. Horario Individual por Profesor
 """
 import io
+import re
+import unicodedata
 from datetime import date
+from decimal import Decimal
 from collections import defaultdict
 from openpyxl import Workbook
 from openpyxl.styles import Font, Alignment, Border, Side, PatternFill
 from openpyxl.utils import get_column_letter
 
-from apps.asignaciones.views import DIAS_SEMANA_ORDEN, calcular_horas_asignaciones, construir_matriz_horario
+from apps.asignaciones.views import (
+    DIAS_SEMANA_ORDEN,
+    calcular_horas_asignaciones,
+    construir_matriz_horario,
+    detectar_cruces_en_lista,
+)
 
 
 DIA_ORDEN_IDX = {k: i for i, (k, _) in enumerate(DIAS_SEMANA_ORDEN)}
@@ -375,6 +383,331 @@ def generar_excel_horario_profesor(profesor, asignaciones, periodo_texto='Todos 
     for i, width in enumerate(col_widths2, 1):
         ws2.column_dimensions[get_column_letter(i)].width = width
     ws2.freeze_panes = 'A2'
+
+    wb.save(buffer)
+    buffer.seek(0)
+    return buffer
+
+
+def _nombre_hoja_unico(nombre_profesor, usados):
+    """Genera un nombre de hoja Excel válido (<=31 caracteres, sin caracteres prohibidos y único)."""
+    s = unicodedata.normalize('NFKD', str(nombre_profesor or 'PROFESOR').strip())
+    s = ''.join(ch for ch in s if not unicodedata.combining(ch))
+    s = re.sub(r'[\\/*?:\[\]]', '', s)
+    s = re.sub(r'\s+', '_', s).upper().strip('_') or 'PROFESOR'
+    base = s[:31]
+    cand = base
+    n = 2
+    while cand.upper() in usados:
+        suf = f"_{n}"
+        cand = f"{base[:31 - len(suf)]}{suf}"
+        n += 1
+    usados.add(cand.upper())
+    return cand
+
+
+def _poblar_hoja_horario_matriz(
+    ws,
+    profesor,
+    asignaciones,
+    periodo_texto,
+    est,
+    horas_otras=None,
+    descripcion_otras='',
+    enlace_resumen=False,
+):
+    """Llena una hoja de Excel con el horario semanal en matriz (Días horizontal × Horas vertical)."""
+    matriz = construir_matriz_horario(asignaciones)
+    dias_cols = matriz['dias_columnas']
+    total_cols = len(dias_cols) + 1
+    last_col_letter = get_column_letter(total_cols)
+
+    ws.merge_cells(f'A1:{last_col_letter}1')
+    ws['A1'] = 'UNIVERSIDAD SIMÓN BOLÍVAR — SEDE CÚCUTA'
+    ws['A1'].font = est['titulo']
+    ws['A1'].alignment = est['center']
+
+    ws.merge_cells(f'A2:{last_col_letter}2')
+    ws['A2'] = f'HORARIO SEMANAL DEL PROFESOR (DÍAS × HORAS) — CBSH | Periodo: {periodo_texto}'
+    ws['A2'].font = est['subtitulo']
+    ws['A2'].alignment = est['center']
+
+    if enlace_resumen:
+        c_back = ws.cell(row=3, column=1, value='← Volver al RESUMEN')
+        c_back.hyperlink = "#'RESUMEN'!A1"
+        c_back.font = Font(name='Calibri', size=9, bold=True, color='09843B', underline='single')
+
+    horas_acad = matriz['total_horas_acad']
+    horas_acad_str = f"{matriz['total_horas_acad_txt']}h"
+    if horas_otras is not None:
+        h_otras_d = Decimal(horas_otras).quantize(Decimal('0.01'))
+        h_otras_txt = f"{int(h_otras_d)}h" if h_otras_d == int(h_otras_d) else f"{h_otras_d}h"
+        h_tot_d = (horas_acad + h_otras_d).quantize(Decimal('0.01'))
+        h_tot_txt = f"{int(h_tot_d)}h" if h_tot_d == int(h_tot_d) else f"{h_tot_d}h"
+        carga_resumen = f"Clase: {horas_acad_str} | Otras: {h_otras_txt} | Total: {h_tot_txt}"
+    else:
+        carga_resumen = f"{horas_acad_str} ({len(asignaciones)} bloque(s))"
+
+    info_rows = [
+        ('Profesor:', profesor.nombres, 'Documento:', profesor.documento_completo),
+        ('Área:', profesor.get_area_display(), 'Vinculación:', profesor.get_tipo_vinculacion_display()),
+        ('Formación:', profesor.get_nivel_formacion_display(), 'Categoría 894-833:', profesor.get_categoria_894_833_display()),
+        ('Periodo:', periodo_texto, 'Carga semanal:', carga_resumen),
+    ]
+    r = 4
+    mid_col = max(3, total_cols // 2)
+    for l1, v1, l2, v2 in info_rows:
+        ws.cell(row=r, column=1, value=l1).font = est['info_bold']
+        ws.merge_cells(start_row=r, start_column=2, end_row=r, end_column=mid_col)
+        ws.cell(row=r, column=2, value=v1).font = est['info']
+        ws.cell(row=r, column=mid_col + 1, value=l2).font = est['info_bold']
+        if mid_col + 2 <= total_cols:
+            ws.merge_cells(start_row=r, start_column=mid_col + 2, end_row=r, end_column=total_cols)
+            ws.cell(row=r, column=mid_col + 2, value=v2).font = est['info']
+        r += 1
+
+    header_row = r + 1
+    c_hora = ws.cell(row=header_row, column=1, value='HORA')
+    c_hora.font = est['th_font']
+    c_hora.fill = est['th_fill']
+    c_hora.alignment = est['center']
+    c_hora.border = est['border']
+
+    for idx_d, d in enumerate(dias_cols, start=2):
+        lbl = f"{d['nombre'].upper()}\n({d['horas_texto']})" if d['tiene_clases'] else d['nombre'].upper()
+        c = ws.cell(row=header_row, column=idx_d, value=lbl)
+        c.font = est['th_font']
+        c.fill = est['th_fill']
+        c.alignment = est['center']
+        c.border = est['border']
+    ws.row_dimensions[header_row].height = 28
+
+    sec_fill = PatternFill(start_color='E8F5E9', end_color='E8F5E9', fill_type='solid')
+    clase_fill = PatternFill(start_color='F0FDF4', end_color='F0FDF4', fill_type='solid')
+    hora_fill = PatternFill(start_color='F8FAF9', end_color='F8FAF9', fill_type='solid')
+
+    row = header_row
+    for seccion in matriz['secciones']:
+        row += 1
+        ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=total_cols)
+        sc = ws.cell(row=row, column=1, value=seccion['titulo'])
+        sc.font = est['info_bold']
+        sc.fill = sec_fill
+        sc.alignment = est['left']
+        for col_i in range(1, total_cols + 1):
+            ws.cell(row=row, column=col_i).border = est['border']
+            ws.cell(row=row, column=col_i).fill = sec_fill
+        ws.row_dimensions[row].height = 19
+
+        for fila in seccion['filas']:
+            row += 1
+            ch = ws.cell(row=row, column=1, value=fila['etiqueta'])
+            ch.font = est['info_bold']
+            ch.fill = hora_fill
+            ch.alignment = est['center']
+            ch.border = est['border']
+
+            max_lines = 2
+            for d_idx, celda in enumerate(fila['celdas'], start=2):
+                cell = ws.cell(row=row, column=d_idx)
+                cell.border = est['border']
+                if celda.get('skip'):
+                    continue
+                asigs = celda.get('asignaciones') or []
+                if asigs:
+                    bloques_txt = []
+                    for a in asigs:
+                        prog_s = f"{a.materia.programa.nombre} - Sem {a.materia.semestre}" if a.materia.programa else f"Sem {a.materia.semestre}"
+                        aula_s = a.espacio_display
+                        bloques_txt.append(
+                            f"{a.materia.nombre} ({a.materia.codigo})\n"
+                            f"{prog_s}\n"
+                            f"Grp: {a.grupo or '-'} | Aula: {aula_s}"
+                        )
+                    txt_final = '\n---\n'.join(bloques_txt)
+                    cell.value = txt_final
+                    cell.font = est['info']
+                    cell.alignment = est['center']
+                    cell.fill = est['lab_fill'] if any(a.espacio_es_laboratorio for a in asigs) else clase_fill
+                    span = celda.get('rowspan', 1)
+                    if span > 1:
+                        ws.merge_cells(start_row=row, start_column=d_idx, end_row=row + span - 1, end_column=d_idx)
+                        for mr in range(row, row + span):
+                            ws.cell(row=mr, column=d_idx).border = est['border']
+                    else:
+                        max_lines = max(max_lines, txt_final.count('\n') + 1)
+            ws.row_dimensions[row].height = max(28, min(68, max_lines * 13))
+
+    if horas_otras is not None and (Decimal(horas_otras) > 0 or descripcion_otras):
+        row += 2
+        ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=total_cols)
+        c_ot = ws.cell(row=row, column=1, value=f'OTRAS ACTIVIDADES ({horas_otras} h semanales)')
+        c_ot.font = est['info_bold']
+        c_ot.fill = est['total_fill']
+        for col_i in range(1, total_cols + 1):
+            ws.cell(row=row, column=col_i).border = est['border']
+            ws.cell(row=row, column=col_i).fill = est['total_fill']
+        row += 1
+        ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=total_cols)
+        c_desc = ws.cell(row=row, column=1, value=descripcion_otras or 'Sin detalle registrado.')
+        c_desc.font = est['info']
+        c_desc.alignment = est['left']
+        for col_i in range(1, total_cols + 1):
+            ws.cell(row=row, column=col_i).border = est['border']
+        lineas_d = max(2, (descripcion_otras or '').count('\n') + 1)
+        ws.row_dimensions[row].height = min(140, lineas_d * 15)
+
+    ws.column_dimensions['A'].width = 18
+    for col_i in range(2, total_cols + 1):
+        ws.column_dimensions[get_column_letter(col_i)].width = 27
+    ws.freeze_panes = f'B{header_row + 1}'
+    ws.page_setup.orientation = ws.ORIENTATION_LANDSCAPE
+    ws.page_setup.fitToWidth = 1
+    ws.page_setup.fitToHeight = 1
+    ws.sheet_properties.pageSetUpPr.fitToPage = True
+    return matriz
+
+
+def generar_excel_horarios_todos_profesores(
+    profesores_datos,
+    periodo_texto='Todos los periodos',
+    filtros_texto='Todos los profesores',
+    buffer=None,
+):
+    """
+    Genera un libro Excel con:
+    - Hoja 1 (RESUMEN): consolidado de todos los profesores con horas clase, otras actividades,
+      total horas, control de cruces e hipervínculo directo a la hoja de cada profesor.
+    - Hojas 2..N: una hoja por cada profesor con su horario semanal en matriz (Días × Horas).
+    """
+    if buffer is None:
+        buffer = io.BytesIO()
+
+    est = _estilos_base()
+    wb = Workbook()
+    ws_res = wb.active
+    ws_res.title = 'RESUMEN'
+
+    ws_res.merge_cells('A1:J1')
+    ws_res['A1'] = 'UNIVERSIDAD SIMÓN BOLÍVAR — SEDE CÚCUTA'
+    ws_res['A1'].font = est['titulo']
+    ws_res['A1'].alignment = est['center']
+
+    ws_res.merge_cells('A2:J2')
+    ws_res['A2'] = f'LIBRO DE HORARIOS POR PROFESOR (1 HOJA POR PROFESOR) — {periodo_texto}'
+    ws_res['A2'].font = est['subtitulo']
+    ws_res['A2'].alignment = est['center']
+
+    ws_res.merge_cells('A3:J3')
+    ws_res['A3'] = f'{filtros_texto} | Generado: {date.today().strftime("%d/%m/%Y")}'
+    ws_res['A3'].font = est['info']
+    ws_res['A3'].alignment = est['center']
+
+    headers = [
+        'No.', 'Profesor', 'Documento', 'Área', 'Bloques',
+        'Horas Clase', 'Otras Actividades', 'Total Horas', 'Cruces', 'Hoja de Horario'
+    ]
+    header_row = 5
+    for col, title in enumerate(headers, 1):
+        cell = ws_res.cell(row=header_row, column=col, value=title)
+        cell.font = est['th_font']
+        cell.fill = est['th_fill']
+        cell.alignment = est['center']
+        cell.border = est['border']
+    ws_res.row_dimensions[header_row].height = 24
+
+    hojas_usadas = {'RESUMEN'}
+    link_font = Font(name='Calibri', size=9, bold=True, color='09843B', underline='single')
+
+    row = header_row
+    tot_bloques = 0
+    tot_clase = Decimal('0.00')
+    tot_otras = Decimal('0.00')
+
+    for idx, item in enumerate(profesores_datos, 1):
+        prof = item['profesor']
+        asigs = item['asignaciones']
+        h_otras = Decimal(item.get('horas_otras', Decimal('0.00'))).quantize(Decimal('0.01'))
+        desc_otras = item.get('descripcion_otras', '')
+
+        sheet_name = _nombre_hoja_unico(prof.nombres, hojas_usadas)
+        ws_prof = wb.create_sheet(title=sheet_name)
+        matriz = _poblar_hoja_horario_matriz(
+            ws_prof,
+            prof,
+            asigs,
+            periodo_texto=periodo_texto,
+            est=est,
+            horas_otras=h_otras,
+            descripcion_otras=desc_otras,
+            enlace_resumen=True,
+        )
+
+        h_clase = matriz['total_horas_acad']
+        h_total = (h_clase + h_otras).quantize(Decimal('0.01'))
+        cruces, _ = detectar_cruces_en_lista(asigs)
+
+        tot_bloques += len(asigs)
+        tot_clase += h_clase
+        tot_otras += h_otras
+
+        row += 1
+        vals = [
+            idx,
+            prof.nombres,
+            prof.documento_completo,
+            prof.get_area_display(),
+            len(asigs),
+            float(h_clase),
+            float(h_otras),
+            float(h_total),
+            'Sin cruces' if not cruces else f'{len(cruces)} cruce(s)',
+            sheet_name,
+        ]
+        for col, val in enumerate(vals, 1):
+            cell = ws_res.cell(row=row, column=col, value=val)
+            cell.font = est['info']
+            cell.border = est['border']
+            cell.alignment = est['center'] if col in (1, 3, 5, 6, 7, 8, 9, 10) else est['left']
+            if idx % 2 == 0:
+                cell.fill = est['alt_fill']
+            if col in (6, 7, 8):
+                cell.number_format = '0.00'
+            if col == 10:
+                cell.hyperlink = f"#'{sheet_name}'!A1"
+                cell.font = link_font
+
+    # Fila TOTAL GENERAL
+    row += 1
+    ws_res.merge_cells(start_row=row, start_column=1, end_row=row, end_column=4)
+    c_tot_lbl = ws_res.cell(row=row, column=1, value=f'TOTAL GENERAL ({len(profesores_datos)} profesores):')
+    c_tot_lbl.font = est['info_bold']
+    c_tot_lbl.alignment = est['center']
+
+    tot_vals = {
+        5: tot_bloques,
+        6: float(tot_clase.quantize(Decimal('0.01'))),
+        7: float(tot_otras.quantize(Decimal('0.01'))),
+        8: float((tot_clase + tot_otras).quantize(Decimal('0.01'))),
+    }
+    for col in range(1, 11):
+        cell = ws_res.cell(row=row, column=col)
+        if col in tot_vals:
+            cell.value = tot_vals[col]
+            cell.alignment = est['center']
+            if col in (6, 7, 8):
+                cell.number_format = '0.00'
+        cell.font = est['info_bold']
+        cell.fill = est['total_fill']
+        cell.border = est['border']
+
+    widths = [6, 34, 18, 34, 10, 13, 16, 13, 13, 28]
+    for i, w in enumerate(widths, 1):
+        ws_res.column_dimensions[get_column_letter(i)].width = w
+    ws_res.freeze_panes = 'A6'
+    ws_res.auto_filter.ref = f"A5:J{max(5, row - 1)}"
+    ws_res.page_setup.orientation = ws_res.ORIENTATION_LANDSCAPE
+    ws_res.page_setup.fitToWidth = 1
 
     wb.save(buffer)
     buffer.seek(0)
