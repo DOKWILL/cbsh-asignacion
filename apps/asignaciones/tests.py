@@ -1111,7 +1111,7 @@ class AsignacionAcademicaTests(TestCase):
         esp_disp = [f[0] for f in r3.json()['data']['filas']]
         self.assertNotIn(self.aula1.nombre, esp_disp)
 
-        # 4. Chat: Consulta por profesor específico
+        # 4. Chat: Consulta por profesor específico (horario, horas y disponibilidad puntual)
         r4 = self.client.post(
             chat_url,
             data=json.dumps({'pregunta': 'Horario de Carlos Mendoza', 'periodo': '2027-1'}),
@@ -1120,6 +1120,95 @@ class AsignacionAcademicaTests(TestCase):
         self.assertEqual(r4.status_code, 200)
         self.assertIn('Carlos Mendoza', r4.json()['data']['titulo'])
         self.assertEqual(len(r4.json()['data']['filas']), 1)
+
+        r4_disp = self.client.post(
+            chat_url,
+            data=json.dumps({'pregunta': '¿Está disponible Carlos Mendoza el lunes de 8 a 10?', 'periodo': '2027-1'}),
+            content_type='application/json',
+        )
+        self.assertEqual(r4_disp.status_code, 200)
+        self.assertIn('NO está disponible', r4_disp.json()['data']['respuesta'])
+
+        r4_horas = self.client.post(
+            chat_url,
+            data=json.dumps({'pregunta': '¿Cuántas horas asignadas tiene Carlos Mendoza?', 'periodo': '2027-1'}),
+            content_type='application/json',
+        )
+        self.assertEqual(r4_horas.status_code, 200)
+        self.assertIn('Carlos Mendoza', r4_horas.json()['data']['titulo'])
+
+        # 4a. Chat: Horarios generales / por día / por franja / por aula específica / cumpleaños / funciones / programas / reportes
+        r_hor_gen = self.client.post(
+            chat_url,
+            data=json.dumps({'pregunta': 'Muéstrame los horarios del lunes', 'periodo': '2027-1'}),
+            content_type='application/json',
+        )
+        self.assertEqual(r_hor_gen.status_code, 200)
+        self.assertIn('Horarios Programados', r_hor_gen.json()['data']['titulo'])
+        self.assertEqual(len(r_hor_gen.json()['data']['filas']), 1)
+
+        r_hor_prof_clase = self.client.post(
+            chat_url,
+            data=json.dumps({'pregunta': '¿Qué profesores tienen clase el lunes de 8 a 10?', 'periodo': '2027-1'}),
+            content_type='application/json',
+        )
+        self.assertEqual(r_hor_prof_clase.status_code, 200)
+        self.assertIn('Horarios Programados', r_hor_prof_clase.json()['data']['titulo'])
+        self.assertEqual(len(r_hor_prof_clase.json()['data']['filas']), 1)
+
+        r_hor_aula = self.client.post(
+            chat_url,
+            data=json.dumps({'pregunta': 'Horario del Aula 101', 'periodo': '2027-1'}),
+            content_type='application/json',
+        )
+        self.assertEqual(r_hor_aula.status_code, 200)
+        self.assertIn('Horario de Aula 101', r_hor_aula.json()['data']['titulo'])
+        self.assertEqual(len(r_hor_aula.json()['data']['filas']), 1)
+
+        from datetime import date
+        self.prof1.fecha_cumpleanos = date(1985, 5, 14)
+        self.prof1.save(update_fields=['fecha_cumpleanos'])
+        r_cumple = self.client.post(
+            chat_url,
+            data=json.dumps({'pregunta': 'Cumpleaños de profesores en mayo', 'periodo': '2027-1'}),
+            content_type='application/json',
+        )
+        self.assertEqual(r_cumple.status_code, 200)
+        self.assertIn('Cumpleaños de Profesores', r_cumple.json()['data']['titulo'])
+        self.assertEqual(len(r_cumple.json()['data']['filas']), 1)
+
+        r_func = self.client.post(
+            chat_url,
+            data=json.dumps({'pregunta': 'Funciones adicionales', 'periodo': '2027-1'}),
+            content_type='application/json',
+        )
+        self.assertEqual(r_func.status_code, 200)
+        self.assertIn('Funciones Adicionales', r_func.json()['data']['titulo'])
+
+        r_dir = self.client.post(
+            chat_url,
+            data=json.dumps({'pregunta': 'Listado de profesores', 'periodo': '2027-1'}),
+            content_type='application/json',
+        )
+        self.assertEqual(r_dir.status_code, 200)
+        self.assertIn('Directorio de Profesores', r_dir.json()['data']['titulo'])
+        self.assertEqual(len(r_dir.json()['data']['filas']), 2)
+
+        r_prog = self.client.post(
+            chat_url,
+            data=json.dumps({'pregunta': '¿Qué programas hay?', 'periodo': '2027-1'}),
+            content_type='application/json',
+        )
+        self.assertEqual(r_prog.status_code, 200)
+        self.assertIn('Programas Académicos', r_prog.json()['data']['titulo'])
+
+        r_rep = self.client.post(
+            chat_url,
+            data=json.dumps({'pregunta': 'Descargar reportes en excel', 'periodo': '2027-1'}),
+            content_type='application/json',
+        )
+        self.assertEqual(r_rep.status_code, 200)
+        self.assertIn('Reportes y Descargas', r_rep.json()['data']['titulo'])
 
         # 4b. Verificar que JARVIS CBSH aparece y responde en TODOS los 5 roles
         for usr in [self.admin, self.coord_exactas, self.coord_naturales, self.coord_labs, self.asistente]:
