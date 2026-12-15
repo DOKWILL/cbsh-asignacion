@@ -308,10 +308,16 @@ document.addEventListener('DOMContentLoaded', function() {
         const cp = data.cruces_profesor || [];
         const ce = data.cruces_espacio || [];
         const errorJornada = data.jornada && data.jornada.error_regla;
-        if (cp.length === 0 && ce.length === 0 && !errorJornada) {
+        const errorDoctor = data.error_doctor_noche || '';
+        if (cp.length === 0 && ce.length === 0 && !errorJornada && !errorDoctor) {
             return null;
         }
         let html = `<div class="fw-bold mb-2"><i class="fas fa-exclamation-triangle me-2"></i>${prefijoBloque}¡RESTRICCIÓN O CRUCE DETECTADO EN TIEMPO REAL!</div>`;
+        if (errorDoctor) {
+            html += `<div class="p-2 mb-2 bg-white text-dark rounded border border-danger">
+                <span class="badge bg-danger me-1"><i class="fas fa-user-graduate me-1"></i>PROFESOR CON TÍTULO DE DOCTOR</span> ${errorDoctor}
+            </div>`;
+        }
         if (errorJornada) {
             html += `<div class="p-2 mb-2 bg-white text-dark rounded border border-danger">
                 <span class="badge bg-danger me-1">RESTRICCIÓN DE JORNADA</span> ${data.jornada.error_regla}
@@ -434,7 +440,7 @@ document.addEventListener('DOMContentLoaded', function() {
         }
 
         const params = new URLSearchParams({
-            profesor_id: activa ? profesor : '',
+            profesor_id: profesor,
             espacio_id: activa ? espacio : '',
             dia_semana: dia,
             hora_inicio: inicio,
@@ -448,11 +454,17 @@ document.addEventListener('DOMContentLoaded', function() {
             .then(data => {
                 renderJornadaEn(jornadaBox, data.jornada);
 
+                const prefijo = esCreacion ? 'Bloque 1 — ' : '';
+                if (data.error_doctor_noche) {
+                    const conflictoHtml = renderConflictosHtml(data, prefijo);
+                    box.className = 'alert alert-danger border-danger shadow-sm mb-3';
+                    box.innerHTML = conflictoHtml;
+                    return;
+                }
                 if (!activa || data.incompleto) {
                     box.className = 'd-none';
                     return;
                 }
-                const prefijo = esCreacion ? 'Bloque 1 — ' : '';
                 const conflictoHtml = renderConflictosHtml(data, prefijo);
                 if (conflictoHtml) {
                     box.className = data.error ? 'alert alert-warning border-warning mb-3' : 'alert alert-danger border-danger shadow-sm mb-3';
@@ -488,7 +500,7 @@ document.addEventListener('DOMContentLoaded', function() {
         }
 
         const params = new URLSearchParams({
-            profesor_id: activa ? profesor : '',
+            profesor_id: profesor,
             espacio_id: activa ? espacio : '',
             dia_semana: dia,
             hora_inicio: inicio,
@@ -500,6 +512,12 @@ document.addEventListener('DOMContentLoaded', function() {
             .then(r => r.json())
             .then(data => {
                 renderJornadaEn(jBox, data.jornada);
+                if (data.error_doctor_noche) {
+                    const conflictoHtml = renderConflictosHtml(data, `${numLabel} — `);
+                    cBox.className = 'alert alert-danger py-2 mt-2 mb-0 small';
+                    cBox.innerHTML = conflictoHtml;
+                    return;
+                }
                 if (!activa || data.incompleto) {
                     cBox.className = 'd-none';
                     return;
@@ -768,10 +786,14 @@ document.addEventListener('DOMContentLoaded', function() {
             return;
         }
         profMetaBox.className = 'mt-2 p-2 rounded border bg-light small text-dark';
+        const badgeDoctor = info.es_doctor
+            ? `<span class="badge bg-warning text-dark ms-1"><i class="fas fa-user-graduate me-1"></i>Título de Doctor(a) · No asignar en Noche</span>`
+            : `<span class="badge bg-light text-dark border ms-1">${info.nivel_formacion_label || ''}</span>`;
         profMetaBox.innerHTML = `
             <span class="badge bg-dark me-1"><i class="fas fa-id-card me-1"></i>${info.documento}</span>
             <span class="badge bg-primary me-1">${info.vinculacion}</span>
             <span class="badge bg-secondary">${info.area}</span>
+            ${badgeDoctor}
         `;
     }
 

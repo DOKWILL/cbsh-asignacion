@@ -1505,6 +1505,148 @@ class AsignacionAcademicaTests(TestCase):
         # Funciones adicionales de prof_nat siguen intactas porque no se marcó el checkbox opcional
         self.assertTrue(FuncionAdicional.objects.filter(profesor=prof_nat, periodo='2027-1').exists())
 
+    def test_profesor_doctor_no_puede_asignarse_en_la_noche(self):
+        import json
+
+        prof_doc = Profesor.objects.create(
+            nombres='VALENCIA RAMOS RICARDO',
+            identificacion='820001',
+            area=Profesor.AREA_CIENCIAS_EXACTAS,
+            nivel_formacion=Profesor.FORM_DOCTOR,
+            activo=True,
+        )
+        self.client.force_login(self.coord_exactas)
+        url_crear = reverse('asignaciones:crear')
+
+        # 1. Crear asignación en Noche (18:00-19:30) para profesor Doctor -> bloqueado con alerta de título de Doctor
+        resp_noche = self.client.post(url_crear, {
+            'materia': self.mat_calc.pk,
+            'grupo': 'G01',
+            'profesor': prof_doc.pk,
+            'espacio': self.aula1.pk,
+            'area_coordinacion': Asignacion.AREA_EXACTAS,
+            'periodo': '2027-1',
+            'dia_semana': 'lunes',
+            'hora_inicio': '18:00',
+            'hora_fin': '19:30',
+            'activa': True,
+        })
+        self.assertEqual(resp_noche.status_code, 200)
+        self.assertContains(resp_noche, 'título de Doctor')
+        self.assertEqual(Asignacion.objects.filter(profesor=prof_doc).count(), 0)
+
+        # 2. Horario que cruza después de las 18:00 (17:00-19:00) para Doctor -> también bloqueado
+        resp_cruce_noche = self.client.post(url_crear, {
+            'materia': self.mat_calc.pk,
+            'grupo': 'G01',
+            'profesor': prof_doc.pk,
+            'espacio': self.aula1.pk,
+            'area_coordinacion': Asignacion.AREA_EXACTAS,
+            'periodo': '2027-1',
+            'dia_semana': 'martes',
+            'hora_inicio': '17:00',
+            'hora_fin': '19:00',
+            'activa': True,
+        })
+        self.assertEqual(resp_cruce_noche.status_code, 200)
+        self.assertContains(resp_cruce_noche, 'título de Doctor')
+        self.assertEqual(Asignacion.objects.filter(profesor=prof_doc).count(), 0)
+
+        # 3. Multi-bloque: Bloque 1 en mañana y Bloque 2 en noche para Doctor -> rollback atómico (0 creados)
+        resp_multi = self.client.post(url_crear, {
+            'materia': self.mat_calc.pk,
+            'grupo': 'G01',
+            'profesor': prof_doc.pk,
+            'espacio': self.aula1.pk,
+            'area_coordinacion': Asignacion.AREA_EXACTAS,
+            'periodo': '2027-1',
+            'dia_semana': 'miercoles',
+            'hora_inicio': '08:00',
+            'hora_fin': '10:00',
+            'activa': True,
+            'extra_dia': ['miercoles'],
+            'extra_hora_inicio': ['18:00'],
+            'extra_hora_fin': ['19:30'],
+            'extra_espacio': [str(self.aula1.pk)],
+        })
+        self.assertEqual(resp_multi.status_code, 200)
+        self.assertContains(resp_multi, 'título de Doctor')
+        self.assertEqual(Asignacion.objects.filter(profesor=prof_doc).count(), 0)
+
+        # 4. Tarde terminando exactamente a las 18:00 (16:00-18:00) para Doctor -> SÍ permitido
+        resp_tarde = self.client.post(url_crear, {
+            'materia': self.mat_calc.pk,
+            'grupo': 'G01',
+            'profesor': prof_doc.pk,
+            'espacio': self.aula1.pk,
+            'area_coordinacion': Asignacion.AREA_EXACTAS,
+            'periodo': '2027-1',
+            'dia_semana': 'jueves',
+            'hora_inicio': '16:00',
+            'hora_fin': '18:00',
+            'activa': True,
+        })
+        self.assertEqual(resp_tarde.status_code, 302)
+        asig_ok = Asignacion.objects.get(profesor=prof_doc)
+
+        # 5. Editar esa asignación para pasarla a Noche -> bloqueado
+        resp_edit = self.client.post(reverse('asignaciones:editar', args=[asig_ok.pk]), {
+            'materia': self.mat_calc.pk,
+            'grupo': 'G01',
+            'profesor': prof_doc.pk,
+            'espacio': self.aula1.pk,
+            'area_coordinacion': Asignacion.AREA_EXACTAS,
+            'periodo': '2027-1',
+            'dia_semana': 'jueves',
+            'hora_inicio': '18:00',
+            'hora_fin': '19:30',
+            'activa': True,
+        })
+        self.assertEqual(resp_edit.status_code, 200)
+        self.assertContains(resp_edit, 'título de Doctor')
+
+        # 6. Profesor Magíster (prof1) en la noche -> SÍ permitido
+        resp_mag = self.client.post(url_crear, {
+            'materia': self.mat_calc.pk,
+            'grupo': 'G02',
+            'profesor': self.prof1.pk,
+            'espacio': self.aula1.pk,
+            'area_coordinacion': Asignacion.AREA_EXACTAS,
+            'periodo': '2027-1',
+            'dia_semana': 'lunes',
+            'hora_inicio': '18:00',
+            'hora_fin': '19:30',
+            'activa': True,
+        })
+        self.assertEqual(resp_mag.status_code, 302)
+
+        # 7. API AJAX en tiempo real retorna valido=False y error_doctor_noche
+        r_api = self.client.get(reverse('asignaciones:verificar_cruce_api'), {
+            'profesor_id': prof_doc.pk,
+            'dia_semana': 'lunes',
+            'hora_inicio': '18:00',
+            'hora_fin': '19:30',
+            'periodo': '2027-1',
+        })
+        self.assertEqual(r_api.status_code, 200)
+        data_api = r_api.json()
+        self.assertFalse(data_api['valido'])
+        self.assertIn('Doctor', data_api['error_doctor_noche'])
+
+        # 8. JARVIS excluye al profesor Doctor al consultar disponibilidad en la noche
+        r_jarvis = self.client.post(
+            reverse('dashboard:chat_api'),
+            data=json.dumps({
+                'pregunta': '¿A qué profesores se les puede asignar Cálculo el lunes de 6 a 8 de la noche?',
+                'periodo': '2027-1',
+            }),
+            content_type='application/json',
+        )
+        self.assertEqual(r_jarvis.status_code, 200)
+        nombres_noche = [f[0]['texto'] if isinstance(f[0], dict) else f[0] for f in r_jarvis.json()['data']['filas']]
+        self.assertNotIn(prof_doc.nombres, nombres_noche)
+        self.assertIn(self.prof2.nombres, nombres_noche)
+
 
 
 

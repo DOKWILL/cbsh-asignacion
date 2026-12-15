@@ -18,7 +18,7 @@ from django.db.models import Q
 
 from .models import Asignacion
 from .forms import AsignacionForm
-from .jornadas import JORNADAS_CATALOGO, JORNADA_FILTER_CHOICES, obtener_jornada_info
+from .jornadas import JORNADAS_CATALOGO, JORNADA_FILTER_CHOICES, obtener_jornada_info, validar_doctor_en_noche
 from .horario_importer import importar_horarios_pm_do_cib_fo14
 from apps.profesores.models import Profesor
 from apps.profesores.unificador import normalizar_nombre
@@ -370,6 +370,9 @@ def _profesores_meta_json():
             'documento': p.documento_completo,
             'area': p.get_area_display(),
             'vinculacion': p.get_tipo_vinculacion_display(),
+            'nivel_formacion': p.nivel_formacion,
+            'nivel_formacion_label': p.get_nivel_formacion_display(),
+            'es_doctor': p.nivel_formacion == Profesor.FORM_DOCTOR,
         }
     return json.dumps(data)
 
@@ -482,6 +485,11 @@ def asignacion_crear(request):
                 info_j = obtener_jornada_info(b_dia, b_hi, b_hf)
                 if info_j['error_regla']:
                     errores_bloques.append(f'Bloque {idx}: {info_j["error_regla"]}')
+                    continue
+
+                err_doc_b = validar_doctor_en_noche(cd['profesor'], b_hi, b_hf)
+                if err_doc_b:
+                    errores_bloques.append(f'Bloque {idx}: {err_doc_b}')
                     continue
 
                 esp_obj = None
@@ -867,13 +875,19 @@ def verificar_cruce_api(request):
 
     info_jornada = obtener_jornada_info(dia_semana, hora_inicio, hora_fin)
 
+    prof_obj = None
+    if profesor_id and str(profesor_id).isdigit():
+        prof_obj = Profesor.objects.filter(pk=int(profesor_id)).first()
+    error_doctor_noche = validar_doctor_en_noche(prof_obj, hora_inicio, hora_fin)
+
     if not (dia_semana and periodo):
         return JsonResponse({
-            'valido': info_jornada['es_valida'],
+            'valido': info_jornada['es_valida'] and not bool(error_doctor_noche),
             'incompleto': True,
             'cruces_profesor': [],
             'cruces_espacio': [],
             'jornada': info_jornada,
+            'error_doctor_noche': error_doctor_noche,
         })
 
     cruces = Asignacion.buscar_cruces_globales(
@@ -904,11 +918,12 @@ def verificar_cruce_api(request):
     ce = [serializar(c) for c in cruces['cruces_espacio']]
 
     return JsonResponse({
-        'valido': len(cp) == 0 and len(ce) == 0 and info_jornada['es_valida'],
+        'valido': len(cp) == 0 and len(ce) == 0 and info_jornada['es_valida'] and not bool(error_doctor_noche),
         'incompleto': False,
         'cruces_profesor': cp,
         'cruces_espacio': ce,
         'jornada': info_jornada,
+        'error_doctor_noche': error_doctor_noche,
     })
 
 

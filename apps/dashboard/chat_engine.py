@@ -29,6 +29,7 @@ from apps.profesores.unificador import normalizar_nombre, tokens_nombre
 from apps.materias.models import Materia, Programa
 from apps.espacios.models import EspacioFisico, Sede
 from apps.asignaciones.models import Asignacion
+from apps.asignaciones.jornadas import toca_franja_noche
 from apps.asignaciones.views import detectar_cruces_en_lista, DIAS_SEMANA_ORDEN
 from apps.funciones_adicionales.models import FuncionAdicional, ProyeccionAsignacion, MAX_HORAS_SEMANALES
 
@@ -138,9 +139,9 @@ def _extraer_rango_horario(texto_raw_norm):
     """Extrae (hora_inicio, hora_fin, descripcion, es_numerico) de frases como '8 a 10', '8:00 a 10:00', 'de 2 a 4 pm', 'a las 8', 'tarde', 'noche'."""
     m = re.search(
         r'(?:(?:DE|DESDE|ENTRE)\s+(?:LAS?\s+)?)?'
-        r'(?<!\d)(\d{1,2})(?::(\d{2}))?\s*(AM|PM)?'
+        r'(?<!\d)(\d{1,2})(?::(\d{2}))?(?:\s*(AM|PM))?'
         r'\s*(?:A\s+(?:LAS?\s+)?|Y\s+(?:LAS?\s+)?|HASTA\s+(?:LAS?\s+)?|-\s*)'
-        r'(\d{1,2})(?::(\d{2}))?(?!\d)\s*(AM|PM)?'
+        r'(\d{1,2})(?::(\d{2}))?(?!\d)(?:\s*(AM|PM))?'
         r'(?:\s+DE\s+LA\s+(MANANA|TARDE|NOCHE))?',
         texto_raw_norm,
     )
@@ -171,7 +172,7 @@ def _extraer_rango_horario(texto_raw_norm):
                 return hi, hf, f"{hi.strftime('%H:%M')} - {hf.strftime('%H:%M')}", True
 
     m_one = re.search(
-        r'\bA\s+LAS?\s+(?<!\d)(\d{1,2})(?::(\d{2}))?(?!\d)\s*(AM|PM)?(?:\s+DE\s+LA\s+(MANANA|TARDE|NOCHE))?\b',
+        r'\bA\s+LAS?\s+(?<!\d)(\d{1,2})(?::(\d{2}))?(?!\d)(?:\s*(AM|PM))?(?:\s+DE\s+LA\s+(MANANA|TARDE|NOCHE))?\b',
         texto_raw_norm,
     )
     if m_one:
@@ -791,7 +792,12 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
                 a for a in asigs_all
                 if a.dia_semana == dia_key and a.hora_inicio < h_fin and a.hora_fin > h_ini
             ]
-            if cruces_franja:
+            if consulta_disp_prof and prof_encontrado.nivel_formacion == Profesor.FORM_DOCTOR and toca_franja_noche(h_ini, h_fin):
+                mensaje_disp = (
+                    f"NO está disponible en la jornada Noche ({horario_lbl}): "
+                    f"el profesor tiene título de Doctor(a) y no está permitido asignarle cursos en la noche.\n"
+                )
+            elif cruces_franja:
                 c0 = cruces_franja[0]
                 mensaje_disp = (
                     f"NO está disponible el {dia_lbl} ({horario_lbl}): tiene clase de "
@@ -942,8 +948,15 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
                 return val_horas[0] <= val <= val_horas[1]
             return True
 
+        es_franja_noche = bool(h_ini and h_fin and toca_franja_noche(h_ini, h_fin))
+        doctores_excluidos_noche = 0
         disponibles = []
         for m in metricas:
+            # Regla institucional: profesores con título de Doctor(a) no pueden asignarse en jornada Noche
+            if es_franja_noche and m['profesor'].nivel_formacion == Profesor.FORM_DOCTOR:
+                doctores_excluidos_noche += 1
+                continue
+
             ocupado_en_franja = False
             if dia_key and h_ini and h_fin:
                 for a in m['asignaciones']:
@@ -1021,6 +1034,8 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
                 'No indicaste día ni horario; se muestran profesores disponibles ordenados de menor a mayor '
                 'horas de clase asignadas. Puedes precisar día y hora (ej: "el lunes de 8 a 10").'
             )
+        if doctores_excluidos_noche > 0:
+            nota_extra += f' Se excluyeron {doctores_excluidos_noche} profesor(es) con título de Doctor(a) por restricción de jornada Noche.'
         if len(disponibles) > 60:
             nota_extra = f'Mostrando los primeros 60 de {len(disponibles)} profesores disponibles. ' + nota_extra
 

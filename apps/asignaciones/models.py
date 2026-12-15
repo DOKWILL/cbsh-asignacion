@@ -10,7 +10,7 @@ from decimal import Decimal
 from django.db import models
 from django.core.exceptions import ValidationError
 
-from .jornadas import obtener_jornada_info
+from .jornadas import obtener_jornada_info, validar_doctor_en_noche
 
 
 class Asignacion(models.Model):
@@ -230,6 +230,11 @@ class Asignacion(models.Model):
             info_jornada = obtener_jornada_info(self.dia_semana, self.hora_inicio, self.hora_fin)
             if info_jornada['error_regla']:
                 raise ValidationError(info_jornada['error_regla'])
+
+        if self.profesor_id and self.hora_inicio and self.hora_fin:
+            error_doctor = validar_doctor_en_noche(self.profesor, self.hora_inicio, self.hora_fin)
+            if error_doctor:
+                raise ValidationError(error_doctor)
 
         if self.activa and self.dia_semana and self.hora_inicio and self.hora_fin and self.periodo:
             cruces = self.buscar_cruces_globales(

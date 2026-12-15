@@ -85,6 +85,29 @@ def _duracion_minutos(hora_inicio, hora_fin):
     return max(0, int((fin - ini).total_seconds() // 60))
 
 
+def toca_franja_noche(hora_inicio, hora_fin):
+    """Retorna True si el horario inicia o se extiende en la jornada Noche (después de las 18:00)."""
+    if not (hora_inicio and hora_fin) or hora_inicio >= hora_fin:
+        return False
+    return hora_inicio >= time(18, 0) or hora_fin > time(18, 0)
+
+
+def validar_doctor_en_noche(profesor, hora_inicio, hora_fin):
+    """
+    Regla institucional: un profesor con título de Doctor(a) no puede tener cursos
+    asignados en la jornada Noche (a partir de las 6:00 p.m.).
+    Retorna el mensaje de alerta si incumple la regla, o '' si es válido.
+    """
+    if not profesor or not toca_franja_noche(hora_inicio, hora_fin):
+        return ''
+    if getattr(profesor, 'nivel_formacion', '') == 'doctor':
+        return (
+            f'RESTRICCIÓN DE JORNADA NOCTURNA: El profesor "{profesor.nombres}" tiene título de Doctor(a) '
+            f'y no está permitido asignarle cursos en la jornada Noche (a partir de las 6:00 p.m.).'
+        )
+    return ''
+
+
 def obtener_jornada_info(dia_semana, hora_inicio, hora_fin):
     """
     Determina la Jornada y Particularidad correspondiente según el día y rango horario.
