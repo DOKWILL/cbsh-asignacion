@@ -1028,6 +1028,79 @@ class AsignacionAcademicaTests(TestCase):
         self.assertIn(self.prof2.nombres, nombres_disp)
         self.assertNotIn(self.prof1.nombres, nombres_disp)
 
+        # 2b. Chat: "¿A qué profesores se les puede asignar Cálculo Integral el lunes de 8:00 a 10:00?"
+        # Debe mostrar los profesores disponibles en esa franja con sus horas asignadas (incluso si ya completan 40h
+        # con Otras Actividades), ordenados de menor a mayor horas asignadas, y NO mostrar a prof1 (ocupado en esa
+        # franja) ni el listado de asignaciones de cursos con denominación similar.
+        prof3 = Profesor.objects.create(
+            nombres='TORRES RAMIREZ LAURA',
+            identificacion='99887766',
+            area=Profesor.AREA_CIENCIAS_EXACTAS,
+            especialidad='Matemáticas',
+            activo=True,
+        )
+        Asignacion.objects.create(
+            materia=self.mat_bio,
+            profesor=prof3,
+            espacio=self.lab1,
+            area_coordinacion=Asignacion.AREA_NATURALES,
+            periodo='2027-1',
+            grupo='T01',
+            dia_semana='martes',
+            hora_inicio=time(14, 0),
+            hora_fin=time(16, 0),
+        )
+        FuncionAdicional.objects.create(
+            profesor=prof3,
+            periodo='2027-1',
+            horas_otras_actividades=Decimal('38.00'),
+            descripcion_actividad='- TUTORIA (38 h)',
+        )
+        r2b = self.client.post(
+            chat_url,
+            data=json.dumps({
+                'pregunta': '¿A qué profesores se les puede asignar Cálculo Integral el lunes de 8:00 a 10:00?',
+                'periodo': '2027-1',
+            }),
+            content_type='application/json',
+        )
+        self.assertEqual(r2b.status_code, 200)
+        d2b = r2b.json()['data']
+        self.assertIn('Profesores Disponibles', d2b['titulo'])
+        self.assertIn('Horas Asignadas', d2b['columnas'])
+        nombres_2b = [f[0]['texto'] if isinstance(f[0], dict) else f[0] for f in d2b['filas']]
+        horas_2b = [f[2] for f in d2b['filas']]
+        self.assertNotIn(self.prof1.nombres, nombres_2b)
+        self.assertIn(self.prof2.nombres, nombres_2b)
+        self.assertIn(prof3.nombres, nombres_2b)
+        # Ordenado de menor a mayor horas asignadas: prof2 (0 h) antes que prof3 (2 h)
+        self.assertLess(nombres_2b.index(self.prof2.nombres), nombres_2b.index(prof3.nombres))
+        self.assertEqual(horas_2b[nombres_2b.index(self.prof2.nombres)], '0 h')
+        self.assertEqual(horas_2b[nombres_2b.index(prof3.nombres)], '2 h')
+
+        # 2c. Chat: Curso con palabra "Laboratorio" en el nombre + horario "de 2 a 4 de la tarde" (14:00-16:00)
+        # No debe enrutar a espacios físicos y debe excluir a prof3 (ocupado martes 14:00-16:00)
+        r2c = self.client.post(
+            chat_url,
+            data=json.dumps({
+                'pregunta': '¿A qué profesor le puedo asignar Laboratorio de Biología el martes de 2 a 4 de la tarde?',
+                'periodo': '2027-1',
+            }),
+            content_type='application/json',
+        )
+        self.assertEqual(r2c.status_code, 200)
+        d2c = r2c.json()['data']
+        self.assertIn('Profesores Disponibles', d2c['titulo'])
+        nombres_2c = [f[0]['texto'] if isinstance(f[0], dict) else f[0] for f in d2c['filas']]
+        self.assertNotIn(prof3.nombres, nombres_2c)
+        self.assertIn(self.prof1.nombres, nombres_2c)
+        self.assertIn(self.prof2.nombres, nombres_2c)
+
+        # Limpiar prof3 para no alterar el conteo de hojas del Excel en el paso 5
+        prof3.asignaciones.all().delete()
+        FuncionAdicional.objects.filter(profesor=prof3).delete()
+        prof3.delete()
+
         # 3. Chat: Aulas disponibles lunes de 8 a 10 (aula1 ocupada, lab1 libre)
         r3 = self.client.post(
             chat_url,

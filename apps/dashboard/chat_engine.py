@@ -12,6 +12,7 @@ sin depender de APIs externas) para responder preguntas sobre:
 - Resumen general y KPIs del periodo
 """
 import re
+import unicodedata
 from datetime import date, time
 from decimal import Decimal
 
@@ -53,61 +54,109 @@ def _fmt_dec(val):
     return str(int(v)) if v == int(v) else f"{v:.2f}"
 
 
-def _extraer_periodo(texto_norm, periodo_default):
-    m = re.search(r'\b(20\d{2}\s*-\s*[12])\b', texto_norm)
+def _normalizar_consulta(texto):
+    """Normaliza a MAYÚSCULAS sin tildes preservando :, -, <, >, =, . para horas, periodos y operadores."""
+    if not texto:
+        return ''
+    s = unicodedata.normalize('NFKD', str(texto).strip())
+    s = ''.join(ch for ch in s if not unicodedata.combining(ch))
+    s = s.upper()
+    s = re.sub(r'\bA\s*\.\s*M\.?\b', 'AM', s)
+    s = re.sub(r'\bP\s*\.\s*M\.?\b', 'PM', s)
+    s = re.sub(r'\bMEDIO\s+DIA\b', 'MEDIODIA', s)
+    return re.sub(r'\s+', ' ', s).strip()
+
+
+def _extraer_periodo(texto_raw_norm, periodo_default):
+    m = re.search(r'\b(20\d{2}\s*-\s*[12])\b', texto_raw_norm)
     if m:
         return m.group(1).replace(' ', '')
-    if 'TODOS LOS PERIODOS' in texto_norm or 'HISTORICO' in texto_norm:
+    if 'TODOS LOS PERIODOS' in texto_raw_norm or 'HISTORICO' in texto_raw_norm:
         return ''
     return periodo_default
 
 
-def _extraer_dia(texto_norm):
+def _extraer_dia(texto_norm, tiene_hora_numerica=False):
     if re.search(r'\bHOY\b', texto_norm):
         return WEEKDAY_TO_DIA[date.today().weekday()]
     for clave, par in DIAS_TEXTO.items():
         if re.search(rf'\b{clave}\b', texto_norm):
             return par
+    # "mañana de 8 a 10" (sin "en la / de la / por la / jornada") -> día de mañana
+    if (
+        tiene_hora_numerica
+        and re.search(r'\bMANANA\b', texto_norm)
+        and not re.search(r'\b(?:LA|JORNADA)\s+MANANA\b', texto_norm)
+    ):
+        return WEEKDAY_TO_DIA[(date.today().weekday() + 1) % 7]
     return None, None
 
 
-def _extraer_rango_horario(texto_norm):
-    """Extrae (hora_inicio, hora_fin, descripcion) de frases como '8 a 10', '14:00-17:00', 'mañana', 'tarde', 'noche'."""
+def _extraer_rango_horario(texto_raw_norm):
+    """Extrae (hora_inicio, hora_fin, descripcion, es_numerico) de frases como '8 a 10', '8:00 a 10:00', 'de 2 a 4 pm', 'a las 8', 'tarde', 'noche'."""
     m = re.search(
-        r'(?:DE\s+|ENTRE\s+)?(\d{1,2})(?::(\d{2}))?\s*(AM|PM)?\s*(?:A|Y|-|HASTA)\s*(\d{1,2})(?::(\d{2}))?\s*(AM|PM)?',
-        texto_norm,
+        r'(?:(?:DE|DESDE|ENTRE)\s+(?:LAS?\s+)?)?'
+        r'(?<!\d)(\d{1,2})(?::(\d{2}))?\s*(AM|PM)?'
+        r'\s*(?:A\s+(?:LAS?\s+)?|Y\s+(?:LAS?\s+)?|HASTA\s+(?:LAS?\s+)?|-\s*)'
+        r'(\d{1,2})(?::(\d{2}))?(?!\d)\s*(AM|PM)?'
+        r'(?:\s+DE\s+LA\s+(MANANA|TARDE|NOCHE))?',
+        texto_raw_norm,
     )
     if m:
         # Evitar confundir "entre 10 y 20 horas" o "capacidad entre 20 y 40" con un horario
-        despues = texto_norm[m.end():m.end() + 18]
-        antes = texto_norm[max(0, m.start() - 20):m.start()]
-        if not re.search(r'\b(HORA|HORAS|ESTUDIANTE|PERSONA|CAPACIDAD|CREDITO)\b', despues) and not re.search(
-            r'\b(CAPACIDAD|ESTUDIANTES|HORAS)\b', antes
+        despues = texto_raw_norm[m.end():m.end() + 20]
+        antes = texto_raw_norm[max(0, m.start() - 22):m.start()]
+        if not re.search(r'\b(HORA|HORAS|ESTUDIANTE|PERSONA|CAPACIDAD|CREDITO|SEMESTRE|MALLA)\b', despues) and not re.search(
+            r'\b(CAPACIDAD|ESTUDIANTES|HORAS|CARGA|CREDITOS|MALLA)\b', antes
         ):
             h1, m1, suf1 = int(m.group(1)), int(m.group(2) or 0), (m.group(3) or '')
             h2, m2, suf2 = int(m.group(4)), int(m.group(5) or 0), (m.group(6) or '')
-            if suf1 == 'PM' and 1 <= h1 <= 11:
+            parte_dia = m.group(7) or ''
+
+            # Propagar sufijo PM / tarde / noche (ej. "de 2 a 4 pm", "de 6 a 8 de la noche")
+            es_pm_global = (parte_dia in ('TARDE', 'NOCHE')) or (not suf1 and suf2 == 'PM')
+            if (suf1 == 'PM' or es_pm_global) and 1 <= h1 <= 11:
                 h1 += 12
-            if suf2 == 'PM' and 1 <= h2 <= 11:
+            if (suf2 == 'PM' or parte_dia in ('TARDE', 'NOCHE')) and 1 <= h2 <= 11:
                 h2 += 12
-            elif not suf1 and not suf2 and 1 <= h1 <= 5 and 1 <= h2 <= 9 and h1 < h2:
-                # Ej: "de 2 a 4" -> tarde (14:00-16:00)
-                h1 += 12
-                h2 += 12
+            elif not suf1 and not suf2 and not parte_dia:
+                if 1 <= h1 <= 5 and 1 <= h2 <= 9 and h1 < h2:
+                    # Ej: "de 2 a 4" -> tarde (14:00-16:00)
+                    h1 += 12
+                    h2 += 12
+                elif 10 <= h1 <= 12 and 1 <= h2 <= 6:
+                    # Ej: "de 12 a 2" o "de 11 a 1" -> 12:00-14:00 / 11:00-13:00
+                    h2 += 12
+
             if 6 <= h1 <= 22 and 6 <= h2 <= 23 and 0 <= m1 <= 59 and 0 <= m2 <= 59 and (h1, m1) < (h2, m2):
                 hi, hf = time(h1, m1), time(h2, m2)
-                return hi, hf, f"{hi.strftime('%H:%M')} - {hf.strftime('%H:%M')}"
+                return hi, hf, f"{hi.strftime('%H:%M')} - {hf.strftime('%H:%M')}", True
 
-    if re.search(r'\bMANANA\b', texto_norm):
-        return time(7, 0), time(12, 0), 'Mañana (07:00 - 12:00)'
-    if re.search(r'\bMEDIODIA\b', texto_norm):
-        return time(12, 0), time(14, 0), 'Mediodía (12:00 - 14:00)'
-    if re.search(r'\bTARDE\b', texto_norm):
-        return time(14, 0), time(18, 0), 'Tarde (14:00 - 18:00)'
-    if re.search(r'\bNOCHE\b|\bNOCTURN', texto_norm):
-        return time(18, 0), time(21, 0), 'Noche (18:00 - 21:00)'
+    # Hora puntual única: "a las 8", "a las 8:00", "a las 2 de la tarde", "a las 7 de la noche"
+    m_one = re.search(
+        r'\bA\s+LAS?\s+(?<!\d)(\d{1,2})(?::(\d{2}))?(?!\d)\s*(AM|PM)?(?:\s+DE\s+LA\s+(MANANA|TARDE|NOCHE))?\b',
+        texto_raw_norm,
+    )
+    if m_one:
+        h1, m1, suf1, parte_dia = int(m_one.group(1)), int(m_one.group(2) or 0), (m_one.group(3) or ''), (m_one.group(4) or '')
+        if (suf1 == 'PM' or parte_dia in ('TARDE', 'NOCHE')) and 1 <= h1 <= 11:
+            h1 += 12
+        elif not suf1 and not parte_dia and 1 <= h1 <= 5:
+            h1 += 12
+        if 6 <= h1 <= 21 and 0 <= m1 <= 59:
+            hi, hf = time(h1, m1), time(h1 + 1, m1)
+            return hi, hf, f"{hi.strftime('%H:%M')} - {hf.strftime('%H:%M')}", True
 
-    return None, None, ''
+    if re.search(r'\b(?:EN\s+LA\s+|DE\s+LA\s+|POR\s+LA\s+|JORNADA\s+)?MANANA\b', texto_raw_norm):
+        return time(6, 0), time(12, 0), 'Mañana (06:00 - 12:00)', False
+    if re.search(r'\bMEDIODIA\b', texto_raw_norm):
+        return time(12, 0), time(14, 0), 'Mediodía (12:00 - 14:00)', False
+    if re.search(r'\bTARDE\b', texto_raw_norm):
+        return time(14, 0), time(18, 0), 'Tarde (14:00 - 18:00)', False
+    if re.search(r'\bNOCHE\b|\bNOCTURN', texto_raw_norm):
+        return time(18, 0), time(22, 0), 'Noche (18:00 - 22:00)', False
+
+    return None, None, '', False
 
 
 def _extraer_area_profesor(texto_norm):
@@ -140,44 +189,51 @@ def _extraer_vinculacion(texto_norm):
     return '', ''
 
 
-def _extraer_filtro_horas(texto_norm):
+def _extraer_filtro_horas(texto_raw_norm):
     """Detecta comparadores numéricos de horas: ('lt', 24), ('lte', 24), ('gt', 20), ('between', (10, 20)), ('eq', 40), ('zero', 0)."""
-    m_bet = re.search(r'ENTRE\s+(\d+(?:\.\d+)?)\s+Y\s+(\d+(?:\.\d+)?)', texto_norm)
+    m_bet = re.search(r'ENTRE\s+(\d+(?:\.\d+)?)\s+Y\s+(\d+(?:\.\d+)?)\s*(?:HORAS|HORA|H\b)', texto_raw_norm)
+    if not m_bet and re.search(r'\b(?:HORAS|CARGA)\b', texto_raw_norm):
+        m_bet_alt = re.search(r'(?:HORAS|CARGA)\s+(?:DE\s+)?ENTRE\s+(\d+(?:\.\d+)?)\s+Y\s+(\d+(?:\.\d+)?)', texto_raw_norm)
+        m_bet = m_bet_alt
     if m_bet:
         return 'between', (Decimal(m_bet.group(1)), Decimal(m_bet.group(2)))
 
     m_lte = re.search(
-        r'(?:MENOR(?:ES)?\s+O\s+IGUAL(?:ES)?\s+A|INFERIOR(?:ES)?\s+O\s+IGUAL(?:ES)?\s+A|HASTA|MAXIMO|COMO\s+MAXIMO|<=)\s*(\d+(?:\.\d+)?)',
-        texto_norm,
+        r'(?:MENOR(?:ES)?\s+O\s+IGUAL(?:ES)?\s+A|INFERIOR(?:ES)?\s+O\s+IGUAL(?:ES)?\s+A|MAXIMO|COMO\s+MAXIMO|<=)\s*(\d+(?:\.\d+)?)',
+        texto_raw_norm,
     )
+    if not m_lte:
+        m_lte = re.search(r'HASTA\s+(\d+(?:\.\d+)?)\s*(?:HORAS|HORA|H\b)', texto_raw_norm)
     if m_lte:
         return 'lte', Decimal(m_lte.group(1))
 
     m_lt = re.search(
         r'(?:MENOS\s+DE|MENOR(?:ES)?\s+(?:A|DE|QUE)|INFERIOR(?:ES)?\s+(?:A|DE|QUE)|POR\s+DEBAJO\s+DE|DEBAJO\s+DE|<)\s*(\d+(?:\.\d+)?)',
-        texto_norm,
+        texto_raw_norm,
     )
     if m_lt:
         return 'lt', Decimal(m_lt.group(1))
 
     m_gte = re.search(
-        r'(?:MAYOR(?:ES)?\s+O\s+IGUAL(?:ES)?\s+A|MINIMO|AL\s+MENOS|DESDE|>=)\s*(\d+(?:\.\d+)?)',
-        texto_norm,
+        r'(?:MAYOR(?:ES)?\s+O\s+IGUAL(?:ES)?\s+A|MINIMO|AL\s+MENOS|>=)\s*(\d+(?:\.\d+)?)',
+        texto_raw_norm,
     )
+    if not m_gte:
+        m_gte = re.search(r'DESDE\s+(\d+(?:\.\d+)?)\s*(?:HORAS|HORA|H\b)', texto_raw_norm)
     if m_gte:
         return 'gte', Decimal(m_gte.group(1))
 
     m_gt = re.search(
         r'(?:MAS\s+DE|MAYOR(?:ES)?\s+(?:A|DE|QUE)|SUPERIOR(?:ES)?\s+(?:A|DE|QUE)|POR\s+ENCIMA\s+DE|ENCIMA\s+DE|>)\s*(\d+(?:\.\d+)?)',
-        texto_norm,
+        texto_raw_norm,
     )
     if m_gt:
         return 'gt', Decimal(m_gt.group(1))
 
-    if re.search(r'SIN\s+(?:ASIGNACION|CLASE|CURSOS|HORAS)|CERO\s+HORAS|\b0\s+HORAS\b', texto_norm):
+    if re.search(r'SIN\s+(?:ASIGNACION|ASIGNACIONES|CURSOS|HORAS)|CERO\s+HORAS|\b0\s+HORAS\b', texto_raw_norm):
         return 'zero', Decimal('0')
 
-    m_eq = re.search(r'(?:CON|IGUAL\s+A|TIENEN|TENGAN)\s+(\d+(?:\.\d+)?)\s*(?:HORAS|H\b)', texto_norm)
+    m_eq = re.search(r'(?:CON|IGUAL\s+A|TIENEN|TENGAN)\s+(\d+(?:\.\d+)?)\s*(?:HORAS|H\b)', texto_raw_norm)
     if m_eq:
         return 'eq', Decimal(m_eq.group(1))
 
@@ -298,12 +354,18 @@ def _buscar_cursos_en_pregunta(texto_norm):
 
     # 2. Por palabras clave del nombre del curso
     ruido = {
-        'PROFESOR', 'PROFESORES', 'DOCENTE', 'HORARIO', 'HORARIOS', 'HORA', 'HORAS', 'CURSO', 'CURSOS',
-        'CLASE', 'CLASES', 'DISPONIBLE', 'DISPONIBLES', 'DISPONIBILIDAD', 'PUEDE', 'PUEDEN', 'DAR', 'DICTAR',
-        'ORIENTA', 'ORIENTAN', 'ASIGNACION', 'ASIGNACIONES', 'QUE', 'QUIEN', 'QUIENES', 'CUAL', 'CUALES',
-        'TIENE', 'TIENEN', 'PARA', 'CON', 'SIN', 'POR', 'LUNES', 'MARTES', 'MIERCOLES', 'JUEVES',
-        'VIERNES', 'SABADO', 'MANANA', 'TARDE', 'NOCHE', 'AULA', 'SALON', 'LABORATORIO', 'PERIODO',
-        'PROGRAMA', 'MALLA', 'SEMESTRE', 'MUESTRA', 'LISTA', 'LISTADO', 'QUIERO', 'SABER', 'VER',
+        'PROFESOR', 'PROFESORES', 'DOCENTE', 'DOCENTES', 'HORARIO', 'HORARIOS', 'HORA', 'HORAS',
+        'CURSO', 'CURSOS', 'MATERIA', 'MATERIAS', 'CLASE', 'CLASES', 'DISPONIBLE', 'DISPONIBLES',
+        'DISPONIBILIDAD', 'PUEDE', 'PUEDEN', 'PUEDO', 'PUEDA', 'PUEDAN', 'DAR', 'DICTAR', 'ORIENTA',
+        'ORIENTAN', 'ORIENTAR', 'IMPARTIR', 'CUBRIR', 'TOMAR', 'ASUMIR', 'RECIBIR', 'ASIGNAR',
+        'ASIGNARLE', 'ASIGNARLES', 'ASIGNADO', 'ASIGNADA', 'ASIGNADOS', 'ASIGNADAS', 'ASIGNACION',
+        'ASIGNACIONES', 'QUE', 'QUIEN', 'QUIENES', 'CUAL', 'CUALES', 'TIENE', 'TIENEN', 'ESTA',
+        'ESTAN', 'PARA', 'CON', 'SIN', 'POR', 'LUNES', 'MARTES', 'MIERCOLES', 'JUEVES', 'VIERNES',
+        'SABADO', 'DOMINGO', 'MANANA', 'MEDIODIA', 'TARDE', 'NOCHE', 'AULA', 'AULAS', 'SALON',
+        'SALONES', 'PERIODO', 'PROGRAMA', 'MALLA', 'SEMESTRE', 'MUESTRA', 'MOSTRAR', 'LISTA',
+        'LISTADO', 'QUIERO', 'SABER', 'VER', 'BUSCO', 'NECESITO', 'HASTA', 'MOMENTO', 'CANTIDAD',
+        'LIBRE', 'LIBRES', 'FRANJA', 'SEMANA', 'CUPO', 'ACTUAL', 'ACTUALMENTE', 'MENOS', 'MENOR',
+        'MENORES', 'INFERIOR', 'INFERIORES', 'MAYOR', 'MAYORES', 'SUPERIOR', 'SUPERIORES',
     }
     q_toks = [t for t in tokens_nombre(texto_norm) if t not in ruido and len(t) >= 4]
     if not q_toks:
@@ -312,13 +374,16 @@ def _buscar_cursos_en_pregunta(texto_norm):
     matches = []
     for m in Materia.objects.select_related('programa').filter(activo=True):
         m_norm = normalizar_nombre(m.nombre)
-        if any(t in m_norm for t in q_toks):
-            score = sum(1 for t in q_toks if t in m_norm)
-            matches.append((score, m))
+        m_toks = set(tokens_nombre(m.nombre))
+        exact_hits = sum(1 for t in q_toks if t in m_toks)
+        sub_hits = sum(1 for t in q_toks if t in m_norm)
+        if exact_hits > 0 or sub_hits > 0:
+            matches.append((exact_hits, sub_hits, -len(m_toks), m))
     if not matches:
         return []
-    max_sc = max(s for s, _ in matches)
-    return [m for s, m in matches if s == max_sc][:15]
+    best_key = max((e, s) for e, s, _, _ in matches)
+    matches.sort(key=lambda x: (x[0], x[1], x[2]), reverse=True)
+    return [m for e, s, _, m in matches if (e, s) == best_key][:15]
 
 
 def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
@@ -350,14 +415,42 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
             'nota': '',
         }
 
+    q_raw_norm = _normalizar_consulta(pregunta)
     q_norm = normalizar_nombre(pregunta)
-    periodo = _extraer_periodo(q_norm, periodo_base)
+    periodo = _extraer_periodo(q_raw_norm, periodo_base)
     periodo_lbl = periodo or 'Todos los periodos'
-    dia_key, dia_lbl = _extraer_dia(q_norm)
-    h_ini, h_fin, horario_lbl = _extraer_rango_horario(q_norm)
+    h_ini, h_fin, horario_lbl, tiene_hora_num = _extraer_rango_horario(q_raw_norm)
+    dia_key, dia_lbl = _extraer_dia(q_norm, tiene_hora_numerica=tiene_hora_num)
     area_cod, area_lbl = _extraer_area_profesor(q_norm)
     vinc_cod, vinc_lbl = _extraer_vinculacion(q_norm)
-    op_horas, val_horas = _extraer_filtro_horas(q_norm)
+    op_horas, val_horas = _extraer_filtro_horas(q_raw_norm)
+
+    # Detectar intención explícita de buscar profesores disponibles para asignar/dictar un curso o cubrir una franja
+    es_por_asignar_espacio = bool(
+        re.search(r'SIN\s+(?:AULA|SALON|ESPACIO)|POR\s+ASIGNAR|ASIGNAR\s+(?:UN\s+|EL\s+)?(?:AULA|SALON|ESPACIO)', q_norm)
+    )
+    menciona_profesor = bool(re.search(r'\b(PROFESOR|PROFESORES|DOCENTE|DOCENTES)\b', q_norm))
+    pide_profesores_asignar = (not es_por_asignar_espacio) and bool(
+        re.search(
+            r'(?:'
+            r'SE\s+LES?\s+PUED[AE]\s+ASIGNAR|'
+            r'SE\s+PUED[AE]\s+ASIGNAR|'
+            r'PUED[AEO]N?\s+(?:DAR|DICTAR|ORIENTAR|ASUMIR|ASIGNAR|ASIGNARLE|ASIGNARLES|IMPARTIR|CUBRIR|TOMAR|RECIBIR)|'
+            r'\bASIGNAR(?:LE|LES)\b|'
+            r'(?:PARA|A\s+QUIEN(?:ES)?|A\s+QUE\s+(?:PROFESOR(?:ES)?|DOCENTE(?:S)?))\s+(?:SE\s+LES?\s+PUED[AE]\s+|LE\s+PUED[EO]\s+|LES\s+PUED[EO]\s+|PUED[EO]\s+)?ASIGNAR|'
+            r'ASIGNAR\s+(?:UN\s+|EL\s+|LA\s+|ESTE\s+)?(?:CURSO|CLASE|MATERIA|BLOQUE)\b|'
+            r'DISPONIBILIDAD\s+(?:DE\s+(?:PROFESOR|DOCENTE)|PARA\s+(?:DAR|DICTAR|ORIENTAR|ASIGNAR|IMPARTIR|CUBRIR|UN\s+CURSO|EL\s+CURSO))|'
+            r'(?:PROFESOR(?:ES)?|DOCENTE(?:S)?)\s+(?:CON\s+DISPONIBILIDAD|DISPONIBLE(?:S)?|LIBRE(?:S)?|SIN\s+CLASE|PARA\s+(?:DAR|DICTAR|ORIENTAR|ASIGNAR|IMPARTIR|CUBRIR|UN\s+CURSO|EL\s+CURSO))|'
+            r'(?:QUIEN|QUIENES)\s+(?:PUEDE|PUEDEN|ESTA|ESTAN|TIENE|TIENEN)\s+(?:DISPONIB|LIBRE|DAR|DICTAR|ORIENTAR|ASIGNAR|ASUMIR|CUBRIR|IMPARTIR|TOMAR)|'
+            r'(?:BUSCO|NECESITO|SUGIERE|RECOMIENDA)\s+(?:UN\s+|UNA\s+)?(?:PROFESOR|DOCENTE)'
+            r')',
+            q_norm,
+        )
+    )
+    # También si pregunta por profesores + día y horario concretos (sin preguntar por aulas o cruces)
+    if not pide_profesores_asignar and not es_por_asignar_espacio and menciona_profesor and dia_key and h_ini and h_fin:
+        if not re.search(r'\b(CRUCE|CRUCES|AULA|SALON|ESPACIO)\b', q_norm):
+            pide_profesores_asignar = True
 
     # =========================================================================
     # 1. CRUCES DE HORARIO
@@ -396,7 +489,10 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
     # =========================================================================
     # 2. CLASES SIN AULA / POR ASIGNAR
     # =========================================================================
-    if re.search(r'SIN\s+(?:AULA|SALON|ESPACIO)|POR\s+ASIGNAR|PENDIENTE(?:S)?\s+(?:DE\s+)?(?:AULA|SALON)', q_norm):
+    if (
+        re.search(r'SIN\s+(?:AULA|SALON|ESPACIO)|POR\s+ASIGNAR|PENDIENTE(?:S)?\s+(?:DE\s+)?(?:AULA|SALON)', q_norm)
+        and not pide_profesores_asignar
+    ):
         qs = Asignacion.objects.filter(activa=True, espacio__isnull=True).select_related('profesor', 'materia')
         if periodo:
             qs = qs.filter(periodo=periodo)
@@ -459,7 +555,7 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
     # 4. DISPONIBILIDAD DE AULAS Y LABORATORIOS
     # =========================================================================
     habla_de_espacios = bool(re.search(r'\b(AULA|AULAS|SALON|SALONES|LABORATORIO|LABORATORIOS|LAB|LABS|ESPACIO|ESPACIOS)\b', q_norm))
-    if habla_de_espacios and not re.search(r'\bHORAS\s+AULA\b', q_norm):
+    if habla_de_espacios and not re.search(r'\bHORAS\s+AULA\b', q_norm) and not pide_profesores_asignar:
         espacios_qs = EspacioFisico.objects.filter(activo=True).select_related('sede').order_by('sede__nombre', 'tipo', 'nombre')
         if re.search(r'\bLABORATORIO|\bLABS?\b', q_norm) and not re.search(r'\bAULA|\bSALON', q_norm):
             espacios_qs = espacios_qs.filter(tipo=EspacioFisico.TIPO_LABORATORIO)
@@ -530,7 +626,11 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
         op_horas is not None
         or re.search(r'CARGA\s+HORARIA|CANTIDAD\s+DE\s+HORA|HORAS\s+ASIGNADAS|RANKING\s+DE\s+HORAS', q_norm)
     )
-    if pide_listado_horas and not re.search(r'DISPONIBIL|PUEDE(?:N)?\s+(?:DAR|DICTAR)|LIBRE(?:S)?\s+EL', q_norm):
+    if (
+        pide_listado_horas
+        and not pide_profesores_asignar
+        and not re.search(r'DISPONIBIL|DISPONIBLE|LIBRE(?:S)?|PUEDE(?:N)?\s+(?:DAR|DICTAR|ORIENTAR|ASIGNAR|IMPARTIR|CUBRIR|TOMAR)', q_norm)
+    ):
         metricas = _cargar_metricas_profesores(periodo, area=area_cod, vinculacion=vinc_cod)
 
         # Determinar qué columna de horas comparar (por defecto: horas de clase asignadas)
@@ -604,20 +704,42 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
         }
 
     # =========================================================================
-    # 6. DISPONIBILIDAD DE PROFESORES (PARA DAR UN CURSO O EN UN HORARIO)
+    # 6. DISPONIBILIDAD DE PROFESORES (PARA ASIGNAR UN CURSO O EN UN HORARIO)
     # =========================================================================
-    if re.search(r'DISPONIBIL|DISPONIBLE|LIBRE(?:S)?|PUEDE(?:N)?\s+(?:DAR|DICTAR|ORIENTAR|ASUMIR)|QUIEN\s+PUEDE|CUPO', q_norm):
+    if pide_profesores_asignar or re.search(r'DISPONIBIL|DISPONIBLE|LIBRE(?:S)?|QUIEN(?:ES)?\s+PUEDE|CUPO', q_norm):
         metricas = _cargar_metricas_profesores(periodo, area=area_cod, vinculacion=vinc_cod)
         cursos_rel = _buscar_cursos_en_pregunta(q_norm)
-        cursos_rel_ids = {c.pk for c in cursos_rel}
 
-        # ¿Pidió un mínimo de horas libres (ej. "para dar un curso de 3 horas")?
-        m_req = re.search(r'(?:DE|REQUIERE|CON)\s+(\d+(?:\.\d+)?)\s*(?:HORAS|HORA|H\b)', q_norm)
-        horas_req = Decimal(m_req.group(1)) if m_req else Decimal('0.01')
+        # ¿Pidió una intensidad mínima explícita (ej. "para dar un curso de 3 horas")?
+        m_req = re.search(r'(?:CURSO|CLASE|MATERIA|BLOQUE)\s+DE\s+(\d+(?:\.\d+)?)\s*(?:HORAS|HORA|H\b)', q_raw_norm)
+        if not m_req:
+            m_req = re.search(r'(?:REQUIERE|MINIMO|AL\s+MENOS)\s+(\d+(?:\.\d+)?)\s*(?:HORAS|HORA|H\b)', q_raw_norm)
+        horas_req = Decimal(m_req.group(1)) if m_req else Decimal('0.00')
+
+        # Si también indicó un filtro de carga horaria (ej. "disponibles el lunes de 8 a 10 con menos de 24 horas")
+        def _cumple_filtro_horas_disp(m_item):
+            if op_horas is None:
+                return True
+            val = m_item['total_horas'] if ('TOTAL' in q_norm or '40' in q_norm) else m_item['horas_clase']
+            if op_horas == 'lt':
+                return val < val_horas
+            if op_horas == 'lte':
+                return val <= val_horas
+            if op_horas == 'gt':
+                return val > val_horas
+            if op_horas == 'gte':
+                return val >= val_horas
+            if op_horas == 'eq':
+                return val == val_horas
+            if op_horas == 'zero':
+                return val == Decimal('0.00')
+            if op_horas == 'between':
+                return val_horas[0] <= val <= val_horas[1]
+            return True
 
         disponibles = []
         for m in metricas:
-            # 1. Verificar disponibilidad horaria si indicó día/hora
+            # 1. Verificar disponibilidad horaria real en el día y franja consultados
             ocupado_en_franja = False
             if dia_key and h_ini and h_fin:
                 for a in m['asignaciones']:
@@ -625,26 +747,36 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
                         ocupado_en_franja = True
                         break
             elif dia_key:
-                # Si solo dijo un día (ej. "libres el viernes"), mostrar quienes tienen 0 clases ese día o margen horario
-                clases_dia = [a for a in m['asignaciones'] if a.dia_semana == dia_key]
-                ocupado_en_franja = len(clases_dia) > 0
+                # Solo indicó un día: mostrar quienes no tienen clases asignadas ese día
+                ocupado_en_franja = any(a.dia_semana == dia_key for a in m['asignaciones'])
+            elif h_ini and h_fin:
+                # Solo indicó una franja sin día: mostrar quienes no tienen cruce en esa franja
+                ocupado_en_franja = any(a.hora_inicio < h_fin and a.hora_fin > h_ini for a in m['asignaciones'])
 
             if ocupado_en_franja:
                 continue
 
-            # 2. Verificar disponibilidad de carga (<= 40h totales, o si aún no tienen otras actividades cargadas, < 40h)
-            if m['disponible_40'] < horas_req:
+            # 2. Verificar tope de horas de clase (< 40 h, o espacio para las horas solicitadas)
+            margen_clase = (MAX_HORAS_SEMANALES - m['horas_clase']).quantize(Decimal('0.01'))
+            if horas_req > Decimal('0.00'):
+                if margen_clase < horas_req:
+                    continue
+            elif m['horas_clase'] >= MAX_HORAS_SEMANALES:
                 continue
 
-            dicta_curso = any(a.materia_id in cursos_rel_ids for a in m['asignaciones']) if cursos_rel_ids else False
-            disponibles.append((1 if dicta_curso else 0, m['disponible_40'], m))
+            # 3. Aplicar filtro adicional de horas si el usuario lo mencionó
+            if not _cumple_filtro_horas_disp(m):
+                continue
 
-        # Ordenar: primero quienes ya dictan ese curso (si se mencionó), luego mayor horas disponibles
-        disponibles.sort(key=lambda x: (x[0], x[1]), reverse=True)
+            disponibles.append(m)
+
+        # Ordenar estrictamente de menor a mayor horas de clase asignadas hasta el momento
+        # (NO se priorizan ni se filtran profesores por tener cursos de denominación similar)
+        disponibles.sort(key=lambda m: (m['horas_clase'], m['total_horas'], m['profesor'].nombres))
 
         filas = []
-        for dicta_c, _, m in disponibles[:50]:
-            obs = 'Ya dicta este curso' if dicta_c else (m['profesor'].especialidad or m['profesor'].get_tipo_vinculacion_display())
+        for m in disponibles[:60]:
+            perfil = m['profesor'].especialidad or m['profesor'].get_tipo_vinculacion_display()
             filas.append([
                 {'texto': m['profesor'].nombres, 'url': reverse('asignaciones:horario_docente_detalle', args=[m['profesor'].pk])},
                 m['profesor'].get_area_display().replace('ÁREA ', ''),
@@ -652,33 +784,62 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
                 f"{_fmt_dec(m['horas_otras'])} h",
                 f"{_fmt_dec(m['total_horas'])} / 40 h",
                 f"{_fmt_dec(m['disponible_40'])} h",
-                obs,
+                perfil,
             ])
 
         partes_ctx = []
+        if dia_lbl and horario_lbl:
+            partes_ctx.append(f'{dia_lbl} {horario_lbl}')
+        elif dia_lbl:
+            partes_ctx.append(dia_lbl)
+        elif horario_lbl:
+            partes_ctx.append(horario_lbl)
         if cursos_rel:
-            partes_ctx.append(f'curso "{cursos_rel[0].nombre}"')
-        if dia_lbl:
-            partes_ctx.append(f'{dia_lbl} {horario_lbl}'.strip())
+            partes_ctx.append(f'para asignar "{cursos_rel[0].nombre}"')
         if horas_req >= Decimal('1'):
-            partes_ctx.append(f'mínimo {_fmt_dec(horas_req)} h libres')
+            partes_ctx.append(f'curso de {_fmt_dec(horas_req)} h')
         if area_lbl:
             partes_ctx.append(area_lbl)
+        if vinc_lbl:
+            partes_ctx.append(vinc_lbl)
         ctx_txt = ' (' + ', '.join(partes_ctx) + ')' if partes_ctx else ''
 
-        nota_extra = ''
         if not disponibles:
-            nota_extra = 'Nota: si los profesores ya suman 40 h contando Otras Actividades, puedes revisar quién tiene menos horas aula preguntando "Profesores con menos de 24 horas".'
+            nota_extra = 'No hay profesores libres en la franja consultada con los criterios indicados.'
+        elif dia_lbl and horario_lbl:
+            nota_extra = (
+                f'Mostrando profesores libres el {dia_lbl} ({horario_lbl}), ordenados de menor a mayor '
+                f'horas de clase asignadas hasta el momento. Si un profesor muestra 40 / 40 h por Otras Actividades, '
+                f'puedes ajustarle dichas horas en Funciones Adicionales.'
+            )
+        elif dia_lbl:
+            nota_extra = (
+                f'Mostrando profesores sin clases asignadas el {dia_lbl}. '
+                f'Para una franja específica, indícala en tu pregunta (ej: "{dia_lbl.lower()} de 8 a 10").'
+            )
         else:
-            nota_extra = 'Criterio: Total horas (Horas Clase + Otras Actividades) < 40 h y sin cruces en la franja consultada.'
+            nota_extra = (
+                'No indicaste día ni horario; se muestran profesores disponibles ordenados de menor a mayor '
+                'horas de clase asignadas. Puedes precisar día y hora (ej: "el lunes de 8 a 10").'
+            )
+        if len(disponibles) > 60:
+            nota_extra = f'Mostrando los primeros 60 de {len(disponibles)} profesores disponibles. ' + nota_extra
+
+        enlaces_disp = (
+            [{'texto': 'Nueva Asignación', 'url': reverse('asignaciones:crear')}]
+            if puede_asignar else [{'texto': 'Ver Horarios por Profesor', 'url': reverse('asignaciones:horario_docentes')}]
+        )
 
         return {
             'titulo': f'Profesores Disponibles ({len(disponibles)}) — {periodo_lbl}',
-            'respuesta': f'Hay {len(disponibles)} profesor(es) con disponibilidad en {periodo_lbl}{ctx_txt}:',
+            'respuesta': (
+                f'Hay {len(disponibles)} profesor(es) disponible(s) en {periodo_lbl}{ctx_txt}, '
+                f'con la cantidad de horas que tienen asignadas hasta el momento:'
+            ),
             'periodo': periodo_lbl,
-            'columnas': ['Profesor', 'Área', 'H. Clase', 'Otras Act.', 'Total / 40 h', 'Disponible', 'Perfil / Relación'],
+            'columnas': ['Profesor', 'Área', 'Horas Asignadas', 'Otras Act.', 'Total / 40 h', 'Disp. 40h', 'Especialidad'],
             'filas': filas,
-            'enlaces': [{'texto': 'Nueva Asignación', 'url': reverse('asignaciones:crear')}],
+            'enlaces': enlaces_disp,
             'nota': nota_extra,
         }
 
