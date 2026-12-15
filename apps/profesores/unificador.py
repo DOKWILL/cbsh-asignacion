@@ -245,6 +245,9 @@ def unificar_par_profesores(profesor_oficial, profesor_duplicado):
         if not profesor_oficial.especialidad and profesor_duplicado.especialidad:
             profesor_oficial.especialidad = profesor_duplicado.especialidad
             cambios.append('especialidad')
+        if not profesor_oficial.fecha_cumpleanos and profesor_duplicado.fecha_cumpleanos:
+            profesor_oficial.fecha_cumpleanos = profesor_duplicado.fecha_cumpleanos
+            cambios.append('fecha_cumpleanos')
         if not profesor_oficial.activo and profesor_duplicado.activo:
             profesor_oficial.activo = True
             cambios.append('activo')

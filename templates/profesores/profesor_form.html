@@ -32,15 +32,19 @@
                     <label class="form-label">{{ form.identificacion.label }}</label>{{ form.identificacion }}
                     {% if form.identificacion.errors %}<div class="text-danger small">{{ form.identificacion.errors.0 }}</div>{% endif %}
                 </div>
-                <div class="col-md-4">
+                <div class="col-md-3">
                     <label class="form-label">{{ form.telefono.label }}</label>{{ form.telefono }}
                 </div>
-                <div class="col-md-4">
+                <div class="col-md-3">
                     <label class="form-label">{{ form.correo.label }}</label>{{ form.correo }}
                     {% if form.correo.errors %}<div class="text-danger small">{{ form.correo.errors.0 }}</div>{% endif %}
                 </div>
-                <div class="col-md-4">
+                <div class="col-md-3">
                     <label class="form-label">{{ form.especialidad.label }}</label>{{ form.especialidad }}
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label"><i class="fas fa-birthday-cake text-primary me-1"></i>{{ form.fecha_cumpleanos.label }}</label>{{ form.fecha_cumpleanos }}
+                    {% if form.fecha_cumpleanos.errors %}<div class="text-danger small">{{ form.fecha_cumpleanos.errors.0 }}</div>{% endif %}
                 </div>
             </div>
 

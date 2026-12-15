@@ -334,7 +334,7 @@ class AsignacionAcademicaTests(TestCase):
         self.assertEqual(curso.semestre, 4)
         self.assertEqual(curso.get_semestre_display(), '4')
 
-        # Crear profesor con tipo documento, área, vinculación, formación y categoría 894-833
+        # Crear profesor con tipo documento, área, vinculación, formación, categoría 894-833 y fecha de cumpleaños
         resp_p = self.client.post(reverse('profesores:crear'), {
             'nombres': 'Enf. Laura Salas',
             'tipo_documento': Profesor.TIPO_DOC_CE,
@@ -344,6 +344,7 @@ class AsignacionAcademicaTests(TestCase):
             'nivel_formacion': Profesor.FORM_ENFERMERO,
             'categoria_894_833': Profesor.CAT_ASOCIADO,
             'especialidad': 'Ciencias de la Salud',
+            'fecha_cumpleanos': '1991-05-14',
             'telefono': '3001112233',
             'correo': 'lsalas@unisimon.edu.co',
             'activo': True,
@@ -355,6 +356,13 @@ class AsignacionAcademicaTests(TestCase):
         self.assertEqual(prof.get_tipo_vinculacion_display(), 'MT Planta')
         self.assertEqual(prof.get_nivel_formacion_display(), 'Enfermero(a) profesional')
         self.assertEqual(prof.get_categoria_894_833_display(), 'Asociado')
+        self.assertEqual(str(prof.fecha_cumpleanos), '1991-05-14')
+
+        # Verificar que Especialidad y Cumpleaños se muestran en pantalla en la lista de profesores
+        resp_lista_p = self.client.get(reverse('profesores:lista'))
+        self.assertEqual(resp_lista_p.status_code, 200)
+        self.assertContains(resp_lista_p, 'Ciencias de la Salud')
+        self.assertContains(resp_lista_p, '14/05/1991')
 
     def test_importacion_masiva_excel_profesores_y_cursos(self):
         # Coordinador no puede importar

@@ -92,6 +92,10 @@ class Profesor(models.Model):
         max_length=150, blank=True,
         verbose_name='Especialidad / Perfil'
     )
+    fecha_cumpleanos = models.DateField(
+        null=True, blank=True,
+        verbose_name='Fecha de cumpleaños'
+    )
     es_por_contratar = models.BooleanField(
         default=False,
         verbose_name='Por contratar (provisional)',

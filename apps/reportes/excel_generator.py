@@ -724,12 +724,12 @@ def generar_excel_consolidado_profesores(profesores_info, filtros_texto='Todos l
     ws = wb.active
     ws.title = 'Consolidado Profesores'
 
-    ws.merge_cells('A1:N1')
+    ws.merge_cells('A1:O1')
     ws['A1'] = 'UNIVERSIDAD SIMÓN BOLÍVAR'
     ws['A1'].font = est['titulo']
     ws['A1'].alignment = est['center']
 
-    ws.merge_cells('A2:N2')
+    ws.merge_cells('A2:O2')
     ws['A2'] = 'CONSOLIDADO DE PROFESORES — CBSH'
     ws['A2'].font = est['subtitulo']
     ws['A2'].alignment = est['center']
@@ -753,7 +753,7 @@ def generar_excel_consolidado_profesores(profesores_info, filtros_texto='Todos l
     headers = [
         '#', 'Nombres y Apellidos', 'Tipo Doc.', 'N° Documento', 'Área',
         'Tipo de Vinculación', 'Nivel de Formación', 'Categoría 894-833',
-        'Especialidad', 'Teléfono', 'Correo Electrónico',
+        'Especialidad', 'Cumpleaños', 'Teléfono', 'Correo Electrónico',
         'Bloques Asignados', 'Horas Semanales', 'Estado'
     ]
     header_row = 6
@@ -781,6 +781,7 @@ def generar_excel_consolidado_profesores(profesores_info, filtros_texto='Todos l
             p.get_nivel_formacion_display(),
             p.get_categoria_894_833_display(),
             p.especialidad or '-',
+            p.fecha_cumpleanos.strftime('%d/%m/%Y') if p.fecha_cumpleanos else '-',
             p.telefono or '-',
             p.correo or '-',
             item['bloques'],
@@ -791,16 +792,16 @@ def generar_excel_consolidado_profesores(profesores_info, filtros_texto='Todos l
             cell = ws.cell(row=row, column=col, value=val)
             cell.font = est['info']
             cell.border = est['border']
-            cell.alignment = est['center'] if col in (1, 3, 4, 6, 8, 10, 12, 13, 14) else est['left']
+            cell.alignment = est['center'] if col in (1, 3, 4, 6, 8, 10, 11, 13, 14, 15) else est['left']
             if idx % 2 == 0:
                 cell.fill = est['alt_fill']
 
-    col_widths = [5, 32, 10, 16, 36, 18, 22, 18, 22, 15, 28, 14, 15, 11]
+    col_widths = [5, 32, 10, 16, 36, 18, 22, 18, 22, 14, 15, 28, 14, 15, 11]
     for i, width in enumerate(col_widths, 1):
         ws.column_dimensions[get_column_letter(i)].width = width
 
     ws.freeze_panes = 'A7'
-    ws.auto_filter.ref = f"A6:N{max(6, row)}"
+    ws.auto_filter.ref = f"A6:O{max(6, row)}"
 
     wb.save(buffer)
     buffer.seek(0)

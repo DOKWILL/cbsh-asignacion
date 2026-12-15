@@ -8,6 +8,7 @@ detectando automáticamente la fila de encabezados y normalizando valores.
 import io
 import re
 import unicodedata
+from datetime import date, datetime
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Font, PatternFill, Alignment
 
@@ -102,6 +103,22 @@ def _limpiar_telefono(val):
     return re.sub(r'\.0$', '', str(val).strip())[:20]
 
 
+def _parsear_fecha(val):
+    if val is None or val == '':
+        return None
+    if isinstance(val, datetime):
+        return val.date()
+    if isinstance(val, date):
+        return val
+    s = str(val).strip()
+    for fmt in ('%Y-%m-%d', '%d/%m/%Y', '%d-%m-%Y', '%Y/%m/%d'):
+        try:
+            return datetime.strptime(s, fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
 def _encontrar_encabezados_profesores(ws):
     """Busca en las primeras 15 filas la fila de encabezados y retorna (fila_idx, mapa_cols)."""
     for row_idx, row in enumerate(ws.iter_rows(min_row=1, max_row=15, values_only=True), start=1):
@@ -130,6 +147,8 @@ def _encontrar_encabezados_profesores(ws):
                 mapa.setdefault('correo', col_idx)
             elif 'ESPECIALIDAD' in h or 'PERFIL' in h:
                 mapa.setdefault('especialidad', col_idx)
+            elif 'CUMPLEAN' in h or 'NACIMIENTO' in h:
+                mapa.setdefault('fecha_cumpleanos', col_idx)
 
         if 'nombres' in mapa and 'identificacion' in mapa:
             return row_idx, mapa
@@ -211,6 +230,9 @@ def importar_profesores_desde_excel(archivo):
             'especialidad': (str(get_val(row, 'especialidad')).strip()[:150] if get_val(row, 'especialidad') else ''),
             'activo': True,
         }
+        fecha_cump = _parsear_fecha(get_val(row, 'fecha_cumpleanos'))
+        if fecha_cump is not None:
+            defaults['fecha_cumpleanos'] = fecha_cump
 
         _, created = Profesor.objects.update_or_create(
             identificacion=identificacion,
@@ -241,7 +263,7 @@ def generar_plantilla_profesores_excel():
     headers = [
         'AREA', 'PROFESOR', 'TIPO DE DOCUMENTO', 'N° DE DOCUMENTO DE IDENTIDAD',
         'TIPO DE VINCULACIÓN', 'NIVEL DE FORMACIÓN', 'CATEGORIA 894-833',
-        'CELULAR', 'CORREO ELECTRONICO', 'ESPECIALIDAD'
+        'CELULAR', 'CORREO ELECTRONICO', 'ESPECIALIDAD', 'FECHA DE CUMPLEAÑOS'
     ]
     th_fill = PatternFill(start_color='09843B', end_color='09843B', fill_type='solid')
     th_font = Font(name='Calibri', bold=True, color='FFFFFF', size=10)
@@ -253,15 +275,15 @@ def generar_plantilla_profesores_excel():
         c.alignment = Alignment(horizontal='center', vertical='center')
 
     ejemplos = [
-        ['ÁREA CIENCIAS EXACTAS', 'PÉREZ GÓMEZ JUAN CARLOS', 'C.C', '1090123456', 'TC Planta', 'Doctor(a)', 'Senior', '3001234567', 'jperez@unisimon.edu.co', 'Matemáticas'],
-        ['ÁREA CIENCIAS NATURALES', 'LÓPEZ RUIZ MARÍA FERNANDA', 'C.E', '88123456', 'MT', 'Magíster', 'Junior', '3109876543', 'mlopez@unisimon.edu.co', 'Biología'],
-        ['ÁREA NTIC', 'GARCÍA DÍAZ ANDRÉS', 'C.C', '72111222', 'Cátedra', 'Especialista', 'No categorizado', '3155554433', 'agarcia@unisimon.edu.co', 'Sistemas'],
+        ['ÁREA CIENCIAS EXACTAS', 'PÉREZ GÓMEZ JUAN CARLOS', 'C.C', '1090123456', 'TC Planta', 'Doctor(a)', 'Senior', '3001234567', 'jperez@unisimon.edu.co', 'Matemáticas', '1985-04-18'],
+        ['ÁREA CIENCIAS NATURALES', 'LÓPEZ RUIZ MARÍA FERNANDA', 'C.E', '88123456', 'MT', 'Magíster', 'Junior', '3109876543', 'mlopez@unisimon.edu.co', 'Biología', '1990-09-25'],
+        ['ÁREA NTIC', 'GARCÍA DÍAZ ANDRÉS', 'C.C', '72111222', 'Cátedra', 'Especialista', 'No categorizado', '3155554433', 'agarcia@unisimon.edu.co', 'Sistemas', '1988-12-03'],
     ]
     for r_idx, fila in enumerate(ejemplos, 2):
         for c_idx, val in enumerate(fila, 1):
             ws.cell(row=r_idx, column=c_idx, value=val)
 
-    widths = [38, 32, 20, 26, 22, 24, 20, 16, 28, 22]
+    widths = [38, 32, 20, 26, 22, 24, 20, 16, 28, 22, 22]
     for i, w in enumerate(widths, 1):
         ws.column_dimensions[chr(64 + i)].width = w
 

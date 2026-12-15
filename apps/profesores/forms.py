@@ -9,7 +9,7 @@ class ProfesorForm(forms.ModelForm):
         fields = [
             'nombres', 'tipo_documento', 'identificacion',
             'area', 'tipo_vinculacion', 'nivel_formacion', 'categoria_894_833',
-            'especialidad', 'telefono', 'correo', 'es_por_contratar', 'activo'
+            'especialidad', 'fecha_cumpleanos', 'telefono', 'correo', 'es_por_contratar', 'activo'
         ]
         widgets = {
             'nombres': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Ej: APELLIDOS NOMBRES'}),
@@ -20,6 +20,10 @@ class ProfesorForm(forms.ModelForm):
             'nivel_formacion': forms.Select(attrs={'class': 'form-select'}),
             'categoria_894_833': forms.Select(attrs={'class': 'form-select'}),
             'especialidad': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Ej: Matemáticas, Física, Química, Biología'}),
+            'fecha_cumpleanos': forms.DateInput(
+                format='%Y-%m-%d',
+                attrs={'class': 'form-control', 'type': 'date'}
+            ),
             'telefono': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Teléfono de contacto'}),
             'correo': forms.EmailInput(attrs={'class': 'form-control', 'placeholder': 'profesor@unisimon.edu.co'}),
             'es_por_contratar': forms.CheckboxInput(attrs={'class': 'form-check-input', 'id': 'chk-por-contratar'}),

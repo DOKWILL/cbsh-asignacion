@@ -46,6 +46,8 @@
                         <th>Nombres y Apellidos</th>
                         <th>Documento</th>
                         <th>Área</th>
+                        <th>Especialidad</th>
+                        <th>Cumpleaños</th>
                         <th>Vinculación</th>
                         <th>Nivel de Formación</th>
                         <th>Categoría 894-833</th>
@@ -61,10 +63,17 @@
                         <td>
                             <strong>{{ p.nombres }}</strong>
                             {% if p.es_por_contratar %}<span class="badge bg-warning text-dark ms-1"><i class="fas fa-user-clock me-1"></i>Por contratar</span>{% endif %}
-                            {% if p.especialidad %}<br><small class="text-muted">{{ p.especialidad }}</small>{% endif %}
                         </td>
                         <td class="text-nowrap"><span class="badge bg-light text-dark border me-1">{{ p.get_tipo_documento_display }}</span>{{ p.identificacion }}</td>
                         <td><small class="fw-semibold">{{ p.get_area_display }}</small></td>
+                        <td><small>{{ p.especialidad|default:"-" }}</small></td>
+                        <td class="text-nowrap">
+                            {% if p.fecha_cumpleanos %}
+                            <small><i class="fas fa-birthday-cake text-primary me-1"></i>{{ p.fecha_cumpleanos|date:"d/m/Y" }}</small>
+                            {% else %}
+                            <small class="text-muted">-</small>
+                            {% endif %}
+                        </td>
                         <td><span class="badge bg-primary">{{ p.get_tipo_vinculacion_display }}</span></td>
                         <td>{{ p.get_nivel_formacion_display }}</td>
                         <td>
@@ -87,7 +96,7 @@
                         </td>
                     </tr>
                     {% empty %}
-                    <tr><td colspan="10" class="text-center text-muted py-4">No hay profesores registrados.</td></tr>
+                    <tr><td colspan="12" class="text-center text-muted py-4">No hay profesores registrados.</td></tr>
                     {% endfor %}
                 </tbody>
             </table>

@@ -151,6 +151,8 @@
                 <p class="text-muted mb-1 small">
                     <i class="fas fa-id-card me-1"></i> {{ profesor.documento_completo }}
                     {% if profesor.correo %} | <i class="fas fa-envelope me-1"></i> {{ profesor.correo }}{% endif %}
+                    {% if profesor.especialidad %} | <i class="fas fa-graduation-cap me-1"></i> {{ profesor.especialidad }}{% endif %}
+                    {% if profesor.fecha_cumpleanos %} | <i class="fas fa-birthday-cake me-1"></i> {{ profesor.fecha_cumpleanos|date:"d/m/Y" }}{% endif %}
                 </p>
                 <div class="d-flex flex-wrap gap-1">
                     <span class="badge bg-dark">{{ profesor.get_area_display }}</span>

@@ -351,25 +351,30 @@ def generar_pdf_consolidado_profesores(profesores_info, filtros_texto='Todos los
     elements.append(info_table)
 
     headers = [
-        '#', 'Nombres y Apellidos', 'Documento', 'Área',
-        'Vinculación', 'Formación', 'Cat. 894-833',
+        '#', 'Nombres y Apellidos', 'Documento', 'Área / Especialidad',
+        'Cumpleaños', 'Vinculación', 'Formación', 'Cat. 894-833',
         'Contacto', 'Carga Sem.', 'Estado'
     ]
     table_data = [headers]
 
     if not profesores_info:
-        table_data.append(['', 'No hay profesores para los filtros seleccionados.', '', '', '', '', '', '', '', ''])
+        table_data.append(['', 'No hay profesores para los filtros seleccionados.', '', '', '', '', '', '', '', '', ''])
     else:
         for idx, item in enumerate(profesores_info, 1):
             p = item['profesor']
             h, m = item['horas'], item['minutos']
             horas_str = f"{h}h {m:02d}m" if m else f"{h}h"
             contacto = '<br/>'.join(v for v in [p.correo, p.telefono] if v) or '-'
+            area_esp = p.get_area_display()
+            if p.especialidad:
+                area_esp += f"<br/><i>{p.especialidad}</i>"
+            cump_str = p.fecha_cumpleanos.strftime('%d/%m/%Y') if p.fecha_cumpleanos else '-'
             table_data.append([
                 str(idx),
                 Paragraph(f"<b>{p.nombres}</b>", cell_style),
                 Paragraph(p.documento_completo, cell_center),
-                Paragraph(p.get_area_display(), cell_style),
+                Paragraph(area_esp, cell_style),
+                Paragraph(cump_str, cell_center),
                 Paragraph(p.get_tipo_vinculacion_display(), cell_center),
                 Paragraph(p.get_nivel_formacion_display(), cell_center),
                 Paragraph(p.get_categoria_894_833_display(), cell_center),
@@ -379,9 +384,9 @@ def generar_pdf_consolidado_profesores(profesores_info, filtros_texto='Todos los
             ])
 
     col_widths = [
-        0.28*inch, 1.55*inch, 0.90*inch, 1.85*inch,
-        0.75*inch, 0.95*inch, 0.80*inch,
-        1.75*inch, 0.72*inch, 0.55*inch
+        0.26*inch, 1.45*inch, 0.85*inch, 1.65*inch,
+        0.72*inch, 0.72*inch, 0.90*inch, 0.76*inch,
+        1.58*inch, 0.68*inch, 0.53*inch
     ]
     tabla = Table(table_data, colWidths=col_widths, repeatRows=1)
     tabla.setStyle(TableStyle([
