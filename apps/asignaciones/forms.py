@@ -11,13 +11,14 @@ class AsignacionForm(forms.ModelForm):
     class Meta:
         model = Asignacion
         fields = [
-            'materia', 'grupo', 'profesor', 'espacio',
+            'materia', 'materias_fusionadas', 'grupo', 'profesor', 'espacio',
             'area_coordinacion', 'periodo',
             'dia_semana', 'hora_inicio', 'hora_fin',
             'observaciones', 'activa',
         ]
         widgets = {
             'materia': forms.Select(attrs={'class': 'form-select', 'id': 'asig-materia'}),
+            'materias_fusionadas': forms.SelectMultiple(attrs={'class': 'form-select d-none', 'id': 'asig-materias-fusionadas'}),
             'grupo': forms.TextInput(attrs={'class': 'form-control', 'id': 'asig-grupo', 'placeholder': 'Ej: G01, L01'}),
             'profesor': forms.Select(attrs={'class': 'form-select', 'id': 'asig-profesor'}),
             'espacio': forms.Select(attrs={'class': 'form-select', 'id': 'asig-espacio'}),
@@ -54,6 +55,8 @@ class AsignacionForm(forms.ModelForm):
 
         self.fields['profesor'].queryset = prof_qs.distinct().order_by('nombres')
         self.fields['materia'].queryset = mat_qs.select_related('programa').distinct().order_by('programa__nombre', 'semestre', 'codigo')
+        self.fields['materias_fusionadas'].queryset = mat_qs.select_related('programa').distinct().order_by('programa__nombre', 'semestre', 'codigo')
+        self.fields['materias_fusionadas'].required = False
         self.fields['espacio'].queryset = esp_qs.distinct().order_by('sede__nombre', 'tipo', 'nombre')
         self.fields['espacio'].required = False
         self.fields['espacio'].empty_label = '-- Por asignar (definir salón después) --'
@@ -63,6 +66,8 @@ class AsignacionForm(forms.ModelForm):
 
     def clean(self):
         cleaned_data = super().clean()
+        materia = cleaned_data.get('materia')
+        materias_fusionadas = cleaned_data.get('materias_fusionadas')
         hora_inicio = cleaned_data.get('hora_inicio')
         hora_fin = cleaned_data.get('hora_fin')
         dia_semana = cleaned_data.get('dia_semana')
@@ -70,6 +75,19 @@ class AsignacionForm(forms.ModelForm):
         espacio = cleaned_data.get('espacio')
         periodo = cleaned_data.get('periodo')
         activa = cleaned_data.get('activa', True)
+
+        if materia and materias_fusionadas:
+            errores_fusion = []
+            for mf in materias_fusionadas:
+                if mf.pk == materia.pk:
+                    errores_fusion.append('No puede fusionar un curso consigo mismo.')
+                elif materia.programa_id and mf.programa_id and mf.programa_id == materia.programa_id:
+                    errores_fusion.append(
+                        f'El curso "{mf.codigo} - {mf.nombre}" pertenece al mismo programa '
+                        f'({materia.programa.nombre}); la fusión aplica únicamente entre cursos de programas diferentes.'
+                    )
+            if errores_fusion:
+                raise forms.ValidationError(errores_fusion)
 
         if hora_inicio and hora_fin and hora_inicio >= hora_fin:
             raise forms.ValidationError('La hora de inicio debe ser anterior a la hora de fin.')

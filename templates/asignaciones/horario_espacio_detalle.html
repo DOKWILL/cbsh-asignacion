@@ -170,6 +170,13 @@
                                         {{ asig.materia.programa.nombre }} · Sem. {{ asig.materia.semestre }}
                                     </div>
                                     {% endif %}
+                                    {% if asig.es_fusionado %}
+                                    <div class="mt-1">
+                                        <span class="badge text-white w-100" style="background:#6d28d9; font-size:0.64rem; white-space:normal; text-align:left;">
+                                            <i class="fas fa-code-branch me-1"></i>{{ asig.etiqueta_fusion }}
+                                        </span>
+                                    </div>
+                                    {% endif %}
                                 </div>
                                 {% endfor %}
                                 </div>

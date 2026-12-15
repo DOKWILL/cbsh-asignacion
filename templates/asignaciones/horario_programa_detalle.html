@@ -1,0 +1,331 @@
+{% extends "base.html" %}
+{% block title %}Horario — {{ programa.nombre }}{% endblock %}
+{% block page_title %}Horario por Programa — {{ programa.nombre }}{% endblock %}
+
+{% block content %}
+<style>
+    table.matriz-horario {
+        height: 1px;
+        border-collapse: separate;
+        border-spacing: 0;
+    }
+    .matriz-horario th.col-hora {
+        width: 122px;
+        min-width: 116px;
+        background: #065C28;
+        color: #fff;
+        font-size: 0.78rem;
+    }
+    .matriz-horario th.col-dia {
+        min-width: 155px;
+        background: linear-gradient(135deg, #09843B, #23987E);
+        color: #fff;
+        font-size: 0.82rem;
+    }
+    .matriz-horario tr.fila-seccion td {
+        background-color: #e8f5e9;
+        color: #065C28;
+        font-weight: 700;
+        font-size: 0.76rem;
+        letter-spacing: 0.05em;
+        text-transform: uppercase;
+        padding: 5px 10px;
+    }
+    .matriz-horario td.celda-hora {
+        background-color: #f8faf9;
+        font-weight: 600;
+        font-size: 0.75rem;
+        color: #334155;
+        white-space: nowrap;
+        vertical-align: middle;
+        text-align: center;
+        height: 76px;
+    }
+    .matriz-horario td.celda-slot {
+        padding: 3px;
+        vertical-align: top;
+        background-color: #ffffff;
+        height: 100%;
+    }
+    .slot-fill {
+        height: 100%;
+        min-height: 70px;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+    }
+    .bloque-clase-card {
+        flex: 1 1 auto;
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-start;
+        border: 1px solid #bbf7d0;
+        border-left: 4px solid #09843B;
+        background: #f0fdf4;
+        border-radius: 6px;
+        padding: 6px 8px;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+        font-size: 0.75rem;
+        line-height: 1.25;
+        text-align: left;
+    }
+    .bloque-clase-card.card-fusionado {
+        border-color: #ddd6fe;
+        border-left-color: #6d28d9;
+        background: #faf5ff;
+    }
+    .badge-fusion {
+        background: #6d28d9;
+        color: #fff;
+        font-size: 0.68rem;
+        white-space: normal;
+        text-align: left;
+        line-height: 1.25;
+    }
+    @media print {
+        .no-print { display: none !important; }
+    }
+</style>
+
+<div class="page-header no-print">
+    <h2><i class="fas fa-project-diagram"></i> Horario — {{ programa.nombre }}</h2>
+    <div class="d-flex flex-wrap gap-2">
+        <button onclick="window.print()" class="btn btn-outline-primary btn-sm"><i class="fas fa-print me-1"></i> Imprimir</button>
+        <a href="{% url 'asignaciones:horario_programas' %}{% if periodo_filtro %}?periodo={{ periodo_filtro }}{% endif %}" class="btn btn-outline-secondary btn-sm">
+            <i class="fas fa-arrow-left me-1"></i> Todos los Programas
+        </a>
+    </div>
+</div>
+
+<!-- Filtros -->
+<div class="card mb-3 no-print">
+    <div class="card-body py-2">
+        <form method="get" class="row g-2 align-items-end">
+            <div class="col-md-3">
+                <label class="form-label small fw-semibold mb-1">Periodo</label>
+                <select name="periodo" class="form-select form-select-sm" onchange="this.form.submit()">
+                    <option value="">Todos los periodos</option>
+                    {% for p in periodos %}
+                    <option value="{{ p }}" {% if periodo_filtro == p %}selected{% endif %}>{{ p }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label small fw-semibold mb-1">Tipo de Malla</label>
+                <select name="malla" class="form-select form-select-sm" onchange="this.form.submit()">
+                    <option value="">Todas las mallas</option>
+                    {% for ml in mallas %}
+                    <option value="{{ ml }}" {% if malla_filtro == ml %}selected{% endif %}>{{ ml }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small fw-semibold mb-1">Semestre</label>
+                <select name="semestre" class="form-select form-select-sm" onchange="this.form.submit()">
+                    <option value="">Todos</option>
+                    {% for s in semestres %}
+                    <option value="{{ s }}" {% if semestre_filtro == s|stringformat:"s" %}selected{% endif %}>Semestre {{ s }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-2 d-flex align-items-center">
+                <div class="form-check mt-3">
+                    <input class="form-check-input" type="checkbox" name="fusionados" value="1" id="chk-solo-fusionados" {% if solo_fusionados %}checked{% endif %} onchange="this.form.submit()">
+                    <label class="form-check-label small fw-semibold" for="chk-solo-fusionados" style="color:#6d28d9;">
+                        Solo fusionados
+                    </label>
+                </div>
+            </div>
+            <div class="col-md-2 text-end">
+                <a href="{% url 'asignaciones:horario_programa_detalle' programa.pk %}" class="btn btn-outline-secondary btn-sm w-100">
+                    <i class="fas fa-undo me-1"></i> Limpiar
+                </a>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Resumen del programa -->
+<div class="card border-0 shadow-sm mb-3">
+    <div class="card-body py-3">
+        <div class="row align-items-center">
+            <div class="col-md-6">
+                <h5 class="fw-bold mb-1">
+                    <span class="badge bg-dark me-1">{{ programa.codigo }}</span>
+                    {{ programa.nombre }}
+                </h5>
+                <div class="small text-muted">
+                    Horario académico semanal {% if periodo_filtro %}— Periodo {{ periodo_filtro }}{% endif %}
+                </div>
+            </div>
+            <div class="col-md-6">
+                <div class="row g-2 text-center mt-2 mt-md-0">
+                    <div class="col-4">
+                        <div class="p-2 rounded border">
+                            <div class="fw-bold text-primary fs-4">{{ total_asignaciones }}</div>
+                            <small class="text-muted">Bloques</small>
+                        </div>
+                    </div>
+                    <div class="col-4">
+                        <div class="p-2 rounded border" style="border-color:#ddd6fe !important;">
+                            <div class="fw-bold fs-4" style="color:#6d28d9;">{{ total_fusionados }}</div>
+                            <small class="text-muted">Fusionados</small>
+                        </div>
+                    </div>
+                    <div class="col-4">
+                        <div class="p-2 rounded border">
+                            <div class="fw-bold text-success fs-4">{{ total_horas_acad_txt }}h</div>
+                            <small class="text-muted">Horas Clase</small>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Matriz semanal -->
+<div class="card border-0 shadow-sm mb-3">
+    <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <h6 class="mb-0 fw-bold">
+            <i class="fas fa-table me-2 text-primary"></i>
+            Horario Semanal del Programa (Días × Horas)
+        </h6>
+        <div class="d-flex gap-2 small">
+            <span class="badge bg-success">Curso propio</span>
+            <span class="badge text-white" style="background:#6d28d9;"><i class="fas fa-code-branch me-1"></i>Curso fusionado con otro programa</span>
+        </div>
+    </div>
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table table-bordered mb-0 matriz-horario">
+                <thead>
+                    <tr>
+                        <th class="text-center col-hora">HORA</th>
+                        {% for dia in matriz_horario.dias_columnas %}
+                        <th class="text-center col-dia">
+                            <div>{{ dia.nombre|upper }}</div>
+                            <small class="fw-normal opacity-75">{% if dia.tiene_clases %}{{ dia.horas_texto }}{% else %}Libre{% endif %}</small>
+                        </th>
+                        {% endfor %}
+                    </tr>
+                </thead>
+                <tbody>
+                {% for seccion in matriz_horario.secciones %}
+                    <tr class="fila-seccion">
+                        <td colspan="{{ matriz_horario.colspan_total }}">
+                            <i class="fas fa-clock me-1"></i> {{ seccion.titulo }}
+                        </td>
+                    </tr>
+                    {% for fila in seccion.filas %}
+                    <tr>
+                        <td class="celda-hora">{{ fila.etiqueta }}</td>
+                        {% for celda in fila.celdas %}
+                            {% if not celda.skip %}
+                            <td {% if celda.rowspan > 1 %}rowspan="{{ celda.rowspan }}"{% endif %} class="celda-slot">
+                                {% if celda.asignaciones %}
+                                <div class="slot-fill">
+                                {% for asig in celda.asignaciones %}
+                                <div class="bloque-clase-card {% if asig.info_programa.es_fusionado %}card-fusionado{% endif %}">
+                                    <div class="d-flex justify-content-between align-items-start gap-1">
+                                        <span class="fw-bold text-dark">{{ asig.info_programa.curso_local.nombre }}</span>
+                                        {% if user.puede_asignar %}
+                                        <a href="{% url 'asignaciones:editar' asig.pk %}" class="text-primary no-print" title="Editar bloque">
+                                            <i class="fas fa-edit"></i>
+                                        </a>
+                                        {% endif %}
+                                    </div>
+                                    <div class="mt-1 d-flex flex-wrap gap-1 align-items-center">
+                                        <span class="badge bg-dark" style="font-size:0.65rem;">{{ asig.info_programa.curso_local.codigo }}</span>
+                                        {% if asig.grupo %}<span class="badge bg-light text-dark border" style="font-size:0.65rem;">Grp {{ asig.grupo }}</span>{% endif %}
+                                        <span class="badge bg-secondary" style="font-size:0.65rem;">{{ asig.hora_inicio|time:"H:i" }}-{{ asig.hora_fin|time:"H:i" }}</span>
+                                        <span class="badge bg-light text-dark border" style="font-size:0.65rem;">Sem. {{ asig.info_programa.curso_local.semestre }}</span>
+                                    </div>
+                                    {% if asig.info_programa.es_fusionado %}
+                                    <div class="mt-1">
+                                        <span class="badge badge-fusion w-100">
+                                            <i class="fas fa-code-branch me-1"></i>{{ asig.info_programa.fusion_con_texto }}
+                                        </span>
+                                    </div>
+                                    {% endif %}
+                                    <div class="mt-1">
+                                        <a href="{% url 'asignaciones:horario_docente_detalle' asig.profesor_id %}" class="fw-semibold text-decoration-none" style="font-size:0.72rem;">
+                                            <i class="fas fa-user-tie me-1"></i>{{ asig.profesor.nombres }}
+                                        </a>
+                                    </div>
+                                    <div class="mt-auto pt-1" style="font-size:0.68rem;">
+                                        {% if asig.espacio %}
+                                        <span class="badge bg-light text-dark border"><i class="fas fa-door-open me-1"></i>{{ asig.espacio.nombre }}</span>
+                                        {% else %}
+                                        <span class="badge bg-warning-subtle text-warning-emphasis border border-warning"><i class="fas fa-clock me-1"></i>Aula: Por asignar</span>
+                                        {% endif %}
+                                    </div>
+                                </div>
+                                {% endfor %}
+                                </div>
+                                {% endif %}
+                            </td>
+                            {% endif %}
+                        {% endfor %}
+                    </tr>
+                    {% endfor %}
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- Tabla detallada -->
+<div class="card border-0 shadow-sm">
+    <div class="card-header">
+        <h6 class="mb-0 fw-bold"><i class="fas fa-list me-2 text-primary"></i>Detalle de Cursos Programados en {{ programa.nombre }}</h6>
+    </div>
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0 small">
+                <thead class="table-light">
+                    <tr>
+                        <th>Código</th>
+                        <th>Curso</th>
+                        <th>Malla</th>
+                        <th>Sem.</th>
+                        <th>Grupo</th>
+                        <th>Profesor</th>
+                        <th>Horario</th>
+                        <th>Salón</th>
+                        <th>Estado Fusión</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for asig in asignaciones %}
+                    <tr>
+                        <td><span class="badge bg-dark">{{ asig.info_programa.curso_local.codigo }}</span></td>
+                        <td class="fw-semibold">{{ asig.info_programa.curso_local.nombre }}</td>
+                        <td>{{ asig.info_programa.curso_local.tipo_malla|default:"-" }}</td>
+                        <td>{{ asig.info_programa.curso_local.semestre }}</td>
+                        <td>{{ asig.grupo|default:"-" }}</td>
+                        <td>
+                            <a href="{% url 'asignaciones:horario_docente_detalle' asig.profesor_id %}">{{ asig.profesor.nombres }}</a>
+                        </td>
+                        <td class="text-nowrap">{{ asig.horario_display }}</td>
+                        <td>{{ asig.espacio_display }}</td>
+                        <td>
+                            {% if asig.info_programa.es_fusionado %}
+                            <span class="badge badge-fusion">
+                                <i class="fas fa-code-branch me-1"></i>{{ asig.info_programa.fusion_con_texto }}
+                            </span>
+                            {% else %}
+                            <span class="badge bg-light text-muted border">Individual</span>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% empty %}
+                    <tr><td colspan="9" class="text-center text-muted py-4">No hay horarios asignados para este programa con los filtros seleccionados.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}

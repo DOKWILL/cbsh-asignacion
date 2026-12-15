@@ -90,6 +90,38 @@
                     {% if form.profesor.errors %}<div class="text-danger small">{{ form.profesor.errors.0 }}</div>{% endif %}
                     <div id="profesor-meta-box" class="d-none mt-2 p-2 rounded border bg-light small"></div>
                 </div>
+
+                <!-- Fusión de cursos (opcional — optimizar profesores entre programas diferentes) -->
+                <div class="col-12">
+                    {{ form.materias_fusionadas }}
+                    <div class="border rounded p-3 bg-light-subtle" id="panel-fusion-cursos" style="border-color:#c4b5fd !important; background:#faf5ff;">
+                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                            <div>
+                                <span class="fw-bold" style="color:#6d28d9;">
+                                    <i class="fas fa-code-branch me-1"></i>Fusión de curso con otro programa (Opcional)
+                                </span>
+                                <span class="small text-muted ms-1">Para optimizar profesores cuando hay pocos estudiantes en cursos de igual o similar denominación.</span>
+                            </div>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" id="btn-toggle-fusion">
+                                <i class="fas fa-link me-1"></i> Fusionar con otro curso
+                            </button>
+                        </div>
+
+                        <div id="fusion-seleccionados-box" class="d-none mt-2 d-flex flex-wrap gap-2"></div>
+
+                        <div id="fusion-selector-body" class="d-none mt-3 pt-2 border-top">
+                            <div class="input-group input-group-sm mb-2">
+                                <span class="input-group-text bg-white"><i class="fas fa-search" style="color:#6d28d9;"></i></span>
+                                <input type="text" id="buscar-fusion-input" class="form-control" placeholder="Filtrar cursos de otros programas por nombre, código o programa..." autocomplete="off">
+                                <button type="button" id="btn-limpiar-fusion" class="btn btn-outline-secondary d-none"><i class="fas fa-times"></i></button>
+                            </div>
+                            <div id="fusion-lista-candidatos" class="border rounded bg-white p-2" style="max-height:210px; overflow-y:auto;">
+                                <div class="small text-muted">Seleccione primero el curso principal arriba para ver cursos de igual o similar denominación en otros programas.</div>
+                            </div>
+                            {% if form.materias_fusionadas.errors %}<div class="text-danger small mt-1">{{ form.materias_fusionadas.errors.0 }}</div>{% endif %}
+                        </div>
+                    </div>
+                </div>
                 <div class="col-md-4">
                     <label class="form-label">{{ form.area_coordinacion.label }}</label>
                     {{ form.area_coordinacion }}
@@ -764,9 +796,178 @@ document.addEventListener('DOMContentLoaded', function() {
             });
         }
 
-        selMateria.addEventListener('change', renderCursoMeta);
+        selMateria.addEventListener('change', function() {
+            renderCursoMeta();
+            if (typeof renderPanelFusion === 'function') renderPanelFusion();
+        });
         renderCursoMeta();
     }
+
+    // =========================================================================
+    // Fusión de cursos con igual o similar denominación de otro programa
+    // =========================================================================
+    const selFusion = document.getElementById('asig-materias-fusionadas');
+    const btnToggleFusion = document.getElementById('btn-toggle-fusion');
+    const fusionBody = document.getElementById('fusion-selector-body');
+    const fusionSelBox = document.getElementById('fusion-seleccionados-box');
+    const fusionLista = document.getElementById('fusion-lista-candidatos');
+    const inputBuscarFusion = document.getElementById('buscar-fusion-input');
+    const btnLimpiarFusion = document.getElementById('btn-limpiar-fusion');
+
+    const STOP_FUSION = new Set(['de', 'del', 'la', 'las', 'los', 'el', 'en', 'para', 'con', 'por', 'y', 'e', 'o', 'a', 'i', 'ii', 'iii', 'iv']);
+
+    function tokensCurso(nombre) {
+        return normalizarTexto(nombre)
+            .replace(/[^a-z0-9\s]/g, ' ')
+            .split(/\s+/)
+            .filter(t => t.length >= 3 && !STOP_FUSION.has(t));
+    }
+
+    function calcularSimilitudCursos(nomA, nomB) {
+        const a = normalizarTexto(nomA);
+        const b = normalizarTexto(nomB);
+        if (!a || !b) return 0;
+        if (a === b) return 100;
+        if (a.includes(b) || b.includes(a)) return 85;
+        const ta = tokensCurso(nomA);
+        const tb = new Set(tokensCurso(nomB));
+        if (ta.length === 0 || tb.size === 0) return 0;
+        let hits = 0;
+        ta.forEach(t => { if (tb.has(t)) hits++; });
+        if (hits === 0) return 0;
+        return Math.round((hits / Math.max(ta.length, tb.size)) * 80);
+    }
+
+    function getFusionSeleccionados() {
+        if (!selFusion) return new Set();
+        return new Set(Array.from(selFusion.selectedOptions).map(o => String(o.value)));
+    }
+
+    function setFusionSeleccionado(matId, checked) {
+        if (!selFusion) return;
+        const opt = Array.from(selFusion.options).find(o => String(o.value) === String(matId));
+        if (opt) opt.selected = checked;
+    }
+
+    function renderPanelFusion() {
+        if (!selMateria || !selFusion || !fusionLista || !fusionSelBox) return;
+        const matId = String(selMateria.value || '');
+        const matInfo = matId ? cursosMeta[matId] : null;
+        const seleccionadas = getFusionSeleccionados();
+
+        // Quitar selecciones inválidas (mismo curso o mismo programa que el curso principal)
+        if (matInfo) {
+            Array.from(seleccionadas).forEach(fid => {
+                const finfo = cursosMeta[fid];
+                if (!finfo || fid === matId || (matInfo.programa_id && finfo.programa_id && finfo.programa_id === matInfo.programa_id)) {
+                    setFusionSeleccionado(fid, false);
+                    seleccionadas.delete(fid);
+                }
+            });
+        }
+
+        // Mostrar badges de cursos actualmente fusionados
+        if (seleccionadas.size > 0) {
+            fusionSelBox.classList.remove('d-none');
+            fusionSelBox.innerHTML = Array.from(seleccionadas).map(fid => {
+                const fi = cursosMeta[fid];
+                if (!fi) return '';
+                return `<span class="badge d-inline-flex align-items-center gap-1 py-2 px-2" style="background:#6d28d9; font-size:0.78rem;">
+                    <i class="fas fa-code-branch"></i>
+                    <span>Fusionado con: <strong>${fi.programa}</strong> (${fi.codigo} - ${fi.nombre})</span>
+                    <button type="button" class="btn-close btn-close-white ms-1 btn-quitar-fusion" data-id="${fid}" style="font-size:0.55rem;" aria-label="Quitar"></button>
+                </span>`;
+            }).join('');
+            fusionSelBox.querySelectorAll('.btn-quitar-fusion').forEach(btn => {
+                btn.addEventListener('click', function() {
+                    setFusionSeleccionado(this.dataset.id, false);
+                    renderPanelFusion();
+                });
+            });
+        } else {
+            fusionSelBox.classList.add('d-none');
+            fusionSelBox.innerHTML = '';
+        }
+
+        if (!matInfo) {
+            fusionLista.innerHTML = '<div class="small text-muted">Seleccione primero el curso principal arriba para ver cursos de igual o similar denominación en otros programas.</div>';
+            return;
+        }
+
+        const q = normalizarTexto(inputBuscarFusion?.value || '');
+        const qTokens = q ? q.split(/\s+/).filter(Boolean) : [];
+        if (btnLimpiarFusion) btnLimpiarFusion.classList.toggle('d-none', !q);
+
+        const candidatos = [];
+        Object.entries(cursosMeta).forEach(([cid, ci]) => {
+            if (cid === matId) return;
+            if (matInfo.programa_id && ci.programa_id && ci.programa_id === matInfo.programa_id) return;
+            const sim = calcularSimilitudCursos(matInfo.nombre, ci.nombre);
+            const textoBusq = normalizarTexto(`${ci.codigo} ${ci.nombre} ${ci.programa} ${ci.tipo_malla}`);
+            const coincideBusq = qTokens.length === 0 || qTokens.every(t => textoBusq.includes(t));
+            if (!coincideBusq) return;
+            // Si no está buscando texto, mostrar sugeridos similares + seleccionados
+            if (qTokens.length === 0 && sim < 35 && !seleccionadas.has(cid)) return;
+            candidatos.push({ id: cid, info: ci, sim, selected: seleccionadas.has(cid) });
+        });
+
+        candidatos.sort((a, b) => (b.selected - a.selected) || (b.sim - a.sim) || a.info.programa.localeCompare(b.info.programa));
+
+        if (candidatos.length === 0) {
+            fusionLista.innerHTML = qTokens.length === 0
+                ? `<div class="small text-muted">No se encontraron cursos con denominación similar a <strong>${matInfo.nombre}</strong> en otros programas. Puede escribir en el buscador arriba para elegir manualmente cualquier curso de otro programa.</div>`
+                : `<div class="small text-muted">No hay cursos de otros programas que coincidan con "${inputBuscarFusion.value}".</div>`;
+            return;
+        }
+
+        fusionLista.innerHTML = candidatos.slice(0, 40).map(c => {
+            const badgeSim = c.sim >= 85
+                ? '<span class="badge bg-success ms-1">Igual / Muy similar</span>'
+                : (c.sim >= 35 ? '<span class="badge bg-info text-dark ms-1">Similar</span>' : '');
+            return `<label class="d-flex align-items-start gap-2 p-2 border-bottom small mb-0" style="cursor:pointer;">
+                <input type="checkbox" class="form-check-input mt-1 chk-fusion-curso" value="${c.id}" ${c.selected ? 'checked' : ''}>
+                <div class="flex-grow-1">
+                    <div>
+                        <span class="badge bg-dark">${c.info.codigo}</span>
+                        <strong>${c.info.nombre}</strong>
+                        ${badgeSim}
+                    </div>
+                    <div class="text-muted">
+                        <i class="fas fa-graduation-cap me-1"></i><strong>${c.info.programa}</strong>
+                        · ${c.info.tipo_malla} · Sem. ${c.info.semestre}
+                    </div>
+                </div>
+            </label>`;
+        }).join('');
+
+        fusionLista.querySelectorAll('.chk-fusion-curso').forEach(chk => {
+            chk.addEventListener('change', function() {
+                setFusionSeleccionado(this.value, this.checked);
+                renderPanelFusion();
+            });
+        });
+    }
+
+    if (btnToggleFusion && fusionBody) {
+        btnToggleFusion.addEventListener('click', function() {
+            fusionBody.classList.toggle('d-none');
+            renderPanelFusion();
+        });
+    }
+    if (inputBuscarFusion) {
+        inputBuscarFusion.addEventListener('input', renderPanelFusion);
+    }
+    if (btnLimpiarFusion) {
+        btnLimpiarFusion.addEventListener('click', function() {
+            inputBuscarFusion.value = '';
+            renderPanelFusion();
+        });
+    }
+    // Si ya viene con cursos fusionados (edición o recarga con error), mostrar panel abierto
+    if (selFusion && selFusion.selectedOptions.length > 0 && fusionBody) {
+        fusionBody.classList.remove('d-none');
+    }
+    renderPanelFusion();
 
     // Panel dinámico de detalles del Profesor + Buscador instantáneo por apellido/nombre/cédula/área
     const selProfesor = document.getElementById('asig-profesor');

@@ -333,7 +333,7 @@ def _cargar_metricas_profesores(periodo, area='', vinculacion='', formacion=''):
 
     asigs_qs = Asignacion.objects.filter(activa=True).select_related(
         'materia', 'materia__programa', 'espacio', 'espacio__sede', 'profesor'
-    )
+    ).prefetch_related('materias_fusionadas__programa')
     if periodo:
         asigs_qs = asigs_qs.filter(periodo=periodo)
 
@@ -1302,16 +1302,20 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
     if pide_horarios or (dia_key and not menciona_profesor) or (h_ini and h_fin and not menciona_profesor):
         asigs_qs = Asignacion.objects.filter(activa=True).select_related(
             'profesor', 'materia', 'materia__programa', 'espacio', 'espacio__sede'
-        )
+        ).prefetch_related('materias_fusionadas__programa')
         if periodo:
             asigs_qs = asigs_qs.filter(periodo=periodo)
 
         filtros_desc = []
         if cursos_encontrados:
-            asigs_qs = asigs_qs.filter(materia__in=cursos_encontrados)
+            asigs_qs = asigs_qs.filter(
+                Q(materia__in=cursos_encontrados) | Q(materias_fusionadas__in=cursos_encontrados)
+            ).distinct()
             filtros_desc.append(f'curso "{cursos_encontrados[0].nombre}"')
         if programa_encontrado:
-            asigs_qs = asigs_qs.filter(materia__programa=programa_encontrado)
+            asigs_qs = asigs_qs.filter(
+                Q(materia__programa=programa_encontrado) | Q(materias_fusionadas__programa=programa_encontrado)
+            ).distinct()
             filtros_desc.append(programa_encontrado.nombre)
         if dia_key:
             asigs_qs = asigs_qs.filter(dia_semana=dia_key)
@@ -1347,24 +1351,41 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
         tot_h = sum((a.horas_academicas() for a in asigs_list), Decimal('0.00')).quantize(Decimal('0.01'))
         ctx_h = ' (' + ', '.join(filtros_desc) + ')' if filtros_desc else ''
 
-        filas = [
-            [
+        filas = []
+        for a in asigs_list[:50]:
+            if programa_encontrado:
+                ip = a.info_para_programa(programa_encontrado.pk)
+                cur_loc = ip['curso_local']
+                curso_txt = f"{cur_loc.codigo} - {cur_loc.nombre}"
+                prog_txt = ip['fusion_con_texto'] if ip['es_fusionado'] else programa_encontrado.nombre
+            else:
+                curso_txt = f"{a.materia.codigo} - {a.materia.nombre}"
+                prog_txt = (
+                    f"{a.materia.programa.nombre} ({a.etiqueta_fusion})"
+                    if (a.es_fusionado and a.materia.programa)
+                    else (a.etiqueta_fusion or (a.materia.programa.nombre if a.materia.programa else '-'))
+                )
+            filas.append([
                 a.horario_display(),
-                f"{a.materia.codigo} - {a.materia.nombre}",
+                curso_txt,
                 a.grupo or '-',
                 {'texto': a.profesor.nombres, 'url': reverse('asignaciones:horario_docente_detalle', args=[a.profesor_id])},
-                a.materia.programa.nombre if a.materia.programa else '-',
+                prog_txt,
                 a.espacio_display,
                 f"{_fmt_dec(a.horas_academicas())} h",
-            ]
-            for a in asigs_list[:50]
-        ]
+            ])
 
         enlaces_hor = [
             {'texto': 'Horarios por Profesor', 'url': f"{reverse('asignaciones:horario_docentes')}?periodo={periodo}"},
+            {'texto': 'Horarios por Programa', 'url': f"{reverse('asignaciones:horario_programas')}?periodo={periodo}"},
             {'texto': 'Descargar Excel Horarios', 'url': f"{reverse('reportes:todos_profesores_excel')}?periodo={periodo}"},
         ]
-        if puede_asignar:
+        if programa_encontrado:
+            enlaces_hor.insert(0, {
+                'texto': f'Horario de {programa_encontrado.nombre}',
+                'url': f"{reverse('asignaciones:horario_programa_detalle', args=[programa_encontrado.pk])}?periodo={periodo}",
+            })
+        elif puede_asignar:
             enlaces_hor.insert(0, {'texto': 'Ir a Asignaciones', 'url': f"{reverse('asignaciones:lista')}?periodo={periodo}"})
 
         return {

@@ -22,7 +22,7 @@ from .jornadas import JORNADAS_CATALOGO, JORNADA_FILTER_CHOICES, obtener_jornada
 from .horario_importer import importar_horarios_pm_do_cib_fo14
 from apps.profesores.models import Profesor
 from apps.profesores.unificador import normalizar_nombre
-from apps.materias.models import Materia
+from apps.materias.models import Materia, Programa
 from apps.espacios.models import EspacioFisico, Sede
 from apps.auth_app.models import ConfiguracionSistema
 from apps.auth_app.decorators import login_required_custom, asignacion_required
@@ -246,7 +246,7 @@ def asignacion_lista(request):
 
     asignaciones_qs = Asignacion.objects.select_related(
         'profesor', 'materia', 'materia__programa', 'espacio', 'espacio__sede', 'creado_por'
-    ).all()
+    ).prefetch_related('materias_fusionadas__programa').all()
 
     if query:
         asignaciones_qs = asignaciones_qs.filter(
@@ -254,11 +254,14 @@ def asignacion_lista(request):
             Q(materia__codigo__icontains=query) |
             Q(materia__tipo_malla__icontains=query) |
             Q(materia__programa__nombre__icontains=query) |
+            Q(materias_fusionadas__nombre__icontains=query) |
+            Q(materias_fusionadas__codigo__icontains=query) |
+            Q(materias_fusionadas__programa__nombre__icontains=query) |
             Q(profesor__nombres__icontains=query) |
             Q(espacio__nombre__icontains=query) |
             Q(espacio__sede__nombre__icontains=query) |
             Q(grupo__icontains=query)
-        )
+        ).distinct()
     if periodo:
         asignaciones_qs = asignaciones_qs.filter(periodo=periodo)
     if area:
@@ -353,6 +356,7 @@ def _cursos_meta_json():
         data[str(m.pk)] = {
             'codigo': m.codigo,
             'nombre': m.nombre,
+            'programa_id': m.programa_id,
             'programa': m.programa.nombre if m.programa else 'Sin programa',
             'tipo_malla': m.tipo_malla or 'No especificada',
             'semestre': m.semestre,
@@ -574,27 +578,35 @@ def asignacion_crear(request):
                 )
 
         if form_valido and not errores_bloques:
+            fusionadas = list(form.cleaned_data.get('materias_fusionadas') or [])
             with transaction.atomic():
                 asig1 = form.save(commit=False)
                 asig1.creado_por = request.user
                 asig1.actualizado_por = request.user
                 asig1.save()
+                form.save_m2m()
 
                 total_min = asig1.duracion_minutos()
                 for extra_obj in bloques_extra_objetos:
                     extra_obj.save()
+                    if fusionadas:
+                        extra_obj.materias_fusionadas.set(fusionadas)
                     total_min += extra_obj.duracion_minutos()
 
+            fusion_msg = (
+                f' (Curso fusionado con {", ".join((m.programa.nombre if m.programa else m.codigo) for m in fusionadas)})'
+                if fusionadas else ''
+            )
             if bloques_extra_objetos:
                 total_bloques = 1 + len(bloques_extra_objetos)
                 messages.success(
                     request,
                     f'Se registraron {total_bloques} bloques de asignación para '
-                    f'"{asig1.materia.codigo} - {asig1.materia.nombre}" (Grupo {asig1.grupo or "N/A"}) '
+                    f'"{asig1.materia.codigo} - {asig1.materia.nombre}" (Grupo {asig1.grupo or "N/A"}){fusion_msg} '
                     f'— Total: {_duracion_texto_minutos(total_min)} sin cruces de horario.'
                 )
             else:
-                messages.success(request, 'Asignación registrada exitosamente sin cruces de horario.')
+                messages.success(request, f'Asignación registrada exitosamente sin cruces de horario.{fusion_msg}')
             return redirect('asignaciones:lista')
     else:
         form = AsignacionForm(initial=initial)
@@ -625,6 +637,7 @@ def asignacion_editar(request, pk):
             asig = form.save(commit=False)
             asig.actualizado_por = request.user
             asig.save()
+            form.save_m2m()
             messages.success(request, 'Asignación actualizada exitosamente.')
             return redirect('asignaciones:lista')
     else:
@@ -977,7 +990,7 @@ def horario_docente_detalle(request, profesor_id):
 
     qs = Asignacion.objects.filter(profesor=profesor, activa=True).select_related(
         'materia', 'materia__programa', 'espacio', 'espacio__sede', 'creado_por'
-    ).order_by('hora_inicio')
+    ).prefetch_related('materias_fusionadas__programa').order_by('hora_inicio')
     if periodo:
         qs = qs.filter(periodo=periodo)
 
@@ -1102,7 +1115,7 @@ def horario_espacio_detalle(request, espacio_id):
 
     qs = Asignacion.objects.filter(espacio=espacio, activa=True).select_related(
         'materia', 'materia__programa', 'profesor', 'creado_por'
-    ).order_by('hora_inicio')
+    ).prefetch_related('materias_fusionadas__programa').order_by('hora_inicio')
     if periodo:
         qs = qs.filter(periodo=periodo)
     asignaciones = list(qs)
@@ -1137,4 +1150,127 @@ def horario_espacio_detalle(request, espacio_id):
         'total_horas_acad_txt': matriz_horario['total_horas_acad_txt'],
         'periodos': periodos,
         'periodo_filtro': periodo,
+    })
+
+
+@login_required_custom
+def horario_programas(request):
+    """Lista de todos los programas académicos con su resumen de bloques y cursos fusionados."""
+    periodo = request.GET.get('periodo', '').strip()
+    query = request.GET.get('q', '').strip()
+
+    programas_qs = Programa.objects.filter(activo=True).order_by('nombre')
+    if query:
+        programas_qs = programas_qs.filter(Q(nombre__icontains=query) | Q(codigo__icontains=query))
+
+    periodos = list(
+        Asignacion.objects.values_list('periodo', flat=True).distinct().order_by('-periodo')
+    )
+
+    asigs_qs = Asignacion.objects.filter(activa=True).select_related(
+        'materia', 'materia__programa', 'profesor', 'espacio'
+    ).prefetch_related('materias_fusionadas__programa')
+    if periodo:
+        asigs_qs = asigs_qs.filter(periodo=periodo)
+    asigs_all = list(asigs_qs)
+
+    asigs_por_prog = {}
+    for a in asigs_all:
+        pids = set()
+        if a.materia and a.materia.programa_id:
+            pids.add(a.materia.programa_id)
+        for mf in a.cursos_fusionados_lista():
+            if mf.programa_id:
+                pids.add(mf.programa_id)
+        for pid in pids:
+            asigs_por_prog.setdefault(pid, []).append(a)
+
+    resumen = []
+    for prog in programas_qs:
+        asigs = asigs_por_prog.get(prog.pk, [])
+        horas, minutos, _ = calcular_horas_asignaciones(asigs)
+        h_acad = sum((a.horas_academicas() for a in asigs), Decimal('0.00')).quantize(Decimal('0.01'))
+        h_acad_txt = f"{int(h_acad)}" if h_acad == int(h_acad) else f"{h_acad}"
+        fusionados_cnt = sum(1 for a in asigs if a.es_fusionado)
+        resumen.append({
+            'programa': prog,
+            'total_cursos': Materia.objects.filter(activo=True, programa=prog).count(),
+            'total_asignaciones': len(asigs),
+            'total_fusionados': fusionados_cnt,
+            'total_horas': horas,
+            'total_minutos': minutos,
+            'total_horas_acad_txt': h_acad_txt,
+        })
+
+    return render(request, 'asignaciones/horario_programas.html', {
+        'resumen': resumen,
+        'periodos': periodos,
+        'periodo_filtro': periodo,
+        'query': query,
+    })
+
+
+@login_required_custom
+def horario_programa_detalle(request, programa_id):
+    """Horario semanal de un Programa Académico mostrando cursos propios y cursos fusionados con otros programas."""
+    programa = get_object_or_404(Programa, pk=programa_id)
+    periodo = request.GET.get('periodo', '').strip()
+    semestre = request.GET.get('semestre', '').strip()
+    malla = request.GET.get('malla', '').strip()
+    solo_fusionados = request.GET.get('fusionados', '').strip() == '1'
+
+    qs = Asignacion.objects.filter(activa=True).filter(
+        Q(materia__programa=programa) | Q(materias_fusionadas__programa=programa)
+    ).select_related(
+        'profesor', 'materia', 'materia__programa', 'espacio', 'espacio__sede', 'creado_por'
+    ).prefetch_related('materias_fusionadas__programa').distinct().order_by('hora_inicio')
+
+    if periodo:
+        qs = qs.filter(periodo=periodo)
+
+    asignaciones = []
+    for a in qs:
+        info_p = a.info_para_programa(programa.pk)
+        a.info_programa = info_p
+        curso_loc = info_p['curso_local']
+        if semestre and semestre.isdigit() and curso_loc.semestre != int(semestre):
+            continue
+        if malla and (curso_loc.tipo_malla or '') != malla:
+            continue
+        if solo_fusionados and not info_p['es_fusionado']:
+            continue
+        asignaciones.append(a)
+
+    periodos = list(
+        Asignacion.objects.filter(
+            Q(materia__programa=programa) | Q(materias_fusionadas__programa=programa)
+        ).values_list('periodo', flat=True).distinct().order_by('-periodo')
+    )
+    mallas = list(
+        Materia.objects.filter(programa=programa).exclude(tipo_malla='').values_list('tipo_malla', flat=True).distinct().order_by('tipo_malla')
+    )
+    semestres = list(
+        Materia.objects.filter(programa=programa).values_list('semestre', flat=True).distinct().order_by('semestre')
+    )
+
+    horas_total, minutos_total, _ = calcular_horas_asignaciones(asignaciones)
+    matriz_horario = construir_matriz_horario(asignaciones)
+    total_fusionados = sum(1 for a in asignaciones if a.info_programa['es_fusionado'])
+
+    return render(request, 'asignaciones/horario_programa_detalle.html', {
+        'programa': programa,
+        'asignaciones': asignaciones,
+        'matriz_horario': matriz_horario,
+        'total_asignaciones': len(asignaciones),
+        'total_fusionados': total_fusionados,
+        'total_horas': horas_total,
+        'total_minutos': minutos_total,
+        'total_horas_acad_txt': matriz_horario['total_horas_acad_txt'],
+        'periodos': periodos,
+        'periodo_filtro': periodo,
+        'semestres': semestres,
+        'semestre_filtro': semestre,
+        'mallas': mallas,
+        'malla_filtro': malla,
+        'solo_fusionados': solo_fusionados,
     })

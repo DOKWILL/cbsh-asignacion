@@ -13,6 +13,8 @@ urlpatterns = [
     path('api/verificar-cruce/', views.verificar_cruce_api, name='verificar_cruce_api'),
     path('horarios/', views.horario_docentes, name='horario_docentes'),
     path('horarios/<int:profesor_id>/', views.horario_docente_detalle, name='horario_docente_detalle'),
+    path('programas-horarios/', views.horario_programas, name='horario_programas'),
+    path('programas-horarios/<int:programa_id>/', views.horario_programa_detalle, name='horario_programa_detalle'),
     path('espacios-horarios/', views.horario_espacios, name='horario_espacios'),
     path('espacios-horarios/<int:espacio_id>/', views.horario_espacio_detalle, name='horario_espacio_detalle'),
 ]

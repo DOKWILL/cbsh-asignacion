@@ -1647,6 +1647,97 @@ class AsignacionAcademicaTests(TestCase):
         self.assertNotIn(prof_doc.nombres, nombres_noche)
         self.assertIn(self.prof2.nombres, nombres_noche)
 
+    def test_fusion_cursos_entre_programas_y_horario_por_programa(self):
+        import json
+
+        # Crear cursos con igual/similar denominación en programas distintos y otro en el mismo programa
+        mat_calc_med = Materia.objects.create(
+            codigo='MAT101M', nombre='Cálculo I', programa=self.prog_med, semestre=1, tipo_malla='Malla 22, 9 semestres'
+        )
+        mat_calc_isi_2 = Materia.objects.create(
+            codigo='MAT102', nombre='Cálculo II', programa=self.prog_isi, semestre=2, tipo_malla='Malla 22, 9 semestres'
+        )
+
+        self.client.force_login(self.coord_exactas)
+        url_crear = reverse('asignaciones:crear')
+
+        # 1. Bloquear fusión entre cursos del MISMO programa
+        resp_mismo_prog = self.client.post(url_crear, {
+            'materia': self.mat_calc.pk,
+            'materias_fusionadas': [mat_calc_isi_2.pk],
+            'grupo': 'G01',
+            'profesor': self.prof1.pk,
+            'espacio': self.aula1.pk,
+            'area_coordinacion': Asignacion.AREA_EXACTAS,
+            'periodo': '2027-1',
+            'dia_semana': 'lunes',
+            'hora_inicio': '08:00',
+            'hora_fin': '10:00',
+            'activa': True,
+        })
+        self.assertEqual(resp_mismo_prog.status_code, 200)
+        self.assertContains(resp_mismo_prog, 'programas diferentes')
+        self.assertEqual(Asignacion.objects.count(), 0)
+
+        # 2. Permitir fusión entre Cálculo I (Ingeniería de Sistemas) y Cálculo I (Medicina) incluso con 2 bloques
+        resp_ok = self.client.post(url_crear, {
+            'materia': self.mat_calc.pk,
+            'materias_fusionadas': [mat_calc_med.pk],
+            'grupo': 'F01',
+            'profesor': self.prof1.pk,
+            'espacio': self.aula1.pk,
+            'area_coordinacion': Asignacion.AREA_EXACTAS,
+            'periodo': '2027-1',
+            'dia_semana': 'lunes',
+            'hora_inicio': '08:00',
+            'hora_fin': '10:00',
+            'activa': True,
+            'extra_dia': ['miercoles'],
+            'extra_hora_inicio': ['08:00'],
+            'extra_hora_fin': ['09:00'],
+            'extra_espacio': [str(self.aula1.pk)],
+        })
+        self.assertEqual(resp_ok.status_code, 302)
+        asigs = list(Asignacion.objects.filter(profesor=self.prof1, periodo='2027-1').order_by('dia_semana'))
+        self.assertEqual(len(asigs), 2)
+        # Ambos bloques quedan fusionados con mat_calc_med y solo cuentan 3h totales para el profesor (2h + 1h)
+        for a in asigs:
+            self.assertTrue(a.es_fusionado)
+            self.assertIn(mat_calc_med, a.cursos_fusionados_lista())
+        self.assertEqual(sum(a.duracion_minutos() for a in asigs), 180)
+
+        # 3. Horario por Programa: listado y detalle de AMBOS programas muestran "Curso fusionado con [otro programa]"
+        r_prog_list = self.client.get(reverse('asignaciones:horario_programas') + '?periodo=2027-1')
+        self.assertEqual(r_prog_list.status_code, 200)
+        self.assertContains(r_prog_list, '2 fusionado(s)')
+
+        r_isi = self.client.get(reverse('asignaciones:horario_programa_detalle', args=[self.prog_isi.pk]) + '?periodo=2027-1')
+        self.assertEqual(r_isi.status_code, 200)
+        self.assertContains(r_isi, 'Curso fusionado con Medicina')
+
+        r_med = self.client.get(reverse('asignaciones:horario_programa_detalle', args=[self.prog_med.pk]) + '?periodo=2027-1')
+        self.assertEqual(r_med.status_code, 200)
+        self.assertContains(r_med, 'MAT101M')
+        self.assertContains(r_med, 'Curso fusionado con Ingeniería de Sistemas')
+
+        # 4. Listado de Asignaciones y Horario del Profesor también muestran la insignia de fusión
+        r_asig_list = self.client.get(reverse('asignaciones:lista'))
+        self.assertContains(r_asig_list, 'Curso fusionado con Medicina')
+
+        r_prof = self.client.get(reverse('asignaciones:horario_docente_detalle', args=[self.prof1.pk]) + '?periodo=2027-1')
+        self.assertContains(r_prof, 'Curso fusionado con Medicina')
+
+        # 5. JARVIS CBSH al consultar "Horarios de Medicina" incluye el curso fusionado indicando con qué programa
+        r_jarvis = self.client.post(
+            reverse('dashboard:chat_api'),
+            data=json.dumps({'pregunta': 'Horarios de Medicina', 'periodo': '2027-1'}),
+            content_type='application/json',
+        )
+        self.assertEqual(r_jarvis.status_code, 200)
+        d_j = r_jarvis.json()['data']
+        self.assertEqual(len(d_j['filas']), 2)
+        self.assertIn('Curso fusionado con Ingeniería de Sistemas', d_j['filas'][0][4])
+
 
 
 

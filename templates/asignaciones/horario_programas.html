@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% block title %}Horario por Programa{% endblock %}
+{% block page_title %}Horario por Programa Académico{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h2><i class="fas fa-project-diagram"></i> Horario por Programa Académico</h2>
+    <div class="d-flex flex-wrap gap-2 align-items-center">
+        <form method="get" class="d-flex flex-wrap gap-2 align-items-center">
+            <input type="text" name="q" value="{{ query }}" class="form-control form-control-sm" style="width:220px;" placeholder="Buscar programa o código...">
+            <select name="periodo" class="form-select form-select-sm" style="width:auto;" onchange="this.form.submit()">
+                <option value="">Todos los periodos</option>
+                {% for p in periodos %}
+                <option value="{{ p }}" {% if periodo_filtro == p %}selected{% endif %}>Periodo {{ p }}</option>
+                {% endfor %}
+            </select>
+            <button type="submit" class="btn btn-primary btn-sm"><i class="fas fa-search"></i></button>
+            {% if query or periodo_filtro %}
+            <a href="{% url 'asignaciones:horario_programas' %}" class="btn btn-outline-secondary btn-sm" title="Limpiar"><i class="fas fa-undo"></i></a>
+            {% endif %}
+        </form>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0" id="tabla-horario-programas">
+                <thead>
+                    <tr>
+                        <th>Código</th>
+                        <th>Programa Académico</th>
+                        <th class="text-center">Cursos Activos</th>
+                        <th class="text-center">Bloques Asignados</th>
+                        <th class="text-center">Cursos Fusionados</th>
+                        <th class="text-center">Horas Clase</th>
+                        <th class="text-center">Acciones</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for item in resumen %}
+                    <tr>
+                        <td><span class="badge bg-dark">{{ item.programa.codigo }}</span></td>
+                        <td class="fw-semibold">{{ item.programa.nombre }}</td>
+                        <td class="text-center"><span class="badge bg-light text-dark border">{{ item.total_cursos }}</span></td>
+                        <td class="text-center"><span class="badge bg-primary">{{ item.total_asignaciones }}</span></td>
+                        <td class="text-center">
+                            {% if item.total_fusionados %}
+                            <span class="badge text-white" style="background:#6d28d9;">
+                                <i class="fas fa-code-branch me-1"></i>{{ item.total_fusionados }} fusionado(s)
+                            </span>
+                            {% else %}
+                            <span class="text-muted small">0</span>
+                            {% endif %}
+                        </td>
+                        <td class="text-center fw-bold text-success">{{ item.total_horas_acad_txt }}h</td>
+                        <td class="text-center">
+                            <a href="{% url 'asignaciones:horario_programa_detalle' item.programa.pk %}{% if periodo_filtro %}?periodo={{ periodo_filtro }}{% endif %}" class="btn btn-sm btn-success">
+                                <i class="fas fa-calendar-week me-1"></i> Ver Horario
+                            </a>
+                        </td>
+                    </tr>
+                    {% empty %}
+                    <tr><td colspan="7" class="text-center text-muted py-4">No hay programas académicos registrados.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+$(document).ready(function(){
+    $('#tabla-horario-programas').DataTable({
+        language: { url: 'https://cdn.datatables.net/plug-ins/1.13.8/i18n/es-CO.json' },
+        pageLength: 20,
+        order: [[1, 'asc']]
+    });
+});
+</script>
+{% endblock %}

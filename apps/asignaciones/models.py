@@ -45,6 +45,13 @@ class Asignacion(models.Model):
         'materias.Materia', on_delete=models.PROTECT,
         related_name='asignaciones', verbose_name='Curso'
     )
+    materias_fusionadas = models.ManyToManyField(
+        'materias.Materia',
+        blank=True,
+        related_name='asignaciones_fusionadas',
+        verbose_name='Cursos fusionados (otros programas)',
+        help_text='Cursos de igual o similar denominación de otros programas que se dictan en conjunto en este mismo bloque.',
+    )
     grupo = models.CharField(
         max_length=20, blank=True, default='G01',
         verbose_name='Grupo / Sección',
@@ -148,6 +155,77 @@ class Asignacion(models.Model):
     @property
     def espacio_es_laboratorio(self):
         return bool(self.espacio and self.espacio.es_laboratorio)
+
+    def cursos_fusionados_lista(self):
+        """Retorna lista de cursos fusionados (aprovecha prefetch_related si existe)."""
+        if not self.pk:
+            return []
+        return list(self.materias_fusionadas.all())
+
+    @property
+    def es_fusionado(self):
+        return len(self.cursos_fusionados_lista()) > 0
+
+    @property
+    def programas_fusionados_texto(self):
+        """Ej: 'Ingeniería Multimedia (2797), Ingeniería Industrial (5320)'."""
+        fusionados = self.cursos_fusionados_lista()
+        if not fusionados:
+            return ''
+        partes = []
+        for m in fusionados:
+            prog_nom = m.programa.nombre if m.programa else 'Sin programa'
+            partes.append(f"{prog_nom} ({m.codigo})")
+        return ', '.join(partes)
+
+    @property
+    def etiqueta_fusion(self):
+        """Texto corto para mostrar en listas, horarios de profesor y reportes."""
+        txt = self.programas_fusionados_texto
+        return f"Curso fusionado con {txt}" if txt else ''
+
+    @property
+    def programas_display(self):
+        """Programa principal + programas fusionados si aplica."""
+        nombres = []
+        if self.materia and self.materia.programa:
+            nombres.append(self.materia.programa.nombre)
+        for m in self.cursos_fusionados_lista():
+            if m.programa and m.programa.nombre not in nombres:
+                nombres.append(m.programa.nombre)
+        return ' + '.join(nombres) if nombres else '-'
+
+    def info_para_programa(self, programa_id):
+        """
+        Para la vista 'Horario por Programa', determina:
+        - curso_local: el curso perteneciente a `programa_id` (principal o uno de los fusionados)
+        - es_fusionado: True si tiene al menos un curso fusionado
+        - fusion_con_texto: 'Curso fusionado con [Otro(s) Programa(s)]'
+        """
+        todos = [self.materia] + self.cursos_fusionados_lista()
+        curso_local = self.materia
+        for m in todos:
+            if m.programa_id == programa_id:
+                curso_local = m
+                break
+        otros = [m for m in todos if m.pk != curso_local.pk]
+        if not otros:
+            return {
+                'curso_local': curso_local,
+                'es_fusionado': False,
+                'fusion_con_texto': '',
+                'otros_cursos': [],
+            }
+        partes = []
+        for m in otros:
+            p_nom = m.programa.nombre if m.programa else 'Sin programa'
+            partes.append(f"{p_nom} ({m.codigo} - {m.nombre})")
+        return {
+            'curso_local': curso_local,
+            'es_fusionado': True,
+            'fusion_con_texto': f"Curso fusionado con {', '.join(partes)}",
+            'otros_cursos': otros,
+        }
 
     @property
     def area_badge_class(self):

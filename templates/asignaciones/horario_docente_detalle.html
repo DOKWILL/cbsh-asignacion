@@ -254,6 +254,13 @@
                                         {% if asig.grupo %}<span class="badge bg-light text-dark border" style="font-size:0.65rem;">Grp {{ asig.grupo }}</span>{% endif %}
                                         <span class="badge bg-secondary" style="font-size:0.65rem;">{{ asig.hora_inicio|time:"H:i" }}-{{ asig.hora_fin|time:"H:i" }}</span>
                                     </div>
+                                    {% if asig.es_fusionado %}
+                                    <div class="mt-1">
+                                        <span class="badge text-white w-100" style="background:#6d28d9; font-size:0.64rem; white-space:normal; text-align:left;">
+                                            <i class="fas fa-code-branch me-1"></i>{{ asig.etiqueta_fusion }}
+                                        </span>
+                                    </div>
+                                    {% endif %}
                                     {% if asig.materia.programa %}
                                     <div class="text-muted mt-1" style="font-size:0.69rem;">
                                         {{ asig.materia.programa.nombre }} · Sem. {{ asig.materia.semestre }}
