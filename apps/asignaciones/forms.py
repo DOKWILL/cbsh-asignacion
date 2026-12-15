@@ -100,6 +100,7 @@ class AsignacionForm(forms.ModelForm):
                 raise forms.ValidationError(info_jornada['error_regla'])
 
         if activa and dia_semana and hora_inicio and hora_fin and periodo:
+            fusion_ids = [mf.pk for mf in (materias_fusionadas or [])]
             cruces = Asignacion.buscar_cruces_globales(
                 profesor_id=profesor.pk if profesor else None,
                 espacio_id=espacio.pk if espacio else None,
@@ -109,9 +110,23 @@ class AsignacionForm(forms.ModelForm):
                 periodo=periodo,
                 exclude_pk=self.instance.pk if self.instance else None,
                 exclude_pks=self.exclude_pks,
+                materia_id=materia.pk if materia else None,
+                grupo=cleaned_data.get('grupo'),
+                materias_fusionadas_ids=fusion_ids,
             )
 
             errores = []
+            for c in cruces['cruces_curso']:
+                coord_info = c.get_area_coordinacion_display()
+                if c.creado_por:
+                    coord_info += f" (usuario: {c.creado_por.username})"
+                errores.append(
+                    f'CRUCE DE CURSO: El curso "{c.materia.codigo} - {c.materia.nombre}" (Grupo {c.grupo or "N/A"}) '
+                    f'ya está asignado por {coord_info} al profesor "{c.profesor}" '
+                    f'el {c.get_dia_semana_display()} de {c.hora_inicio.strftime("%H:%M")} a '
+                    f'{c.hora_fin.strftime("%H:%M")} en {c.espacio_display} (periodo {c.periodo}). '
+                    f'No puede asignar el mismo curso y grupo a otro profesor; si desea abrir otro grupo, cambie el campo Grupo.'
+                )
             for c in cruces['cruces_profesor']:
                 coord_info = c.get_area_coordinacion_display()
                 if c.creado_por:

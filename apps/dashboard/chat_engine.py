@@ -693,6 +693,8 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
         for c in cruces[:30]:
             if c['tipo'] == 'profesor':
                 filas.append(['Profesor', c['profesor'], c['dia'], f"{c['materia1']} ({c['horario1']})", f"{c['materia2']} ({c['horario2']})"])
+            elif c['tipo'] == 'curso':
+                filas.append(['Curso', f"{c['curso']} (Grp {c['grupo']})", c['dia'], f"{c['profesor1']} ({c['horario1']})", f"{c['profesor2']} ({c['horario2']})"])
             else:
                 filas.append(['Espacio', c['espacio'], c['dia'], f"{c['materia1']} ({c['horario1']})", f"{c['materia2']} ({c['horario2']})"])
         return {

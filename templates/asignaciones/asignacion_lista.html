@@ -100,10 +100,15 @@
     {% for cruce in cruces_detectados %}
     <div class="mb-2 p-2 bg-white rounded border border-danger text-dark">
         {% if cruce.tipo == 'profesor' %}
-        <strong><i class="fas fa-chalkboard-teacher text-danger me-1"></i>Docente: {{ cruce.profesor }}</strong> — {{ cruce.dia }} (Periodo {{ cruce.periodo }})<br>
+        <strong><i class="fas fa-chalkboard-teacher text-danger me-1"></i>Profesor: {{ cruce.profesor }}</strong> — {{ cruce.dia }} (Periodo {{ cruce.periodo }})<br>
         <span class="badge bg-dark">{{ cruce.horario1 }}</span> <strong>{{ cruce.materia1 }}</strong> <span class="badge bg-secondary">{{ cruce.area1 }}</span> ({{ cruce.espacio1 }})
         <i class="fas fa-exchange-alt text-danger mx-2"></i>
         <span class="badge bg-dark">{{ cruce.horario2 }}</span> <strong>{{ cruce.materia2 }}</strong> <span class="badge bg-secondary">{{ cruce.area2 }}</span> ({{ cruce.espacio2 }})
+        {% elif cruce.tipo == 'curso' %}
+        <strong><i class="fas fa-book text-danger me-1"></i>Curso duplicado: {{ cruce.curso }} (Grupo {{ cruce.grupo }})</strong> — Periodo {{ cruce.periodo }}<br>
+        <strong>{{ cruce.profesor1 }}</strong> <span class="badge bg-dark">{{ cruce.horario1 }}</span> <span class="badge bg-secondary">{{ cruce.area1 }}</span> ({{ cruce.espacio1 }})
+        <i class="fas fa-exchange-alt text-danger mx-2"></i>
+        <strong>{{ cruce.profesor2 }}</strong> <span class="badge bg-dark">{{ cruce.horario2 }}</span> <span class="badge bg-secondary">{{ cruce.area2 }}</span> ({{ cruce.espacio2 }})
         {% else %}
         <strong><i class="fas fa-door-open text-warning me-1"></i>Espacio Físico: {{ cruce.espacio }}</strong> — {{ cruce.dia }} (Periodo {{ cruce.periodo }})<br>
         <span class="badge bg-dark">{{ cruce.horario1 }}</span> <strong>{{ cruce.materia1 }}</strong> ({{ cruce.profesor1 }} — {{ cruce.area1 }})

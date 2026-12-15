@@ -8,6 +8,7 @@ sin importar qué coordinador o rol realizó la asignación.
 from datetime import timedelta
 from decimal import Decimal
 from django.db import models
+from django.db.models import Q
 from django.core.exceptions import ValidationError
 
 from .jornadas import obtener_jornada_info, validar_doctor_en_noche
@@ -267,37 +268,73 @@ class Asignacion(models.Model):
         periodo,
         exclude_pk=None,
         exclude_pks=None,
+        materia_id=None,
+        grupo=None,
+        materias_fusionadas_ids=None,
     ):
         """
-        Detecta cruces de horario GLOBALMENTE entre TODAS las coordinaciones y roles.
-        Regla de solapamiento: A.inicio < B.fin AND A.fin > B.inicio.
-
-        Sin importar qué coordinador esté asignando, valida contra todas las
-        asignaciones activas del mismo periodo y día.
+        Detecta cruces de horario y de curso GLOBALMENTE entre TODAS las coordinaciones y roles:
+        - Cruce de docente: mismo profesor en el mismo periodo, día y franja horaria solapada.
+        - Cruce de espacio físico: mismo salón/laboratorio en el mismo periodo, día y franja solapada.
+        - Cruce de curso: mismo curso (directo o fusionado) + mismo grupo en el mismo periodo ya
+          asignado a un profesor diferente.
         """
-        resultado = {'cruces_profesor': [], 'cruces_espacio': []}
+        resultado = {'cruces_profesor': [], 'cruces_espacio': [], 'cruces_curso': []}
 
-        if not (dia_semana and hora_inicio and hora_fin and periodo):
+        if not periodo:
             return resultado
 
-        qs = cls.objects.filter(
-            activa=True,
-            periodo=periodo.strip(),
-            dia_semana=dia_semana,
-            hora_inicio__lt=hora_fin,
-            hora_fin__gt=hora_inicio,
-        ).select_related('profesor', 'materia', 'espacio', 'espacio__sede', 'creado_por', 'creado_por__rol')
+        periodo_clean = periodo.strip()
 
-        if exclude_pk:
-            qs = qs.exclude(pk=exclude_pk)
-        if exclude_pks:
-            qs = qs.exclude(pk__in=exclude_pks)
+        if dia_semana and hora_inicio and hora_fin:
+            qs = cls.objects.filter(
+                activa=True,
+                periodo=periodo_clean,
+                dia_semana=dia_semana,
+                hora_inicio__lt=hora_fin,
+                hora_fin__gt=hora_inicio,
+            ).select_related('profesor', 'materia', 'espacio', 'espacio__sede', 'creado_por', 'creado_por__rol')
 
-        if profesor_id:
-            resultado['cruces_profesor'] = list(qs.filter(profesor_id=profesor_id))
+            if exclude_pk:
+                qs = qs.exclude(pk=exclude_pk)
+            if exclude_pks:
+                qs = qs.exclude(pk__in=exclude_pks)
 
-        if espacio_id:
-            resultado['cruces_espacio'] = list(qs.filter(espacio_id=espacio_id))
+            if profesor_id:
+                resultado['cruces_profesor'] = list(qs.filter(profesor_id=profesor_id))
+
+            if espacio_id:
+                resultado['cruces_espacio'] = list(qs.filter(espacio_id=espacio_id))
+
+        # Validar cruce de curso (mismo curso + mismo grupo + mismo periodo asignado a OTRO profesor)
+        mat_ids = []
+        if materia_id:
+            mat_ids.append(materia_id)
+        if materias_fusionadas_ids:
+            for mid in materias_fusionadas_ids:
+                if mid and mid not in mat_ids:
+                    mat_ids.append(mid)
+
+        if mat_ids and profesor_id:
+            grupo_norm = (grupo or '').strip()
+            qs_curso = cls.objects.filter(
+                activa=True,
+                periodo=periodo_clean,
+                grupo__iexact=grupo_norm,
+            ).filter(
+                Q(materia_id__in=mat_ids) | Q(materias_fusionadas__id__in=mat_ids)
+            ).exclude(
+                profesor_id=profesor_id
+            ).select_related(
+                'profesor', 'materia', 'materia__programa', 'espacio', 'espacio__sede', 'creado_por', 'creado_por__rol'
+            ).distinct()
+
+            if exclude_pk:
+                qs_curso = qs_curso.exclude(pk=exclude_pk)
+            if exclude_pks:
+                qs_curso = qs_curso.exclude(pk__in=exclude_pks)
+
+            resultado['cruces_curso'] = list(qs_curso)
 
         return resultado
 
@@ -327,8 +364,21 @@ class Asignacion(models.Model):
                 periodo=self.periodo,
                 exclude_pk=self.pk,
                 exclude_pks=getattr(self, '_exclude_pks_fusion', None),
+                materia_id=self.materia_id,
+                grupo=self.grupo,
             )
             errores = []
+            for c in cruces['cruces_curso']:
+                coord_info = c.get_area_coordinacion_display()
+                if c.creado_por:
+                    coord_info += f" (usuario: {c.creado_por.username})"
+                errores.append(
+                    f'CRUCE DE CURSO: El curso "{c.materia.codigo} - {c.materia.nombre}" (Grupo {c.grupo or "N/A"}) '
+                    f'ya está asignado por {coord_info} al profesor "{c.profesor}" '
+                    f'el {c.get_dia_semana_display()} de {c.hora_inicio.strftime("%H:%M")} a '
+                    f'{c.hora_fin.strftime("%H:%M")} en {c.espacio_display} (periodo {c.periodo}). '
+                    f'No puede asignar el mismo curso y grupo a otro profesor; si desea abrir otro grupo, cambie el campo Grupo.'
+                )
             for c in cruces['cruces_profesor']:
                 coord_info = c.get_area_coordinacion_display()
                 if c.creado_por:

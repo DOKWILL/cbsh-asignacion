@@ -187,7 +187,33 @@ def detectar_cruces_en_lista(asignaciones):
 
     for i, a in enumerate(activas):
         for b in activas[i + 1:]:
-            if a.periodo != b.periodo or a.dia_semana != b.dia_semana:
+            if a.periodo != b.periodo:
+                continue
+
+            # Cruce de curso: mismo curso + mismo grupo en el mismo periodo asignado a profesores diferentes
+            if (
+                a.materia_id == b.materia_id
+                and (a.grupo or '').strip().upper() == (b.grupo or '').strip().upper()
+                and a.profesor_id != b.profesor_id
+            ):
+                cruces.append({
+                    'tipo': 'curso',
+                    'curso': f"{a.materia.codigo} - {a.materia.nombre}",
+                    'grupo': a.grupo or 'N/A',
+                    'profesor1': a.profesor.nombres,
+                    'area1': a.get_area_coordinacion_display(),
+                    'horario1': a.horario_display(),
+                    'espacio1': a.espacio_display,
+                    'profesor2': b.profesor.nombres,
+                    'area2': b.get_area_coordinacion_display(),
+                    'horario2': b.horario_display(),
+                    'espacio2': b.espacio_display,
+                    'dia': f"{a.get_dia_semana_display()} / {b.get_dia_semana_display()}",
+                    'periodo': a.periodo,
+                })
+                ids_con_cruce.update([a.pk, b.pk])
+
+            if a.dia_semana != b.dia_semana:
                 continue
             if a.hora_inicio < b.hora_fin and a.hora_fin > b.hora_inicio:
                 if a.profesor_id == b.profesor_id:
@@ -992,6 +1018,8 @@ def verificar_cruce_api(request):
     """
     profesor_id = request.GET.get('profesor_id') or None
     espacio_id = request.GET.get('espacio_id') or None
+    materia_id = request.GET.get('materia_id') or None
+    grupo = request.GET.get('grupo', '').strip()
     dia_semana = request.GET.get('dia_semana', '').strip()
     hora_inicio_str = request.GET.get('hora_inicio', '').strip()
     hora_fin_str = request.GET.get('hora_fin', '').strip()
@@ -999,52 +1027,6 @@ def verificar_cruce_api(request):
     exclude_pk = request.GET.get('exclude_pk') or None
     exclude_pks_raw = request.GET.get('exclude_pks', '').strip()
     exclude_pks = [int(x) for x in exclude_pks_raw.split(',') if x.strip().isdigit()]
-
-    if not (hora_inicio_str and hora_fin_str):
-        return JsonResponse({'valido': True, 'incompleto': True, 'cruces_profesor': [], 'cruces_espacio': [], 'jornada': None})
-
-    try:
-        hora_inicio = datetime.strptime(hora_inicio_str, '%H:%M').time()
-        hora_fin = datetime.strptime(hora_fin_str, '%H:%M').time()
-    except ValueError:
-        return JsonResponse({'valido': False, 'error': 'Formato de hora inválido.', 'jornada': None})
-
-    if hora_inicio >= hora_fin:
-        return JsonResponse({
-            'valido': False,
-            'error': 'La hora de inicio debe ser anterior a la hora de fin.',
-            'cruces_profesor': [],
-            'cruces_espacio': [],
-            'jornada': None,
-        })
-
-    info_jornada = obtener_jornada_info(dia_semana, hora_inicio, hora_fin)
-
-    prof_obj = None
-    if profesor_id and str(profesor_id).isdigit():
-        prof_obj = Profesor.objects.filter(pk=int(profesor_id)).first()
-    error_doctor_noche = validar_doctor_en_noche(prof_obj, hora_inicio, hora_fin)
-
-    if not (dia_semana and periodo):
-        return JsonResponse({
-            'valido': info_jornada['es_valida'] and not bool(error_doctor_noche),
-            'incompleto': True,
-            'cruces_profesor': [],
-            'cruces_espacio': [],
-            'jornada': info_jornada,
-            'error_doctor_noche': error_doctor_noche,
-        })
-
-    cruces = Asignacion.buscar_cruces_globales(
-        profesor_id=int(profesor_id) if profesor_id and profesor_id.isdigit() else None,
-        espacio_id=int(espacio_id) if espacio_id and espacio_id.isdigit() else None,
-        dia_semana=dia_semana,
-        hora_inicio=hora_inicio,
-        hora_fin=hora_fin,
-        periodo=periodo,
-        exclude_pk=int(exclude_pk) if exclude_pk and exclude_pk.isdigit() else None,
-        exclude_pks=exclude_pks,
-    )
 
     def serializar(c):
         return {
@@ -1060,14 +1042,91 @@ def verificar_cruce_api(request):
             'periodo': c.periodo,
         }
 
+    # Verificar cruce de curso incluso antes de completar las horas
+    cc = []
+    if materia_id and str(materia_id).isdigit() and profesor_id and str(profesor_id).isdigit() and periodo:
+        cruces_c = Asignacion.buscar_cruces_globales(
+            profesor_id=int(profesor_id),
+            espacio_id=None,
+            dia_semana=None,
+            hora_inicio=None,
+            hora_fin=None,
+            periodo=periodo,
+            exclude_pk=int(exclude_pk) if exclude_pk and exclude_pk.isdigit() else None,
+            exclude_pks=exclude_pks,
+            materia_id=int(materia_id),
+            grupo=grupo,
+        )
+        cc = [serializar(c) for c in cruces_c['cruces_curso']]
+
+    if not (hora_inicio_str and hora_fin_str):
+        return JsonResponse({
+            'valido': len(cc) == 0,
+            'incompleto': True,
+            'cruces_profesor': [],
+            'cruces_espacio': [],
+            'cruces_curso': cc,
+            'jornada': None,
+            'error_doctor_noche': '',
+        })
+
+    try:
+        hora_inicio = datetime.strptime(hora_inicio_str, '%H:%M').time()
+        hora_fin = datetime.strptime(hora_fin_str, '%H:%M').time()
+    except ValueError:
+        return JsonResponse({'valido': False, 'error': 'Formato de hora inválido.', 'cruces_curso': cc, 'jornada': None})
+
+    if hora_inicio >= hora_fin:
+        return JsonResponse({
+            'valido': False,
+            'error': 'La hora de inicio debe ser anterior a la hora de fin.',
+            'cruces_profesor': [],
+            'cruces_espacio': [],
+            'cruces_curso': cc,
+            'jornada': None,
+        })
+
+    info_jornada = obtener_jornada_info(dia_semana, hora_inicio, hora_fin)
+
+    prof_obj = None
+    if profesor_id and str(profesor_id).isdigit():
+        prof_obj = Profesor.objects.filter(pk=int(profesor_id)).first()
+    error_doctor_noche = validar_doctor_en_noche(prof_obj, hora_inicio, hora_fin)
+
+    if not (dia_semana and periodo):
+        return JsonResponse({
+            'valido': info_jornada['es_valida'] and not bool(error_doctor_noche) and len(cc) == 0,
+            'incompleto': True,
+            'cruces_profesor': [],
+            'cruces_espacio': [],
+            'cruces_curso': cc,
+            'jornada': info_jornada,
+            'error_doctor_noche': error_doctor_noche,
+        })
+
+    cruces = Asignacion.buscar_cruces_globales(
+        profesor_id=int(profesor_id) if profesor_id and profesor_id.isdigit() else None,
+        espacio_id=int(espacio_id) if espacio_id and espacio_id.isdigit() else None,
+        dia_semana=dia_semana,
+        hora_inicio=hora_inicio,
+        hora_fin=hora_fin,
+        periodo=periodo,
+        exclude_pk=int(exclude_pk) if exclude_pk and exclude_pk.isdigit() else None,
+        exclude_pks=exclude_pks,
+        materia_id=int(materia_id) if materia_id and str(materia_id).isdigit() else None,
+        grupo=grupo,
+    )
+
     cp = [serializar(c) for c in cruces['cruces_profesor']]
     ce = [serializar(c) for c in cruces['cruces_espacio']]
+    cc = [serializar(c) for c in cruces['cruces_curso']]
 
     return JsonResponse({
-        'valido': len(cp) == 0 and len(ce) == 0 and info_jornada['es_valida'] and not bool(error_doctor_noche),
+        'valido': len(cp) == 0 and len(ce) == 0 and len(cc) == 0 and info_jornada['es_valida'] and not bool(error_doctor_noche),
         'incompleto': False,
         'cruces_profesor': cp,
         'cruces_espacio': ce,
+        'cruces_curso': cc,
         'jornada': info_jornada,
         'error_doctor_noche': error_doctor_noche,
     })

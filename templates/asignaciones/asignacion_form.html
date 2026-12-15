@@ -342,9 +342,10 @@ document.addEventListener('DOMContentLoaded', function() {
         }
         const cp = data.cruces_profesor || [];
         const ce = data.cruces_espacio || [];
+        const cc = data.cruces_curso || [];
         const errorJornada = data.jornada && data.jornada.error_regla;
         const errorDoctor = data.error_doctor_noche || '';
-        if (cp.length === 0 && ce.length === 0 && !errorJornada && !errorDoctor) {
+        if (cp.length === 0 && ce.length === 0 && cc.length === 0 && !errorJornada && !errorDoctor) {
             return null;
         }
         let html = `<div class="fw-bold mb-2"><i class="fas fa-exclamation-triangle me-2"></i>${prefijoBloque}¡RESTRICCIÓN O CRUCE DETECTADO EN TIEMPO REAL!</div>`;
@@ -353,6 +354,15 @@ document.addEventListener('DOMContentLoaded', function() {
                 <span class="badge bg-danger me-1"><i class="fas fa-user-graduate me-1"></i>PROFESOR CON TÍTULO DE DOCTOR</span> ${errorDoctor}
             </div>`;
         }
+        cc.forEach(c => {
+            html += `<div class="p-2 mb-2 bg-white text-dark rounded border border-danger">
+                <span class="badge bg-danger me-1"><i class="fas fa-book me-1"></i>CRUCE DE CURSO</span>
+                El curso <strong>${c.materia}</strong> (Grupo <strong>${c.grupo}</strong>) ya está asignado por
+                <span class="badge bg-dark">${c.area}</span> al profesor <strong>${c.profesor}</strong>
+                el <strong>${c.dia} ${c.horario}</strong> en <em>${c.espacio}</em> (Periodo ${c.periodo}).
+                No puede asignar el mismo curso y grupo a otro profesor; si desea abrir otro grupo, cambie el campo Grupo.
+            </div>`;
+        });
         if (errorJornada) {
             html += `<div class="p-2 mb-2 bg-white text-dark rounded border border-danger">
                 <span class="badge bg-danger me-1">RESTRICCIÓN DE JORNADA</span> ${data.jornada.error_regla}
@@ -457,6 +467,8 @@ document.addEventListener('DOMContentLoaded', function() {
 
     function verificarBloque1() {
         const activa = document.getElementById('asig-activa')?.checked;
+        const materia = document.getElementById('asig-materia')?.value || '';
+        const grupo = document.getElementById('asig-grupo')?.value || '';
         const profesor = document.getElementById('asig-profesor')?.value || '';
         const espacio = document.getElementById('asig-espacio')?.value || '';
         const dia = document.getElementById('asig-dia')?.value || '';
@@ -466,7 +478,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
         actualizarResumenYCrucesInternos();
 
-        if (!inicio || !fin) {
+        if ((!inicio || !fin) && !(activa && materia && profesor && periodo)) {
             box.className = 'd-none';
             box.innerHTML = '';
             jornadaBox.className = 'd-none';
@@ -476,6 +488,8 @@ document.addEventListener('DOMContentLoaded', function() {
 
         const fusionBaseIds = document.getElementById('fusion-base-ids')?.value || '';
         const params = new URLSearchParams({
+            materia_id: activa ? materia : '',
+            grupo: grupo,
             profesor_id: profesor,
             espacio_id: activa ? espacio : '',
             dia_semana: dia,
@@ -492,7 +506,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 renderJornadaEn(jornadaBox, data.jornada);
 
                 const prefijo = esCreacion ? 'Bloque 1 — ' : '';
-                if (data.error_doctor_noche) {
+                if (data.error_doctor_noche || (data.cruces_curso && data.cruces_curso.length > 0)) {
                     const conflictoHtml = renderConflictosHtml(data, prefijo);
                     box.className = 'alert alert-danger border-danger shadow-sm mb-3';
                     box.innerHTML = conflictoHtml;
@@ -677,7 +691,7 @@ document.addEventListener('DOMContentLoaded', function() {
         verificarBloqueExtra(card);
     }
 
-    ['asig-profesor', 'asig-periodo', 'asig-activa'].forEach(id => {
+    ['asig-materia', 'asig-grupo', 'asig-profesor', 'asig-periodo', 'asig-activa'].forEach(id => {
         const el = document.getElementById(id);
         if (el) {
             el.addEventListener('change', verificarTodosLosBloques);

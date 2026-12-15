@@ -1906,6 +1906,103 @@ class AsignacionAcademicaTests(TestCase):
         self.assertEqual(r_pdf_vacio.status_code, 200)
         self.assertTrue(r_pdf_vacio.content.startswith(b'%PDF'))
 
+    def test_cruce_curso_mismo_curso_diferente_profesor(self):
+        self.client.force_login(self.coord_exactas)
+        url_crear = reverse('asignaciones:crear')
+
+        # 1. Asignar MAT101 (Grupo G01) a prof1 el lunes 08:00-10:00
+        r1 = self.client.post(url_crear, {
+            'materia': self.mat_calc.pk,
+            'grupo': 'G01',
+            'profesor': self.prof1.pk,
+            'espacio': self.aula1.pk,
+            'area_coordinacion': Asignacion.AREA_EXACTAS,
+            'periodo': '2027-1',
+            'dia_semana': 'lunes',
+            'hora_inicio': '08:00',
+            'hora_fin': '10:00',
+            'activa': True,
+        })
+        self.assertEqual(r1.status_code, 302)
+
+        # 2. Intentar asignar el MISMO curso y MISMO grupo (G01) a OTRO profesor (prof2),
+        #    incluso en otro día y otro salón -> DEBE bloquear con CRUCE DE CURSO
+        r_dup = self.client.post(url_crear, {
+            'materia': self.mat_calc.pk,
+            'grupo': 'G01',
+            'profesor': self.prof2.pk,
+            'espacio': self.lab1.pk,
+            'area_coordinacion': Asignacion.AREA_EXACTAS,
+            'periodo': '2027-1',
+            'dia_semana': 'martes',
+            'hora_inicio': '10:00',
+            'hora_fin': '12:00',
+            'activa': True,
+        })
+        self.assertEqual(r_dup.status_code, 200)
+        self.assertContains(r_dup, 'CRUCE DE CURSO')
+        self.assertEqual(Asignacion.objects.filter(materia=self.mat_calc, grupo='G01', periodo='2027-1').count(), 1)
+
+        # 3. API en tiempo real detecta CRUCE DE CURSO incluso antes de escribir las horas
+        r_api = self.client.get(reverse('asignaciones:verificar_cruce_api'), {
+            'materia_id': self.mat_calc.pk,
+            'grupo': 'g01',
+            'profesor_id': self.prof2.pk,
+            'periodo': '2027-1',
+        })
+        self.assertEqual(r_api.status_code, 200)
+        d_api = r_api.json()
+        self.assertFalse(d_api['valido'])
+        self.assertEqual(len(d_api['cruces_curso']), 1)
+
+        # 4. Asignar otro bloque del MISMO curso y grupo (G01) al MISMO profesor (prof1) -> SÍ permitido
+        r_mismo_prof = self.client.post(url_crear, {
+            'materia': self.mat_calc.pk,
+            'grupo': 'G01',
+            'profesor': self.prof1.pk,
+            'espacio': self.lab1.pk,
+            'area_coordinacion': Asignacion.AREA_EXACTAS,
+            'periodo': '2027-1',
+            'dia_semana': 'miercoles',
+            'hora_inicio': '08:00',
+            'hora_fin': '09:00',
+            'activa': True,
+        })
+        self.assertEqual(r_mismo_prof.status_code, 302)
+
+        # 5. Asignar el MISMO curso con OTRO grupo (G02) a prof2 -> SÍ permitido
+        r_otro_grupo = self.client.post(url_crear, {
+            'materia': self.mat_calc.pk,
+            'grupo': 'G02',
+            'profesor': self.prof2.pk,
+            'espacio': self.lab1.pk,
+            'area_coordinacion': Asignacion.AREA_EXACTAS,
+            'periodo': '2027-1',
+            'dia_semana': 'martes',
+            'hora_inicio': '10:00',
+            'hora_fin': '12:00',
+            'activa': True,
+        })
+        self.assertEqual(r_otro_grupo.status_code, 302)
+
+        # 6. Si un curso está asignado vía FUSIÓN a prof1 (G01), tampoco permite asignarlo a prof2 (G01)
+        asig1 = Asignacion.objects.filter(materia=self.mat_calc, grupo='G01', profesor=self.prof1).first()
+        asig1.materias_fusionadas.add(self.mat_bio)
+        r_fus_dup = self.client.post(url_crear, {
+            'materia': self.mat_bio.pk,
+            'grupo': 'G01',
+            'profesor': self.prof2.pk,
+            'espacio': self.lab1.pk,
+            'area_coordinacion': Asignacion.AREA_NATURALES,
+            'periodo': '2027-1',
+            'dia_semana': 'jueves',
+            'hora_inicio': '08:00',
+            'hora_fin': '10:00',
+            'activa': True,
+        })
+        self.assertEqual(r_fus_dup.status_code, 200)
+        self.assertContains(r_fus_dup, 'CRUCE DE CURSO')
+
 
 
 
