@@ -293,6 +293,23 @@
             background: #1e293b;
             border-color: #334155;
         }
+        @keyframes jarvisVozPulso {
+            0% { box-shadow: 0 0 0 0 rgba(220, 53, 69, 0.7); }
+            70% { box-shadow: 0 0 0 10px rgba(220, 53, 69, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(220, 53, 69, 0); }
+        }
+        #btn-voz-chat.escuchando {
+            background-color: #dc3545 !important;
+            border-color: #dc3545 !important;
+            color: #fff !important;
+            animation: jarvisVozPulso 1.2s infinite;
+        }
+        #jarvis-voz-estado {
+            font-size: 0.73rem;
+            padding: 3px 8px;
+            border-radius: 6px;
+            margin-bottom: 6px;
+        }
         @media print {
             #btn-chat-cbsh, #panel-chat-cbsh { display: none !important; }
         }
@@ -314,6 +331,7 @@
             </div>
             <div class="d-flex align-items-center gap-1">
                 <input type="text" id="chat-periodo-input" class="form-control form-control-sm" style="width:82px; font-size:0.74rem;" placeholder="Activo" title="Periodo (vacío = periodo activo, ej: 2027-1)">
+                <button type="button" id="btn-chat-audio" class="btn btn-sm btn-outline-light py-0 px-2" title="Activar / silenciar respuesta por voz de JARVIS"><i class="fas fa-volume-up" id="ico-chat-audio"></i></button>
                 <button type="button" id="btn-chat-expandir" class="btn btn-sm btn-outline-light py-0 px-2" title="Expandir / reducir ventana"><i class="fas fa-expand-alt"></i></button>
                 <button type="button" id="btn-chat-cerrar" class="btn btn-sm btn-outline-light py-0 px-2" title="Cerrar"><i class="fas fa-times"></i></button>
             </div>
@@ -336,9 +354,15 @@
 
         <form class="chat-cbsh-footer" id="form-chat-cbsh">
             {% csrf_token %}
+            <div id="jarvis-voz-estado" class="d-none bg-danger-subtle text-danger fw-semibold">
+                <i class="fas fa-microphone-alt me-1"></i> <span id="jarvis-voz-estado-txt">Escuchando...</span>
+            </div>
             <div class="input-group input-group-sm">
-                <input type="text" id="input-chat-cbsh" class="form-control" placeholder="Ej: Profesores con menos de 24 horas..." autocomplete="off" required>
-                <button type="submit" class="btn btn-success" id="btn-enviar-chat">
+                <button type="button" class="btn btn-outline-primary" id="btn-voz-chat" title="Hablar por micrófono a JARVIS CBSH">
+                    <i class="fas fa-microphone" id="ico-voz-chat"></i>
+                </button>
+                <input type="text" id="input-chat-cbsh" class="form-control" placeholder="Escribe o presiona el micrófono para hablar..." autocomplete="off" required>
+                <button type="submit" class="btn btn-success" id="btn-enviar-chat" title="Enviar pregunta">
                     <i class="fas fa-paper-plane"></i>
                 </button>
             </div>
@@ -360,6 +384,12 @@
         const panel = document.getElementById('panel-chat-cbsh');
         const btnCerrar = document.getElementById('btn-chat-cerrar');
         const btnExpandir = document.getElementById('btn-chat-expandir');
+        const btnAudio = document.getElementById('btn-chat-audio');
+        const icoAudio = document.getElementById('ico-chat-audio');
+        const btnVoz = document.getElementById('btn-voz-chat');
+        const icoVoz = document.getElementById('ico-voz-chat');
+        const estadoVoz = document.getElementById('jarvis-voz-estado');
+        const estadoVozTxt = document.getElementById('jarvis-voz-estado-txt');
         const form = document.getElementById('form-chat-cbsh');
         const input = document.getElementById('input-chat-cbsh');
         const inputPeriodo = document.getElementById('chat-periodo-input');
@@ -367,6 +397,39 @@
         const chatUrl = '{% url "dashboard:chat_api" %}';
 
         if (!btnAbrir || !panel || !form) return;
+
+        let vozRespuestaActiva = true;
+        let escuchando = false;
+        let recognition = null;
+
+        function detenerLecturaVoz() {
+            if ('speechSynthesis' in window) {
+                window.speechSynthesis.cancel();
+            }
+        }
+
+        function leerEnVozAlta(texto) {
+            if (!vozRespuestaActiva || !('speechSynthesis' in window) || !texto) return;
+            detenerLecturaVoz();
+            const limpio = String(texto).replace(/\s+/g, ' ').trim().slice(0, 420);
+            const utter = new SpeechSynthesisUtterance(limpio);
+            utter.lang = 'es-CO';
+            utter.rate = 1.03;
+            const voces = window.speechSynthesis.getVoices();
+            const vozEs = voces.find(v => v.lang && v.lang.toLowerCase().startsWith('es-co'))
+                || voces.find(v => v.lang && v.lang.toLowerCase().startsWith('es'));
+            if (vozEs) utter.voice = vozEs;
+            window.speechSynthesis.speak(utter);
+        }
+
+        if (btnAudio && icoAudio) {
+            btnAudio.addEventListener('click', () => {
+                vozRespuestaActiva = !vozRespuestaActiva;
+                icoAudio.className = vozRespuestaActiva ? 'fas fa-volume-up' : 'fas fa-volume-mute';
+                btnAudio.classList.toggle('opacity-50', !vozRespuestaActiva);
+                if (!vozRespuestaActiva) detenerLecturaVoz();
+            });
+        }
 
         function escHtml(s) {
             return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -380,12 +443,16 @@
             cont.scrollTop = cont.scrollHeight;
         }
 
-        function agregarRespuestaBot(data) {
+        function agregarRespuestaBot(data, desdeVoz) {
             const div = document.createElement('div');
             div.className = 'chat-msg-bot';
-            let html = `<div class="d-flex justify-content-between align-items-center mb-1">
+            const textoLectura = `${data.titulo || ''}. ${data.respuesta || ''}`;
+            let html = `<div class="d-flex justify-content-between align-items-center mb-1 gap-1">
                 <strong class="text-success">${escHtml(data.titulo)}</strong>
-                <span class="badge bg-light text-dark border">${escHtml(data.periodo)}</span>
+                <div class="d-flex align-items-center gap-1">
+                    <span class="badge bg-light text-dark border">${escHtml(data.periodo)}</span>
+                    <button type="button" class="btn btn-link btn-sm p-0 text-secondary btn-leer-msg" title="Escuchar respuesta"><i class="fas fa-volume-up"></i></button>
+                </div>
             </div>`;
             html += `<div style="white-space:pre-line;">${escHtml(data.respuesta)}</div>`;
 
@@ -419,14 +486,26 @@
             }
 
             div.innerHTML = html;
+            div.querySelector('.btn-leer-msg')?.addEventListener('click', () => {
+                const prev = vozRespuestaActiva;
+                vozRespuestaActiva = true;
+                leerEnVozAlta(textoLectura);
+                vozRespuestaActiva = prev;
+            });
             cont.appendChild(div);
             cont.scrollTop = cont.scrollHeight;
+
+            if (desdeVoz && vozRespuestaActiva) {
+                leerEnVozAlta(textoLectura);
+            }
         }
 
-        function enviarPregunta(texto) {
-            const q = (texto || '').trim();
+        function enviarPregunta(texto, desdeVoz) {
+            let q = (texto || '').trim();
+            // Quitar saludo inicial de comando de voz si el usuario dice "Oye Jarvis, ..."
+            q = q.replace(/^(?:hola\s+|oye\s+|ok\s+)?jarvis(?:\s+cbsh)?[,:\s]+/i, '').trim();
             if (!q) return;
-            agregarMensajeUsuario(q);
+            agregarMensajeUsuario(desdeVoz ? `🎤 ${q}` : q);
             input.value = '';
 
             const loading = document.createElement('div');
@@ -452,31 +531,123 @@
             .then(res => {
                 loading.remove();
                 if (res.ok && res.data) {
-                    agregarRespuestaBot(res.data);
+                    agregarRespuestaBot(res.data, desdeVoz);
                 } else {
-                    agregarRespuestaBot({ titulo: 'Aviso', periodo: '', respuesta: 'No se pudo procesar la consulta.' });
+                    agregarRespuestaBot({ titulo: 'Aviso', periodo: '', respuesta: 'No se pudo procesar la consulta.' }, desdeVoz);
                 }
             })
             .catch(() => {
                 loading.remove();
-                agregarRespuestaBot({ titulo: 'Error de conexión', periodo: '', respuesta: 'No fue posible conectar con el servidor.' });
+                agregarRespuestaBot({ titulo: 'Error de conexión', periodo: '', respuesta: 'No fue posible conectar con el servidor.' }, false);
             });
+        }
+
+        // Reconocimiento de voz (Web Speech API - Español Colombia)
+        const SpeechRecognitionAPI = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+        function actualizarUIVoz(activo, mensaje, esError) {
+            escuchando = activo;
+            if (btnVoz) btnVoz.classList.toggle('escuchando', activo);
+            if (icoVoz) icoVoz.className = activo ? 'fas fa-stop' : 'fas fa-microphone';
+            if (estadoVoz && estadoVozTxt) {
+                if (mensaje) {
+                    estadoVoz.classList.remove('d-none');
+                    estadoVoz.className = esError
+                        ? 'bg-warning-subtle text-warning-emphasis fw-semibold'
+                        : 'bg-danger-subtle text-danger fw-semibold';
+                    estadoVozTxt.textContent = mensaje;
+                } else {
+                    estadoVoz.classList.add('d-none');
+                }
+            }
+        }
+
+        if (btnVoz) {
+            if (!SpeechRecognitionAPI) {
+                btnVoz.title = 'Comando de voz no soportado en este navegador (use Google Chrome o Microsoft Edge)';
+                btnVoz.addEventListener('click', () => {
+                    actualizarUIVoz(false, 'Tu navegador no soporta reconocimiento de voz. Usa Google Chrome o Microsoft Edge.', true);
+                });
+            } else {
+                recognition = new SpeechRecognitionAPI();
+                recognition.lang = 'es-CO';
+                recognition.interimResults = true;
+                recognition.continuous = false;
+                recognition.maxAlternatives = 1;
+
+                let textoFinalCapturado = '';
+
+                recognition.onstart = () => {
+                    textoFinalCapturado = '';
+                    detenerLecturaVoz();
+                    actualizarUIVoz(true, 'Escuchando... habla tu pregunta para JARVIS CBSH', false);
+                };
+
+                recognition.onresult = (event) => {
+                    let interim = '';
+                    let finalTxt = '';
+                    for (let i = event.resultIndex; i < event.results.length; i++) {
+                        const transcript = event.results[i][0].transcript;
+                        if (event.results[i].isFinal) {
+                            finalTxt += transcript;
+                        } else {
+                            interim += transcript;
+                        }
+                    }
+                    if (finalTxt) textoFinalCapturado += (textoFinalCapturado ? ' ' : '') + finalTxt.trim();
+                    input.value = (textoFinalCapturado + (interim ? ' ' + interim : '')).trim();
+                };
+
+                recognition.onerror = (event) => {
+                    const mapaErr = {
+                        'not-allowed': 'Permiso de micrófono denegado. Habilita el micrófono en la barra del navegador.',
+                        'no-speech': 'No se detectó voz. Intenta hablar más cerca del micrófono.',
+                        'audio-capture': 'No se encontró ningún micrófono conectado.',
+                        'network': 'Error de red en el servicio de reconocimiento de voz.',
+                    };
+                    actualizarUIVoz(false, mapaErr[event.error] || `Error de voz: ${event.error}`, true);
+                };
+
+                recognition.onend = () => {
+                    const consulta = (textoFinalCapturado || input.value || '').trim();
+                    actualizarUIVoz(false, '', false);
+                    if (consulta) {
+                        enviarPregunta(consulta, true);
+                    }
+                };
+
+                btnVoz.addEventListener('click', () => {
+                    if (escuchando) {
+                        recognition.stop();
+                    } else {
+                        try {
+                            recognition.start();
+                        } catch (err) {
+                            actualizarUIVoz(false, 'No se pudo iniciar el micrófono. Intenta nuevamente.', true);
+                        }
+                    }
+                });
+            }
         }
 
         btnAbrir.addEventListener('click', () => {
             panel.classList.toggle('d-none');
             if (!panel.classList.contains('d-none')) input.focus();
         });
-        btnCerrar.addEventListener('click', () => panel.classList.add('d-none'));
+        btnCerrar.addEventListener('click', () => {
+            detenerLecturaVoz();
+            if (escuchando && recognition) recognition.stop();
+            panel.classList.add('d-none');
+        });
         btnExpandir.addEventListener('click', () => panel.classList.toggle('chat-expandido'));
 
         form.addEventListener('submit', e => {
             e.preventDefault();
-            enviarPregunta(input.value);
+            enviarPregunta(input.value, false);
         });
 
         cont.querySelectorAll('.chat-chip').forEach(chip => {
-            chip.addEventListener('click', () => enviarPregunta(chip.dataset.q));
+            chip.addEventListener('click', () => enviarPregunta(chip.dataset.q, false));
         });
     })();
     </script>
