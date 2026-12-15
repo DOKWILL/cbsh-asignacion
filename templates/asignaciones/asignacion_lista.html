@@ -15,6 +15,11 @@
         <a href="{% url 'asignaciones:importar' %}" class="btn btn-success">
             <i class="fas fa-file-upload me-1"></i> Importar Horarios (Excel/CSV)
         </a>
+        {% if areas_eliminables %}
+        <button type="button" class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#modalEliminarPorArea">
+            <i class="fas fa-trash-alt me-1"></i> Eliminar por Área
+        </button>
+        {% endif %}
         <a href="{% url 'asignaciones:crear' %}" class="btn btn-primary">
             <i class="fas fa-plus me-1"></i> Nueva Asignación
         </a>
@@ -201,6 +206,79 @@
         </div>
     </div>
 </div>
+
+{% if areas_eliminables %}
+<!-- Modal: Eliminar asignaciones de profesores por Área -->
+<div class="modal fade" id="modalEliminarPorArea" tabindex="-1" aria-labelledby="modalEliminarPorAreaLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-danger">
+            <form method="post" action="{% url 'asignaciones:eliminar_por_area' %}" id="form-eliminar-por-area">
+                {% csrf_token %}
+                <div class="modal-header bg-danger text-white">
+                    <h5 class="modal-title" id="modalEliminarPorAreaLabel">
+                        <i class="fas fa-exclamation-triangle me-2"></i>Eliminar Asignaciones por Área
+                    </h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="alert alert-danger py-2 small mb-3">
+                        <strong><i class="fas fa-shield-alt me-1"></i>Acción irreversible:</strong>
+                        Se eliminarán <strong>todas las asignaciones (bloques de horario)</strong> de los profesores pertenecientes al área seleccionada.
+                        Los profesores, cursos y salones <strong>no</strong> se eliminan del catálogo.
+                    </div>
+
+                    <div class="mb-3">
+                        <label for="elim-area-select" class="form-label fw-semibold small">
+                            Área de profesores a limpiar
+                            {% if area_elim_bloqueada %}<span class="badge bg-info text-dark ms-1">Restringido a tu coordinación</span>{% endif %}
+                        </label>
+                        <select name="area_objetivo" id="elim-area-select" class="form-select" required>
+                            {% for val, lbl in areas_eliminables %}
+                            <option value="{{ val }}">{{ lbl }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+
+                    <div class="mb-3">
+                        <label for="elim-periodo-select" class="form-label fw-semibold small">Periodo académico</label>
+                        <select name="periodo" id="elim-periodo-select" class="form-select">
+                            <option value="">Todos los periodos</option>
+                            {% for p in periodos %}
+                            <option value="{{ p }}" {% if periodo_filtro == p or not periodo_filtro and periodo_activo_default == p %}selected{% endif %}>{{ p }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+
+                    <div class="p-3 rounded bg-light border mb-3 text-center" id="elim-resumen-conteo">
+                        <div class="small text-muted mb-1">Alcance de la eliminación:</div>
+                        <div class="fs-6 fw-bold text-danger" id="elim-conteo-texto">0 asignaciones de 0 profesores</div>
+                    </div>
+
+                    <div class="form-check mb-2">
+                        <input class="form-check-input" type="checkbox" name="eliminar_funciones_adicionales" id="chk-elim-funciones">
+                        <label class="form-check-label small" for="chk-elim-funciones">
+                            También eliminar <strong>Otras Actividades (Funciones Adicionales)</strong> de los profesores de esta área en el periodo elegido.
+                        </label>
+                    </div>
+
+                    <div class="form-check border-top pt-2 mt-2">
+                        <input class="form-check-input" type="checkbox" name="confirmar_eliminacion" id="chk-confirmar-elim-area" required>
+                        <label class="form-check-label small fw-semibold text-danger" for="chk-confirmar-elim-area">
+                            Confirmo que deseo eliminar todas las asignaciones del área seleccionada.
+                        </label>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-danger" id="btn-confirmar-elim-area" disabled>
+                        <i class="fas fa-trash-alt me-1"></i> Eliminar Asignaciones del Área
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endif %}
 {% endblock %}
 
 {% block extra_js %}
@@ -211,6 +289,35 @@ $(document).ready(function(){
         pageLength: 15,
         order: [[0, 'asc']]
     });
+
+    const conteosArea = {{ conteos_area_json|safe }};
+    const selArea = document.getElementById('elim-area-select');
+    const selPer = document.getElementById('elim-periodo-select');
+    const txtConteo = document.getElementById('elim-conteo-texto');
+    const chkConf = document.getElementById('chk-confirmar-elim-area');
+    const btnConf = document.getElementById('btn-confirmar-elim-area');
+
+    function actualizarConteoArea() {
+        if (!selArea || !selPer || !txtConteo) return;
+        const aVal = selArea.value;
+        const pVal = selPer.value;
+        const info = (conteosArea[aVal] && conteosArea[aVal][pVal]) ? conteosArea[aVal][pVal] : {bloques: 0, profesores: 0};
+        const bTxt = info.bloques === 1 ? '1 asignación' : `${info.bloques} asignaciones`;
+        const pTxt = info.profesores === 1 ? '1 profesor' : `${info.profesores} profesores`;
+        txtConteo.textContent = `${bTxt} de ${pTxt}`;
+        txtConteo.className = info.bloques > 0 ? 'fs-6 fw-bold text-danger' : 'fs-6 fw-bold text-muted';
+    }
+
+    if (selArea && selPer) {
+        selArea.addEventListener('change', actualizarConteoArea);
+        selPer.addEventListener('change', actualizarConteoArea);
+        actualizarConteoArea();
+    }
+    if (chkConf && btnConf) {
+        chkConf.addEventListener('change', function(){
+            btnConf.disabled = !chkConf.checked;
+        });
+    }
 });
 </script>
 {% endblock %}

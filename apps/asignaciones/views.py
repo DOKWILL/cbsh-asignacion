@@ -301,6 +301,27 @@ def asignacion_lista(request):
         Materia.objects.filter(activo=True).values_list('nombre', flat=True).distinct().order_by('nombre')
     )
 
+    # Opciones y conteos reales para el modal "Eliminar asignaciones por Área"
+    areas_eliminables, area_elim_bloqueada = _opciones_areas_eliminables(request.user)
+    conteos_area = {}
+    asigs_all_min = list(
+        Asignacion.objects.select_related('profesor').values('profesor_id', 'profesor__area', 'area_coordinacion', 'periodo')
+    )
+    for area_val, _ in areas_eliminables:
+        conteos_area[area_val] = {}
+        for per_opt in [''] + periodos:
+            filtr = [
+                row for row in asigs_all_min
+                if (
+                    (row['area_coordinacion'] == Asignacion.AREA_LABORATORIOS if area_val == 'coord:laboratorios' else row['profesor__area'] == area_val)
+                    and (not per_opt or row['periodo'] == per_opt)
+                )
+            ]
+            conteos_area[area_val][per_opt] = {
+                'bloques': len(filtr),
+                'profesores': len({row['profesor_id'] for row in filtr}),
+            }
+
     return render(request, 'asignaciones/asignacion_lista.html', {
         'asignaciones': asignaciones_list,
         'cruces_detectados': cruces_detectados,
@@ -314,11 +335,15 @@ def asignacion_lista(request):
         'jornada_filtro': jornada,
         'malla_filtro': malla,
         'periodos': periodos,
+        'periodo_activo_default': ConfiguracionSistema.get_periodo_activo(),
         'mallas': mallas,
         'areas': Asignacion.AREA_CHOICES,
         'tipos_espacio': list(EspacioFisico.TIPO_CHOICES) + [('por_asignar', 'Por asignar (sin salón)')],
         'dias': Asignacion.DIA_CHOICES,
         'jornadas': JORNADA_FILTER_CHOICES,
+        'areas_eliminables': areas_eliminables,
+        'area_elim_bloqueada': area_elim_bloqueada,
+        'conteos_area_json': json.dumps(conteos_area),
     })
 
 
@@ -714,6 +739,98 @@ def asignacion_eliminar(request, pk):
     return render(request, 'asignaciones/asignacion_confirmar_eliminar.html', {
         'asignacion': asignacion
     })
+
+
+def _opciones_areas_eliminables(usuario):
+    """
+    Retorna (lista_choices, bloqueada_por_rol) de áreas sobre las cuales el usuario
+    puede eliminar asignaciones masivamente.
+    - Administrador: todas las áreas de profesores + Coordinación Laboratorios.
+    - Coordinador: únicamente su propia área/coordinación para proteger las demás.
+    """
+    todas = list(Profesor.AREA_CHOICES) + [('coord:laboratorios', 'COORDINACIÓN LABORATORIOS')]
+    if getattr(usuario, 'es_coordinador', False):
+        coord = getattr(usuario, 'area_coordinacion_default', '')
+        mapa = {
+            Asignacion.AREA_EXACTAS: [(Profesor.AREA_CIENCIAS_EXACTAS, 'ÁREA CIENCIAS EXACTAS')],
+            Asignacion.AREA_NATURALES: [(Profesor.AREA_CIENCIAS_NATURALES, 'ÁREA CIENCIAS NATURALES')],
+            Asignacion.AREA_LABORATORIOS: [('coord:laboratorios', 'COORDINACIÓN LABORATORIOS')],
+        }
+        return mapa.get(coord, []), True
+    return todas, False
+
+
+@asignacion_required
+def asignacion_eliminar_por_area(request):
+    """Elimina masivamente todas las asignaciones de los profesores de un área (y periodo opcional)."""
+    if request.method != 'POST':
+        return redirect('asignaciones:lista')
+
+    from apps.funciones_adicionales.models import FuncionAdicional
+
+    areas_permitidas, _ = _opciones_areas_eliminables(request.user)
+    mapa_permitidas = dict(areas_permitidas)
+
+    area_objetivo = request.POST.get('area_objetivo', '').strip()
+    periodo = request.POST.get('periodo', '').strip()
+    confirmar = request.POST.get('confirmar_eliminacion') == 'on'
+    eliminar_funciones = request.POST.get('eliminar_funciones_adicionales') == 'on'
+
+    if not confirmar:
+        messages.error(request, 'Debe marcar la casilla de confirmación para eliminar las asignaciones del área.')
+        return redirect('asignaciones:lista')
+
+    if area_objetivo not in mapa_permitidas:
+        messages.error(
+            request,
+            'No tiene permisos para eliminar asignaciones de esa área o el área seleccionada no es válida.',
+        )
+        return redirect('asignaciones:lista')
+
+    area_label = mapa_permitidas[area_objetivo]
+
+    if area_objetivo == 'coord:laboratorios':
+        qs = Asignacion.objects.filter(area_coordinacion=Asignacion.AREA_LABORATORIOS)
+    else:
+        qs = Asignacion.objects.filter(profesor__area=area_objetivo)
+
+    if periodo:
+        qs = qs.filter(periodo=periodo)
+
+    prof_ids_afectados = list(qs.values_list('profesor_id', flat=True).distinct())
+    total_bloques = qs.count()
+    periodo_txt = f'periodo {periodo}' if periodo else 'todos los periodos'
+
+    if total_bloques == 0 and not eliminar_funciones:
+        messages.info(
+            request,
+            f'No se encontraron asignaciones para eliminar en {area_label} ({periodo_txt}).',
+        )
+        return redirect('asignaciones:lista')
+
+    with transaction.atomic():
+        if total_bloques > 0:
+            qs.delete()
+
+        funcs_eliminadas = 0
+        if eliminar_funciones:
+            if area_objetivo == 'coord:laboratorios':
+                f_qs = FuncionAdicional.objects.filter(profesor_id__in=prof_ids_afectados)
+            else:
+                f_qs = FuncionAdicional.objects.filter(profesor__area=area_objetivo)
+            if periodo:
+                f_qs = f_qs.filter(periodo=periodo)
+            funcs_eliminadas = f_qs.count()
+            if funcs_eliminadas > 0:
+                f_qs.delete()
+
+    extra_f = f' y {funcs_eliminadas} registro(s) de Funciones Adicionales' if eliminar_funciones else ''
+    messages.success(
+        request,
+        f'Se eliminaron {total_bloques} asignación(es) de {len(prof_ids_afectados)} profesor(es){extra_f} '
+        f'en {area_label} ({periodo_txt}). Los profesores y cursos permanecen intactos en el sistema.',
+    )
+    return redirect('asignaciones:lista')
 
 
 @asignacion_required

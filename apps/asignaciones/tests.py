@@ -1401,6 +1401,110 @@ class AsignacionAcademicaTests(TestCase):
             Decimal('10.00'),
         )
 
+    def test_eliminar_asignaciones_por_area_y_permisos_coordinador(self):
+        from decimal import Decimal
+        from apps.funciones_adicionales.models import FuncionAdicional
+
+        prof_ex = Profesor.objects.create(
+            nombres='PEREZ EXACTAS ELIM',
+            identificacion='810001',
+            area=Profesor.AREA_CIENCIAS_EXACTAS,
+            activo=True,
+        )
+        prof_nat = Profesor.objects.create(
+            nombres='GOMEZ NATURALES ELIM',
+            identificacion='810002',
+            area=Profesor.AREA_CIENCIAS_NATURALES,
+            activo=True,
+        )
+
+        # Asignaciones en 2027-1 (Exactas y Naturales) y en 2026-2 (Exactas)
+        Asignacion.objects.create(
+            materia=self.mat_calc, profesor=prof_ex, espacio=self.aula1,
+            area_coordinacion=Asignacion.AREA_EXACTAS, periodo='2027-1', grupo='G01',
+            dia_semana='lunes', hora_inicio=time(8, 0), hora_fin=time(10, 0),
+        )
+        Asignacion.objects.create(
+            materia=self.mat_calc, profesor=prof_ex, espacio=self.aula1,
+            area_coordinacion=Asignacion.AREA_EXACTAS, periodo='2026-2', grupo='G01',
+            dia_semana='martes', hora_inicio=time(8, 0), hora_fin=time(10, 0),
+        )
+        Asignacion.objects.create(
+            materia=self.mat_bio, profesor=prof_nat, espacio=self.lab1,
+            area_coordinacion=Asignacion.AREA_NATURALES, periodo='2027-1', grupo='G01',
+            dia_semana='miercoles', hora_inicio=time(10, 0), hora_fin=time(12, 0),
+        )
+        FuncionAdicional.objects.create(
+            profesor=prof_ex, periodo='2027-1',
+            horas_otras_actividades=Decimal('10.00'), descripcion_actividad='Tutorías',
+        )
+        FuncionAdicional.objects.create(
+            profesor=prof_nat, periodo='2027-1',
+            horas_otras_actividades=Decimal('12.00'), descripcion_actividad='Lab',
+        )
+
+        url_elim = reverse('asignaciones:eliminar_por_area')
+
+        # 1. Asistente NO puede acceder
+        self.client.force_login(self.asistente)
+        resp_asist = self.client.post(url_elim, {
+            'area_objetivo': Profesor.AREA_CIENCIAS_EXACTAS,
+            'periodo': '2027-1',
+            'confirmar_eliminacion': 'on',
+        })
+        self.assertEqual(resp_asist.status_code, 302)
+        self.assertEqual(Asignacion.objects.count(), 3)
+
+        # 2. Coordinador de Ciencias Exactas NO puede eliminar Ciencias Naturales
+        self.client.force_login(self.coord_exactas)
+        resp_forb = self.client.post(url_elim, {
+            'area_objetivo': Profesor.AREA_CIENCIAS_NATURALES,
+            'periodo': '2027-1',
+            'confirmar_eliminacion': 'on',
+        })
+        self.assertEqual(resp_forb.status_code, 302)
+        self.assertEqual(Asignacion.objects.filter(profesor=prof_nat).count(), 1)
+
+        # 3. Sin marcar confirmación NO elimina nada
+        resp_noconf = self.client.post(url_elim, {
+            'area_objetivo': Profesor.AREA_CIENCIAS_EXACTAS,
+            'periodo': '2027-1',
+        })
+        self.assertEqual(resp_noconf.status_code, 302)
+        self.assertEqual(Asignacion.objects.filter(profesor=prof_ex, periodo='2027-1').count(), 1)
+
+        # 4. Coordinador de Ciencias Exactas SÍ elimina Exactas en 2027-1 (sin tocar 2026-2 ni Naturales)
+        resp_ok = self.client.post(url_elim, {
+            'area_objetivo': Profesor.AREA_CIENCIAS_EXACTAS,
+            'periodo': '2027-1',
+            'confirmar_eliminacion': 'on',
+            'eliminar_funciones_adicionales': 'on',
+        })
+        self.assertEqual(resp_ok.status_code, 302)
+        self.assertEqual(Asignacion.objects.filter(profesor=prof_ex, periodo='2027-1').count(), 0)
+        self.assertEqual(Asignacion.objects.filter(profesor=prof_ex, periodo='2026-2').count(), 1)
+        self.assertEqual(Asignacion.objects.filter(profesor=prof_nat, periodo='2027-1').count(), 1)
+        self.assertFalse(FuncionAdicional.objects.filter(profesor=prof_ex, periodo='2027-1').exists())
+        self.assertTrue(FuncionAdicional.objects.filter(profesor=prof_nat, periodo='2027-1').exists())
+        # Los profesores siguen intactos en el catálogo
+        self.assertTrue(Profesor.objects.filter(pk=prof_ex.pk).exists())
+
+        # 5. Administrador SÍ puede eliminar cualquier área (ej. Ciencias Naturales en todos los periodos)
+        self.client.force_login(self.admin)
+        resp_list = self.client.get(reverse('asignaciones:lista'))
+        self.assertEqual(resp_list.status_code, 200)
+        self.assertContains(resp_list, 'Eliminar por Área')
+
+        resp_admin = self.client.post(url_elim, {
+            'area_objetivo': Profesor.AREA_CIENCIAS_NATURALES,
+            'periodo': '',
+            'confirmar_eliminacion': 'on',
+        })
+        self.assertEqual(resp_admin.status_code, 302)
+        self.assertEqual(Asignacion.objects.filter(profesor=prof_nat).count(), 0)
+        # Funciones adicionales de prof_nat siguen intactas porque no se marcó el checkbox opcional
+        self.assertTrue(FuncionAdicional.objects.filter(profesor=prof_nat, periodo='2027-1').exists())
+
 
 
 
