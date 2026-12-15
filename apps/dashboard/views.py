@@ -135,5 +135,5 @@ def chat_api(request):
     else:
         periodo = str(periodo).strip()
 
-    resultado = responder_pregunta_chat(pregunta, periodo_ui=periodo)
+    resultado = responder_pregunta_chat(pregunta, periodo_ui=periodo, usuario=request.user)
     return JsonResponse({'ok': True, 'data': resultado})

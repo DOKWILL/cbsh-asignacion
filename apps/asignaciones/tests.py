@@ -1048,6 +1048,21 @@ class AsignacionAcademicaTests(TestCase):
         self.assertIn('Carlos Mendoza', r4.json()['data']['titulo'])
         self.assertEqual(len(r4.json()['data']['filas']), 1)
 
+        # 4b. Verificar que JARVIS CBSH aparece y responde en TODOS los 5 roles
+        for usr in [self.admin, self.coord_exactas, self.coord_naturales, self.coord_labs, self.asistente]:
+            self.client.force_login(usr)
+            r_page = self.client.get(reverse('dashboard:index'))
+            self.assertEqual(r_page.status_code, 200)
+            self.assertContains(r_page, 'JARVIS CBSH')
+            r_chat_rol = self.client.post(
+                chat_url,
+                data=json.dumps({'pregunta': 'Resumen general', 'periodo': '2027-1'}),
+                content_type='application/json',
+            )
+            self.assertEqual(r_chat_rol.status_code, 200)
+            self.assertTrue(r_chat_rol.json()['ok'])
+        self.client.force_login(self.admin)
+
         # 5. Reporte Excel multi-hoja (1 hoja por profesor + hoja RESUMEN)
         r_xls = self.client.get(reverse('reportes:todos_profesores_excel') + '?periodo=2027-1')
         self.assertEqual(r_xls.status_code, 200)

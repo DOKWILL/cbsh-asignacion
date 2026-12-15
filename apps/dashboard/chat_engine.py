@@ -321,9 +321,9 @@ def _buscar_cursos_en_pregunta(texto_norm):
     return [m for s, m in matches if s == max_sc][:15]
 
 
-def responder_pregunta_chat(pregunta_raw, periodo_ui=''):
+def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
     """
-    Procesa una pregunta en lenguaje natural y retorna un dict estructurado:
+    Procesa una pregunta en lenguaje natural para JARVIS CBSH y retorna un dict estructurado:
       {
         'titulo': '...',
         'respuesta': 'Texto resumen',
@@ -337,10 +337,11 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui=''):
     pregunta = (pregunta_raw or '').strip()
     periodo_activo = ConfiguracionSistema.get_periodo_activo()
     periodo_base = periodo_ui if periodo_ui is not None else periodo_activo
+    puede_asignar = bool(getattr(usuario, 'puede_asignar', True)) if usuario is not None else True
 
     if not pregunta:
         return {
-            'titulo': 'Asistente CBSH',
+            'titulo': 'JARVIS CBSH',
             'respuesta': 'Escribe una pregunta sobre profesores, disponibilidad, horas asignadas, aulas, cursos o cruces.',
             'periodo': periodo_base or 'Todos',
             'columnas': [],
@@ -406,17 +407,24 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui=''):
                 f"{a.materia.codigo} - {a.materia.nombre}",
                 a.grupo or '-',
                 a.horario_display(),
-                {'texto': 'Asignar salón', 'url': reverse('asignaciones:editar', args=[a.pk])},
+                (
+                    {'texto': 'Asignar salón', 'url': reverse('asignaciones:editar', args=[a.pk])}
+                    if puede_asignar else 'Pendiente'
+                ),
             ]
             for a in asigs[:40]
         ]
+        enlaces_sin_salon = (
+            [{'texto': 'Ver todos en Asignaciones', 'url': f"{reverse('asignaciones:lista')}?tipo_espacio=por_asignar&periodo={periodo}"}]
+            if puede_asignar else [{'texto': 'Ver en Reportes', 'url': reverse('reportes:panel')}]
+        )
         return {
             'titulo': f'Bloques sin Salón (Por asignar) — {periodo_lbl}',
             'respuesta': f'Hay {len(asigs)} bloque(s) de clase pendientes por asignar salón en {periodo_lbl}.',
             'periodo': periodo_lbl,
             'columnas': ['Profesor', 'Curso', 'Grupo', 'Horario', 'Acción'],
             'filas': filas,
-            'enlaces': [{'texto': 'Ver todos en Asignaciones', 'url': f"{reverse('asignaciones:lista')}?tipo_espacio=por_asignar&periodo={periodo}"}],
+            'enlaces': enlaces_sin_salon,
             'nota': 'Mostrando hasta 40 bloques.' if len(asigs) > 40 else '',
         }
 
@@ -715,7 +723,11 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui=''):
             'filas': filas,
             'enlaces': [
                 {'texto': 'Ver Horario Semanal', 'url': f"{reverse('asignaciones:horario_docente_detalle', args=[prof_encontrado.pk])}?periodo={periodo}"},
-                {'texto': 'Funciones Adicionales', 'url': f"{reverse('funciones_adicionales:gestionar_profesor', args=[prof_encontrado.pk])}?periodo={periodo}"},
+                (
+                    {'texto': 'Funciones Adicionales', 'url': f"{reverse('funciones_adicionales:gestionar_profesor', args=[prof_encontrado.pk])}?periodo={periodo}"}
+                    if puede_asignar else
+                    {'texto': 'Reporte Funciones Adic.', 'url': f"{reverse('funciones_adicionales:reporte_profesor', args=[prof_encontrado.pk])}?periodo={periodo}"}
+                ),
             ],
             'nota': nota_otras,
         }
