@@ -1063,6 +1063,143 @@ class AsignacionAcademicaTests(TestCase):
         wb2 = load_workbook(io.BytesIO(r_xls_carga.content))
         self.assertEqual(len(wb2.sheetnames), 2)
 
+    def test_importar_horarios_protege_otras_areas_y_profesores_ya_cargados(self):
+        from decimal import Decimal
+        from apps.funciones_adicionales.models import FuncionAdicional
+
+        # 1. Profesor de Ciencias Exactas (otra área) ya cargado
+        prof_ex = Profesor.objects.create(
+            nombres='PEREZ EXACTO UNO',
+            tipo_documento=Profesor.TIPO_DOC_CC,
+            identificacion='700001',
+            area=Profesor.AREA_CIENCIAS_EXACTAS,
+            activo=True,
+        )
+        Asignacion.objects.create(
+            materia=self.mat_calc,
+            profesor=prof_ex,
+            espacio=self.aula1,
+            area_coordinacion=Asignacion.AREA_EXACTAS,
+            periodo='2027-1',
+            grupo='T01',
+            dia_semana='lunes',
+            hora_inicio=time(8, 0),
+            hora_fin=time(10, 0),
+        )
+        FuncionAdicional.objects.create(
+            profesor=prof_ex,
+            periodo='2027-1',
+            horas_otras_actividades=Decimal('16.00'),
+            descripcion_actividad='- ORIGINAL EXACTAS (16 h)',
+        )
+
+        # 2. Profesor de Ciencias Naturales que YA tiene horario cargado
+        prof_nat_ya = Profesor.objects.create(
+            nombres='GOMEZ NATURAL CARGADO',
+            tipo_documento=Profesor.TIPO_DOC_CC,
+            identificacion='700002',
+            area=Profesor.AREA_CIENCIAS_NATURALES,
+            activo=True,
+        )
+        Asignacion.objects.create(
+            materia=self.mat_bio,
+            profesor=prof_nat_ya,
+            espacio=self.lab1,
+            area_coordinacion=Asignacion.AREA_NATURALES,
+            periodo='2027-1',
+            grupo='T01',
+            dia_semana='martes',
+            hora_inicio=time(8, 0),
+            hora_fin=time(10, 0),
+        )
+        FuncionAdicional.objects.create(
+            profesor=prof_nat_ya,
+            periodo='2027-1',
+            horas_otras_actividades=Decimal('20.00'),
+            descripcion_actividad='- ORIGINAL NATURALES (20 h)',
+        )
+
+        # 3. Profesor de Ciencias Naturales SIN horario aún (el único que debe importarse)
+        prof_nat_libre = Profesor.objects.create(
+            nombres='LOPEZ NATURAL NUEVO',
+            tipo_documento=Profesor.TIPO_DOC_CC,
+            identificacion='700003',
+            area=Profesor.AREA_CIENCIAS_NATURALES,
+            activo=True,
+        )
+
+        csv_mix = (
+            ",,UNIVERSIDAD SIMÓN BOLÍVAR - SEDE CÚCUTA,,,,,,,,,PM-DO-CIB-FO14\n"
+            ",,Ciencias Naturales,,,,,,,,,Periodo 2027-1\n"
+            "DOCENTE:,PEREZ EXACTO UNO,,,,,HORAS CLASE,,2,TOTAL,10,LINEAMIENTO\n"
+            "HORA,MAÑANA,,,,,,,,,,\n"
+            ",LUNES,,MARTES,,MIERCOLES,,JUEVES,,VIERNES ,,SABADO \n"
+            "10:00 - 11:00 a.m.,MEDICINA - SEM 1,,,,,,,,,,\n"
+            ",BIOLOGIA CELULAR (9901),,,,,,,,,,\n"
+            ",Aula:,Grupo: T01,,,,,,,,,\n"
+            "OTRAS ACTIVIDADES,,,,,,,,,,,\n"
+            "SOBRESCRITURA INDEBIDA,,,,,,,,,,,8\n"
+            ",,UNIVERSIDAD SIMÓN BOLÍVAR - SEDE CÚCUTA,,,,,,,,,PM-DO-CIB-FO14\n"
+            ",,Ciencias Naturales,,,,,,,,,Periodo 2027-1\n"
+            "DOCENTE:,GOMEZ NATURAL CARGADO,,,,,HORAS CLASE,,2,TOTAL,10,LINEAMIENTO\n"
+            "HORA,MAÑANA,,,,,,,,,,\n"
+            ",LUNES,,MARTES,,MIERCOLES,,JUEVES,,VIERNES ,,SABADO \n"
+            "10:00 - 11:00 a.m.,MEDICINA - SEM 1,,,,,,,,,,\n"
+            ",BIOLOGIA CELULAR (9901),,,,,,,,,,\n"
+            ",Aula:,Grupo: T02,,,,,,,,,\n"
+            "OTRAS ACTIVIDADES,,,,,,,,,,,\n"
+            "SOBRESCRITURA INDEBIDA,,,,,,,,,,,8\n"
+            ",,UNIVERSIDAD SIMÓN BOLÍVAR - SEDE CÚCUTA,,,,,,,,,PM-DO-CIB-FO14\n"
+            ",,Ciencias Naturales,,,,,,,,,Periodo 2027-1\n"
+            "DOCENTE:,LOPEZ NATURAL NUEVO,,,,,HORAS CLASE,,2,TOTAL,12,LINEAMIENTO\n"
+            "HORA,MAÑANA,,,,,,,,,,\n"
+            ",LUNES,,MARTES,,MIERCOLES,,JUEVES,,VIERNES ,,SABADO \n"
+            "8:00 - 9:00 a.m.,MEDICINA - SEM 1,,,,,,,,,,\n"
+            ",BIOLOGIA CELULAR (9901),,,,,,,,,,\n"
+            ",Aula:,Grupo: T03,,,,,,,,,\n"
+            "9:00 - 10:00 a.m.,MEDICINA - SEM 1,,,,,,,,,,\n"
+            ",BIOLOGIA CELULAR (9901),,,,,,,,,,\n"
+            ",Aula:,Grupo: T03,,,,,,,,,\n"
+            "OTRAS ACTIVIDADES,,,,,,,,,,,\n"
+            "TUTORIA BIOLOGIA,,,,,,,,,,,10\n"
+        )
+
+        # Coordinador de Ciencias Naturales importa (incluso si intentara enviar otra área, el servidor fuerza naturales)
+        self.client.force_login(self.coord_naturales)
+        resp = self.client.post(reverse('asignaciones:importar'), {
+            'texto_csv': csv_mix,
+            'periodo': '2027-1',
+            'area_coordinacion': Asignacion.AREA_EXACTAS,  # debe ser ignorado por ser coord_naturales
+            'importar_otras_actividades': 'on',
+            'proteger_con_horario': 'on',
+        })
+        self.assertEqual(resp.status_code, 200)
+        res = resp.context['resultado']
+        self.assertEqual(res['area_coordinacion'], Asignacion.AREA_NATURALES)
+        self.assertEqual(res['profesores_omitidos_otra_area'], 1)
+        self.assertEqual(res['profesores_protegidos_con_horario'], 1)
+        self.assertEqual(res['docentes_procesados'], 1)
+        self.assertEqual(res['asignaciones_creadas'], 1)
+
+        # Verificar que prof_ex y prof_nat_ya NO fueron tocados ni en asignaciones ni en funciones adicionales
+        self.assertEqual(Asignacion.objects.filter(profesor=prof_ex, periodo='2027-1').count(), 1)
+        self.assertEqual(
+            FuncionAdicional.objects.get(profesor=prof_ex, periodo='2027-1').horas_otras_actividades,
+            Decimal('16.00'),
+        )
+        self.assertEqual(Asignacion.objects.filter(profesor=prof_nat_ya, periodo='2027-1').count(), 1)
+        self.assertEqual(
+            FuncionAdicional.objects.get(profesor=prof_nat_ya, periodo='2027-1').horas_otras_actividades,
+            Decimal('20.00'),
+        )
+        # Verificar que prof_nat_libre SÍ recibió su horario y sus 10h de otras actividades
+        self.assertEqual(Asignacion.objects.filter(profesor=prof_nat_libre, periodo='2027-1').count(), 1)
+        self.assertEqual(
+            FuncionAdicional.objects.get(profesor=prof_nat_libre, periodo='2027-1').horas_otras_actividades,
+            Decimal('10.00'),
+        )
+
+
 
 
 

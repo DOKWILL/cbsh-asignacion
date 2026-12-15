@@ -373,21 +373,30 @@ def _parsear_bloques_pm_do_cib_fo14(filas):
     }
 
 
-def _obtener_o_crear_profesor(nombre, area_profesor_default, cache_profs, stats):
-    """
-    Busca un profesor existente por coincidencia exacta, orden invertido (APELLIDOS NOMBRES)
-    o similitud de tokens, evitando crear duplicados PEND-XXXX. Solo crea uno nuevo si no existe.
-    """
+def _buscar_profesor_existente(nombre, cache_profs, areas_preferidas=None):
+    """Busca primero entre profesores de las áreas preferidas y luego en todo el catálogo."""
     norm_busq = _norm(nombre)
     if norm_busq in cache_profs:
         return cache_profs[norm_busq]
 
-    coincidente = buscar_profesor_coincidente(nombre, list(cache_profs.values()))
+    todos = list(cache_profs.values())
+    if areas_preferidas:
+        del_area = [p for p in todos if p.area in areas_preferidas]
+        match_area = buscar_profesor_coincidente(nombre, del_area)
+        if match_area is not None:
+            cache_profs[norm_busq] = match_area
+            return match_area
+
+    coincidente = buscar_profesor_coincidente(nombre, todos)
     if coincidente is not None:
         cache_profs[norm_busq] = coincidente
         return coincidente
+    return None
 
-    # Generar identificación temporal única editable
+
+def _crear_profesor_nuevo(nombre, area_profesor_default, cache_profs, stats):
+    """Crea un profesor temporal solo cuando no existe coincidencia en ningún área."""
+    norm_busq = _norm(nombre)
     base_num = Profesor.objects.count() + 1
     ident = f"PEND-{base_num:04d}"
     while Profesor.objects.filter(identificacion=ident).exists():
@@ -530,6 +539,13 @@ def _buscar_espacio(aula_nombre, cache_espacios):
     return None
 
 
+COORDINACION_A_AREAS_PROFESOR = {
+    Asignacion.AREA_EXACTAS: {Profesor.AREA_CIENCIAS_EXACTAS},
+    Asignacion.AREA_NATURALES: {Profesor.AREA_CIENCIAS_NATURALES},
+    Asignacion.AREA_LABORATORIOS: {Profesor.AREA_CIENCIAS_NATURALES, Profesor.AREA_CIENCIAS_EXACTAS},
+}
+
+
 def importar_horarios_pm_do_cib_fo14(
     archivo=None,
     texto_csv='',
@@ -538,10 +554,16 @@ def importar_horarios_pm_do_cib_fo14(
     usuario=None,
     reemplazar_docentes_periodo=False,
     importar_otras_actividades=True,
+    restringir_al_area=True,
+    proteger_con_horario=True,
 ):
     """
-    Importa horarios docentes en formato PM-DO-CIB-FO14 desde archivo .xlsx/.csv o texto CSV.
-    Retorna diccionario con resumen detallado de registros creados, omitidos y advertencias.
+    Importa horarios de profesores en formato PM-DO-CIB-FO14 desde archivo .xlsx/.csv o texto CSV.
+    Protecciones activas por defecto:
+    - restringir_al_area=True: solo modifica profesores cuya área corresponde a la coordinación que importa;
+      los profesores pertenecientes a otra área se omiten sin tocar sus horarios ni funciones.
+    - proteger_con_horario=True: omite sin modificar a los profesores que ya tienen horarios cargados
+      en el periodo (salvo que se active explícitamente reemplazar_docentes_periodo=True).
     """
     if archivo is not None:
         nombre_arch = (getattr(archivo, 'name', '') or '').lower()
@@ -564,17 +586,20 @@ def importar_horarios_pm_do_cib_fo14(
     if not docentes_data:
         raise ValueError(
             'No se encontraron bloques con encabezado "DOCENTE:" en formato PM-DO-CIB-FO14. '
-            'Verifique que el archivo corresponda al formato de horarios por docente.'
+            'Verifique que el archivo corresponda al formato de horarios por profesor.'
         )
 
     periodo_final = (periodo or '').strip() or parsed['periodo_detectado'] or '2027-1'
     area_final = (area_coordinacion or '').strip() or parsed['area_detectada'] or Asignacion.AREA_EXACTAS
+    area_final_label = dict(Asignacion.AREA_CHOICES).get(area_final, area_final)
 
     area_prof_default = {
         Asignacion.AREA_EXACTAS: Profesor.AREA_CIENCIAS_EXACTAS,
         Asignacion.AREA_NATURALES: Profesor.AREA_CIENCIAS_NATURALES,
         Asignacion.AREA_LABORATORIOS: Profesor.AREA_CIENCIAS_NATURALES,
     }.get(area_final, Profesor.AREA_CIENCIAS_EXACTAS)
+
+    areas_permitidas = COORDINACION_A_AREAS_PROFESOR.get(area_final) if restringir_al_area else None
 
     # Precargar catálogos existentes en caché normalizado
     cache_profs = {_norm(p.nombres): p for p in Profesor.objects.all()}
@@ -586,7 +611,10 @@ def importar_horarios_pm_do_cib_fo14(
     stats = {
         'periodo': periodo_final,
         'area_coordinacion': area_final,
+        'area_coordinacion_label': area_final_label,
         'docentes_procesados': 0,
+        'profesores_omitidos_otra_area': 0,
+        'profesores_protegidos_con_horario': 0,
         'profesores_creados': 0,
         'programas_creados': 0,
         'cursos_creados': 0,
@@ -602,7 +630,59 @@ def importar_horarios_pm_do_cib_fo14(
 
     with transaction.atomic():
         for doc in docentes_data:
-            prof = _obtener_o_crear_profesor(doc['nombre'], area_prof_default, cache_profs, stats)
+            prof = _buscar_profesor_existente(doc['nombre'], cache_profs, areas_preferidas=areas_permitidas)
+            era_existente = prof is not None
+
+            # 1. Protección por Área: si el profesor existe y pertenece a otra área distinta a la coordinación, omitir sin tocarlo
+            if era_existente and areas_permitidas and prof.area not in areas_permitidas:
+                stats['profesores_omitidos_otra_area'] += 1
+                stats['asignaciones_omitidas'] += len(doc['bloques'])
+                stats['advertencias'].append(
+                    f"{prof.nombres}: omitido sin modificar porque pertenece a {prof.get_area_display()} "
+                    f"(no corresponde a la coordinación {area_final_label})."
+                )
+                stats['detalle_docentes'].append({
+                    'profesor': prof.nombres,
+                    'area': prof.get_area_display(),
+                    'estado': f'Omitido (otra área: {prof.get_area_display()})',
+                    'estado_badge': 'bg-warning text-dark',
+                    'bloques_creados': 0,
+                    'bloques_omitidos': len(doc['bloques']),
+                    'horas_clase': Decimal('0.00'),
+                    'horas_otras': Decimal('0.00'),
+                    'total_horas': Decimal('0.00'),
+                })
+                continue
+
+            # 2. Protección de profesores que YA tienen horarios cargados en este periodo
+            if era_existente and proteger_con_horario and not reemplazar_docentes_periodo:
+                tiene_horarios = Asignacion.objects.filter(
+                    profesor=prof,
+                    periodo=periodo_final,
+                    activa=True,
+                ).exists()
+                if tiene_horarios:
+                    stats['profesores_protegidos_con_horario'] += 1
+                    stats['asignaciones_omitidas'] += len(doc['bloques'])
+                    stats['advertencias'].append(
+                        f"{prof.nombres}: protegido sin modificar porque ya tiene horarios cargados en {periodo_final}."
+                    )
+                    stats['detalle_docentes'].append({
+                        'profesor': prof.nombres,
+                        'area': prof.get_area_display(),
+                        'estado': 'Protegido (ya tiene horarios)',
+                        'estado_badge': 'bg-info text-dark',
+                        'bloques_creados': 0,
+                        'bloques_omitidos': len(doc['bloques']),
+                        'horas_clase': Decimal('0.00'),
+                        'horas_otras': Decimal('0.00'),
+                        'total_horas': Decimal('0.00'),
+                    })
+                    continue
+
+            if not era_existente:
+                prof = _crear_profesor_nuevo(doc['nombre'], area_prof_default, cache_profs, stats)
+
             stats['docentes_procesados'] += 1
 
             if reemplazar_docentes_periodo:
@@ -726,6 +806,9 @@ def importar_horarios_pm_do_cib_fo14(
 
             stats['detalle_docentes'].append({
                 'profesor': prof.nombres,
+                'area': prof.get_area_display(),
+                'estado': 'Importado',
+                'estado_badge': 'bg-success',
                 'bloques_creados': creadas_doc,
                 'bloques_omitidos': omitidas_doc,
                 'horas_clase': horas_doc,

@@ -629,17 +629,31 @@ def asignacion_editar(request, pk):
 
 @asignacion_required
 def asignacion_importar(request):
-    """Importación masiva de horarios docentes en formato PM-DO-CIB-FO14 (Excel .xlsx o CSV)."""
+    """
+    Importación masiva de horarios de profesores en formato PM-DO-CIB-FO14 (Excel .xlsx o CSV).
+    Respeta la coordinación que importa para afectar únicamente profesores de esa área y proteger
+    a los profesores que ya tienen horarios cargados.
+    """
     resultado = None
     error_importacion = ''
     periodo_default = ConfiguracionSistema.get_periodo_activo()
-    area_default = request.user.area_coordinacion_default if request.user.es_coordinador else Asignacion.AREA_EXACTAS
+    es_coordinador = request.user.es_coordinador
+    area_default = request.user.area_coordinacion_default if es_coordinador else Asignacion.AREA_EXACTAS
+    area_default_label = dict(Asignacion.AREA_CHOICES).get(area_default, area_default)
 
     if request.method == 'POST':
         archivo = request.FILES.get('archivo_horarios')
         texto_csv = request.POST.get('texto_csv', '').strip()
         periodo = request.POST.get('periodo', '').strip()
-        area = request.POST.get('area_coordinacion', '').strip()
+        # Si es coordinador, forzar siempre su propia coordinación y restricción por área
+        if es_coordinador:
+            area = area_default
+            restringir_al_area = True
+        else:
+            area = request.POST.get('area_coordinacion', '').strip()
+            restringir_al_area = request.POST.get('restringir_al_area', 'on') == 'on'
+
+        proteger_con_horario = request.POST.get('proteger_con_horario', 'on') == 'on'
         reemplazar = request.POST.get('reemplazar_existentes') == 'on'
         importar_otras = request.POST.get('importar_otras_actividades') == 'on'
 
@@ -655,15 +669,23 @@ def asignacion_importar(request):
                     usuario=request.user,
                     reemplazar_docentes_periodo=reemplazar,
                     importar_otras_actividades=importar_otras,
+                    restringir_al_area=restringir_al_area,
+                    proteger_con_horario=proteger_con_horario,
                 )
+                extra_msg = ''
+                if resultado['profesores_omitidos_otra_area'] or resultado['profesores_protegidos_con_horario']:
+                    extra_msg = (
+                        f" | Protegidos sin modificar: {resultado['profesores_omitidos_otra_area']} de otra área y "
+                        f"{resultado['profesores_protegidos_con_horario']} que ya tenían horario."
+                    )
                 messages.success(
                     request,
-                    f"Importación completada ({resultado['periodo']}): "
-                    f"{resultado['docentes_procesados']} docente(s), "
+                    f"Importación completada ({resultado['periodo']} — {resultado['area_coordinacion_label']}): "
+                    f"{resultado['docentes_procesados']} profesor(es) importados, "
                     f"{resultado['asignaciones_creadas']} bloque(s) creados "
                     f"({resultado['horas_clase_importadas']} h clase) y "
                     f"{resultado['funciones_actualizadas']} registro(s) en Funciones Adicionales "
-                    f"({resultado['horas_otras_importadas']} h otras actividades)."
+                    f"({resultado['horas_otras_importadas']} h otras actividades).{extra_msg}"
                 )
             except Exception as exc:
                 error_importacion = f'Error al procesar el archivo de horarios: {exc}'
@@ -673,6 +695,8 @@ def asignacion_importar(request):
         'error_importacion': error_importacion,
         'periodo_default': periodo_default,
         'area_default': area_default,
+        'area_default_label': area_default_label,
+        'es_coordinador': es_coordinador,
         'areas': Asignacion.AREA_CHOICES,
     })
 
