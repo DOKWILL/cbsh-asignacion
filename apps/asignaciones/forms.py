@@ -41,7 +41,9 @@ class AsignacionForm(forms.ModelForm):
         }
 
     def __init__(self, *args, **kwargs):
+        self.exclude_pks = list(kwargs.pop('exclude_pks', None) or [])
         super().__init__(*args, **kwargs)
+        self.instance._exclude_pks_fusion = self.exclude_pks
         # Mostrar activos (pero mantener el actual si se está editando uno inactivo)
         prof_qs = Profesor.objects.filter(activo=True)
         mat_qs = Materia.objects.filter(activo=True)
@@ -106,6 +108,7 @@ class AsignacionForm(forms.ModelForm):
                 hora_fin=hora_fin,
                 periodo=periodo,
                 exclude_pk=self.instance.pk if self.instance else None,
+                exclude_pks=self.exclude_pks,
             )
 
             errores = []

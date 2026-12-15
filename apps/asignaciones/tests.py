@@ -1738,6 +1738,100 @@ class AsignacionAcademicaTests(TestCase):
         self.assertEqual(len(d_j['filas']), 2)
         self.assertIn('Curso fusionado con Ingeniería de Sistemas', d_j['filas'][0][4])
 
+    def test_fusion_automatica_desde_curso_ya_asignado_sin_cruces(self):
+        # 1. Curso A (Cálculo I - Ingeniería de Sistemas) YA está asignado en 2 bloques (Lun 08:00-10:00 y Mie 08:00-09:00)
+        mat_calc_med = Materia.objects.create(
+            codigo='MAT101M2', nombre='Cálculo I', programa=self.prog_med, semestre=1, tipo_malla='Malla 22, 9 semestres'
+        )
+        asig_b1 = Asignacion.objects.create(
+            materia=self.mat_calc,
+            profesor=self.prof1,
+            espacio=self.aula1,
+            area_coordinacion=Asignacion.AREA_EXACTAS,
+            periodo='2027-1',
+            grupo='T01',
+            dia_semana='lunes',
+            hora_inicio=time(8, 0),
+            hora_fin=time(10, 0),
+            activa=True,
+        )
+        asig_b2 = Asignacion.objects.create(
+            materia=self.mat_calc,
+            profesor=self.prof1,
+            espacio=self.aula1,
+            area_coordinacion=Asignacion.AREA_EXACTAS,
+            periodo='2027-1',
+            grupo='T01',
+            dia_semana='miercoles',
+            hora_inicio=time(8, 0),
+            hora_fin=time(9, 0),
+            activa=True,
+        )
+
+        self.client.force_login(self.coord_exactas)
+
+        # 2. Al abrir Nueva Asignación, el contexto expone el curso ya asignado en asignaciones_fusionables_json
+        resp_get = self.client.get(reverse('asignaciones:crear'))
+        self.assertEqual(resp_get.status_code, 200)
+        self.assertContains(resp_get, 'Dr. Carlos Mendoza')
+        self.assertContains(resp_get, 'Aula 101')
+
+        # 3. API AJAX verificar_cruce_api con exclude_pks de los bloques base -> valido=True, 0 cruces de profesor ni espacio
+        base_ids_str = f'{asig_b1.pk},{asig_b2.pk}'
+        r_api = self.client.get(reverse('asignaciones:verificar_cruce_api'), {
+            'profesor_id': self.prof1.pk,
+            'espacio_id': self.aula1.pk,
+            'dia_semana': 'lunes',
+            'hora_inicio': '08:00',
+            'hora_fin': '10:00',
+            'periodo': '2027-1',
+            'exclude_pks': base_ids_str,
+        })
+        self.assertEqual(r_api.status_code, 200)
+        d_api = r_api.json()
+        self.assertTrue(d_api['valido'])
+        self.assertEqual(len(d_api['cruces_profesor']), 0)
+        self.assertEqual(len(d_api['cruces_espacio']), 0)
+
+        # 4. Guardar Nueva Asignación para Cálculo I (Medicina) fusionado con la asignación existente
+        #    usando exactamente el mismo profesor, día, horas y aula -> DEBE guardar sin cruces y sin duplicar horas
+        resp_post = self.client.post(reverse('asignaciones:crear'), {
+            'materia': mat_calc_med.pk,
+            'materias_fusionadas': [self.mat_calc.pk],
+            'fusion_base_asignacion_ids': base_ids_str,
+            'grupo': 'T01',
+            'profesor': self.prof1.pk,
+            'espacio': self.aula1.pk,
+            'area_coordinacion': Asignacion.AREA_EXACTAS,
+            'periodo': '2027-1',
+            'dia_semana': 'lunes',
+            'hora_inicio': '08:00',
+            'hora_fin': '10:00',
+            'activa': True,
+            'extra_dia': ['miercoles'],
+            'extra_hora_inicio': ['08:00'],
+            'extra_hora_fin': ['09:00'],
+            'extra_espacio': [str(self.aula1.pk)],
+        })
+        self.assertEqual(resp_post.status_code, 302)
+
+        # No duplicó bloques ni horas del profesor (siguen siendo exactamente 2 bloques = 3h totales)
+        self.assertEqual(Asignacion.objects.filter(profesor=self.prof1, periodo='2027-1').count(), 2)
+        asig_b1.refresh_from_db()
+        asig_b2.refresh_from_db()
+        self.assertIn(mat_calc_med, asig_b1.cursos_fusionados_lista())
+        self.assertIn(mat_calc_med, asig_b2.cursos_fusionados_lista())
+
+        # 5. En Horario por Programa ambos programas muestran la fusión con el otro programa
+        r_med = self.client.get(reverse('asignaciones:horario_programa_detalle', args=[self.prog_med.pk]) + '?periodo=2027-1')
+        self.assertEqual(r_med.status_code, 200)
+        self.assertContains(r_med, 'MAT101M2')
+        self.assertContains(r_med, 'Curso fusionado con Ingeniería de Sistemas')
+
+        r_isi = self.client.get(reverse('asignaciones:horario_programa_detalle', args=[self.prog_isi.pk]) + '?periodo=2027-1')
+        self.assertEqual(r_isi.status_code, 200)
+        self.assertContains(r_isi, 'Curso fusionado con Medicina')
+
 
 
 

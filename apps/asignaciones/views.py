@@ -400,6 +400,69 @@ def _espacios_activos_lista():
     ]
 
 
+def _asignaciones_fusionables_json():
+    """
+    Retorna JSON con los cursos YA ASIGNADOS (agrupados por curso + grupo + profesor + periodo)
+    para que al fusionar un curso en Nueva Asignación se puedan traer automáticamente
+    día, hora inicio, hora fin, aula y profesor sin generar cruces.
+    """
+    dia_orden = {k: i for i, (k, _) in enumerate(DIAS_SEMANA_ORDEN)}
+    asigs = list(
+        Asignacion.objects.filter(activa=True).select_related(
+            'materia', 'materia__programa', 'profesor', 'espacio', 'espacio__sede'
+        ).prefetch_related('materias_fusionadas__programa')
+    )
+    grupos = {}
+    for a in asigs:
+        key = (a.materia_id, a.grupo or '', a.profesor_id, a.periodo)
+        grupos.setdefault(key, []).append(a)
+
+    salida = []
+    for (mat_id, grupo, prof_id, periodo), bloques in grupos.items():
+        bloques.sort(key=lambda b: (dia_orden.get(b.dia_semana, 99), b.hora_inicio))
+        a0 = bloques[0]
+        progs_ya_incluidos = set()
+        if a0.materia.programa_id:
+            progs_ya_incluidos.add(a0.materia.programa_id)
+        for mf in a0.cursos_fusionados_lista():
+            if mf.programa_id:
+                progs_ya_incluidos.add(mf.programa_id)
+        salida.append({
+            'key': f"{mat_id}|{grupo}|{prof_id}|{periodo}",
+            'ids': [b.pk for b in bloques],
+            'materia_id': mat_id,
+            'codigo': a0.materia.codigo,
+            'nombre': a0.materia.nombre,
+            'programa_id': a0.materia.programa_id,
+            'programa': a0.materia.programa.nombre if a0.materia.programa else 'Sin programa',
+            'programas_incluidos_ids': sorted(progs_ya_incluidos),
+            'tipo_malla': a0.materia.tipo_malla or 'No especificada',
+            'semestre': a0.materia.semestre,
+            'grupo': grupo,
+            'profesor_id': prof_id,
+            'profesor_nombre': a0.profesor.nombres,
+            'area_coordinacion': a0.area_coordinacion,
+            'periodo': periodo,
+            'bloques': [
+                {
+                    'id': b.pk,
+                    'dia_semana': b.dia_semana,
+                    'dia_label': b.get_dia_semana_display(),
+                    'hora_inicio': b.hora_inicio.strftime('%H:%M'),
+                    'hora_fin': b.hora_fin.strftime('%H:%M'),
+                    'espacio_id': str(b.espacio_id) if b.espacio_id else '',
+                    'espacio_display': b.espacio_display,
+                }
+                for b in bloques
+            ],
+            'horario_resumen': ' · '.join(
+                f"{b.get_dia_semana_display()} {b.hora_inicio.strftime('%H:%M')}-{b.hora_fin.strftime('%H:%M')} ({b.espacio_display})"
+                for b in bloques
+            ),
+        })
+    return json.dumps(salida)
+
+
 @asignacion_required
 def asignacion_crear(request):
     initial = {
@@ -418,9 +481,14 @@ def asignacion_crear(request):
 
     errores_bloques = []
     extra_bloques_post = []
+    fusion_base_ids_str = ''
 
     if request.method == 'POST':
-        form = AsignacionForm(request.POST)
+        fusion_base_ids_str = request.POST.get('fusion_base_asignacion_ids', '').strip()
+        fusion_base_pks = [
+            int(x) for x in fusion_base_ids_str.split(',') if x.strip().isdigit()
+        ]
+        form = AsignacionForm(request.POST, exclude_pks=fusion_base_pks)
 
         # Recoger bloques adicionales (Bloque 2, Bloque 3, ...) para cursos divididos en varios salones/horarios
         extra_dias = request.POST.getlist('extra_dia')
@@ -528,6 +596,7 @@ def asignacion_crear(request):
                         hora_inicio=b_hi,
                         hora_fin=b_hf,
                         periodo=cd['periodo'],
+                        exclude_pks=fusion_base_pks,
                     )
                     for c in cruces['cruces_profesor']:
                         coord_info = c.get_area_coordinacion_display()
@@ -579,35 +648,92 @@ def asignacion_crear(request):
 
         if form_valido and not errores_bloques:
             fusionadas = list(form.cleaned_data.get('materias_fusionadas') or [])
-            with transaction.atomic():
-                asig1 = form.save(commit=False)
-                asig1.creado_por = request.user
-                asig1.actualizado_por = request.user
-                asig1.save()
-                form.save_m2m()
+            cd = form.cleaned_data
 
-                total_min = asig1.duracion_minutos()
-                for extra_obj in bloques_extra_objetos:
-                    extra_obj.save()
-                    if fusionadas:
-                        extra_obj.materias_fusionadas.set(fusionadas)
-                    total_min += extra_obj.duracion_minutos()
-
-            fusion_msg = (
-                f' (Curso fusionado con {", ".join((m.programa.nombre if m.programa else m.codigo) for m in fusionadas)})'
-                if fusionadas else ''
-            )
-            if bloques_extra_objetos:
-                total_bloques = 1 + len(bloques_extra_objetos)
-                messages.success(
-                    request,
-                    f'Se registraron {total_bloques} bloques de asignación para '
-                    f'"{asig1.materia.codigo} - {asig1.materia.nombre}" (Grupo {asig1.grupo or "N/A"}){fusion_msg} '
-                    f'— Total: {_duracion_texto_minutos(total_min)} sin cruces de horario.'
+            # Caso A: Fusión sobre un curso YA ASIGNADO (se integra en los bloques existentes sin duplicar ni generar cruces)
+            if fusion_base_pks:
+                base_asigs = list(
+                    Asignacion.objects.filter(pk__in=fusion_base_pks, activa=True).select_related(
+                        'materia', 'materia__programa', 'profesor', 'espacio'
+                    ).prefetch_related('materias_fusionadas__programa')
                 )
-            else:
-                messages.success(request, f'Asignación registrada exitosamente sin cruces de horario.{fusion_msg}')
-            return redirect('asignaciones:lista')
+                if base_asigs:
+                    curso_nuevo = cd['materia']
+                    prog_mismo = False
+                    for ba in base_asigs:
+                        if curso_nuevo.pk == ba.materia_id:
+                            prog_mismo = True
+                        elif curso_nuevo.programa_id and ba.materia.programa_id == curso_nuevo.programa_id:
+                            prog_mismo = True
+                    if prog_mismo:
+                        errores_bloques.append(
+                            f'El curso "{curso_nuevo.codigo} - {curso_nuevo.nombre}" pertenece al mismo programa que el curso base ya asignado; '
+                            f'la fusión aplica únicamente entre cursos de programas diferentes.'
+                        )
+                    else:
+                        espacios_por_horario = {
+                            (cd['dia_semana'], cd['hora_inicio'], cd['hora_fin']): cd['espacio']
+                        }
+                        for ex_obj in bloques_extra_objetos:
+                            espacios_por_horario[(ex_obj.dia_semana, ex_obj.hora_inicio, ex_obj.hora_fin)] = ex_obj.espacio
+
+                        with transaction.atomic():
+                            for ba in base_asigs:
+                                to_add = [curso_nuevo] + [
+                                    m for m in fusionadas
+                                    if m.pk != ba.materia_id and m.pk != curso_nuevo.pk
+                                ]
+                                ba.materias_fusionadas.add(*to_add)
+                                clave_h = (ba.dia_semana, ba.hora_inicio, ba.hora_fin)
+                                if clave_h in espacios_por_horario:
+                                    nuevo_esp = espacios_por_horario[clave_h]
+                                    if ba.espacio_id != (nuevo_esp.pk if nuevo_esp else None):
+                                        ba.espacio = nuevo_esp
+                                ba.actualizado_por = request.user
+                                ba.save(update_fields=['espacio', 'actualizado_por', 'fecha_actualizacion'])
+
+                        ba0 = base_asigs[0]
+                        prog_base = ba0.materia.programa.nombre if ba0.materia.programa else 'otro programa'
+                        prog_nuevo = curso_nuevo.programa.nombre if curso_nuevo.programa else 'Sin programa'
+                        messages.success(
+                            request,
+                            f'Curso "{curso_nuevo.codigo} - {curso_nuevo.nombre}" ({prog_nuevo}) fusionado exitosamente '
+                            f'con "{ba0.materia.codigo} - {ba0.materia.nombre}" ({prog_base}) en {len(base_asigs)} bloque(s) '
+                            f'con Prof. {ba0.profesor.nombres}, sin generar cruces de profesor, curso ni espacio.'
+                        )
+                        return redirect('asignaciones:lista')
+
+            # Caso B: Creación normal (nueva asignación individual o fusión creada desde cero)
+            if not errores_bloques:
+                with transaction.atomic():
+                    asig1 = form.save(commit=False)
+                    asig1.creado_por = request.user
+                    asig1.actualizado_por = request.user
+                    asig1.save()
+                    form.save_m2m()
+
+                    total_min = asig1.duracion_minutos()
+                    for extra_obj in bloques_extra_objetos:
+                        extra_obj.save()
+                        if fusionadas:
+                            extra_obj.materias_fusionadas.set(fusionadas)
+                        total_min += extra_obj.duracion_minutos()
+
+                fusion_msg = (
+                    f' (Curso fusionado con {", ".join((m.programa.nombre if m.programa else m.codigo) for m in fusionadas)})'
+                    if fusionadas else ''
+                )
+                if bloques_extra_objetos:
+                    total_bloques = 1 + len(bloques_extra_objetos)
+                    messages.success(
+                        request,
+                        f'Se registraron {total_bloques} bloques de asignación para '
+                        f'"{asig1.materia.codigo} - {asig1.materia.nombre}" (Grupo {asig1.grupo or "N/A"}){fusion_msg} '
+                        f'— Total: {_duracion_texto_minutos(total_min)} sin cruces de horario.'
+                    )
+                else:
+                    messages.success(request, f'Asignación registrada exitosamente sin cruces de horario.{fusion_msg}')
+                return redirect('asignaciones:lista')
     else:
         form = AsignacionForm(initial=initial)
 
@@ -617,8 +743,10 @@ def asignacion_crear(request):
         'accion': 'Guardar Asignación',
         'es_creacion': True,
         'exclude_pk': '',
+        'fusion_base_ids': fusion_base_ids_str,
         'jornadas_catalogo': JORNADAS_CATALOGO,
         'cursos_meta_json': _cursos_meta_json(),
+        'asignaciones_fusionables_json': _asignaciones_fusionables_json(),
         'profesores_meta_json': _profesores_meta_json(),
         'espacios_json': json.dumps(_espacios_activos_lista()),
         'dias_choices_json': json.dumps([{'value': k, 'label': v} for k, v in Asignacion.DIA_CHOICES]),
@@ -661,8 +789,10 @@ def asignacion_editar(request, pk):
         'es_creacion': False,
         'asignacion_actual': asignacion,
         'exclude_pk': asignacion.pk,
+        'fusion_base_ids': '',
         'jornadas_catalogo': JORNADAS_CATALOGO,
         'cursos_meta_json': _cursos_meta_json(),
+        'asignaciones_fusionables_json': '[]',
         'profesores_meta_json': _profesores_meta_json(),
         'espacios_json': '[]',
         'dias_choices_json': '[]',
@@ -867,6 +997,8 @@ def verificar_cruce_api(request):
     hora_fin_str = request.GET.get('hora_fin', '').strip()
     periodo = request.GET.get('periodo', '').strip()
     exclude_pk = request.GET.get('exclude_pk') or None
+    exclude_pks_raw = request.GET.get('exclude_pks', '').strip()
+    exclude_pks = [int(x) for x in exclude_pks_raw.split(',') if x.strip().isdigit()]
 
     if not (hora_inicio_str and hora_fin_str):
         return JsonResponse({'valido': True, 'incompleto': True, 'cruces_profesor': [], 'cruces_espacio': [], 'jornada': None})
@@ -911,6 +1043,7 @@ def verificar_cruce_api(request):
         hora_fin=hora_fin,
         periodo=periodo,
         exclude_pk=int(exclude_pk) if exclude_pk and exclude_pk.isdigit() else None,
+        exclude_pks=exclude_pks,
     )
 
     def serializar(c):

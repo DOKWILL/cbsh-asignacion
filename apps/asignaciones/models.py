@@ -265,7 +265,8 @@ class Asignacion(models.Model):
         hora_inicio,
         hora_fin,
         periodo,
-        exclude_pk=None
+        exclude_pk=None,
+        exclude_pks=None,
     ):
         """
         Detecta cruces de horario GLOBALMENTE entre TODAS las coordinaciones y roles.
@@ -289,6 +290,8 @@ class Asignacion(models.Model):
 
         if exclude_pk:
             qs = qs.exclude(pk=exclude_pk)
+        if exclude_pks:
+            qs = qs.exclude(pk__in=exclude_pks)
 
         if profesor_id:
             resultado['cruces_profesor'] = list(qs.filter(profesor_id=profesor_id))
@@ -323,6 +326,7 @@ class Asignacion(models.Model):
                 hora_fin=self.hora_fin,
                 periodo=self.periodo,
                 exclude_pk=self.pk,
+                exclude_pks=getattr(self, '_exclude_pks_fusion', None),
             )
             errores = []
             for c in cruces['cruces_profesor']:
