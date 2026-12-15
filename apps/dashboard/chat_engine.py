@@ -606,6 +606,7 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
     periodo_activo = ConfiguracionSistema.get_periodo_activo()
     periodo_base = periodo_ui if periodo_ui is not None else periodo_activo
     puede_asignar = bool(getattr(usuario, 'puede_asignar', True)) if usuario is not None else True
+    puede_editar_func = bool(getattr(usuario, 'puede_editar_funciones_adicionales', True)) if usuario is not None else True
 
     if not pregunta:
         return {
@@ -853,7 +854,7 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
                 {'texto': 'Ver Horario Semanal', 'url': f"{reverse('asignaciones:horario_docente_detalle', args=[prof_encontrado.pk])}?periodo={periodo}"},
                 (
                     {'texto': 'Funciones Adicionales', 'url': f"{reverse('funciones_adicionales:gestionar_profesor', args=[prof_encontrado.pk])}?periodo={periodo}"}
-                    if puede_asignar else
+                    if puede_editar_func else
                     {'texto': 'Reporte Funciones Adic.', 'url': f"{reverse('funciones_adicionales:reporte_profesor', args=[prof_encontrado.pk])}?periodo={periodo}"}
                 ),
             ],

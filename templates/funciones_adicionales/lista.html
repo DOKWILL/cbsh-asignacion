@@ -162,7 +162,7 @@
                             {% endif %}
                         </td>
                         <td class="text-end text-nowrap">
-                            {% if user.puede_asignar %}
+                            {% if user.puede_editar_funciones_adicionales %}
                             <a href="{% url 'funciones_adicionales:gestionar_profesor' item.profesor.pk %}?periodo={{ periodo|urlencode }}" class="btn btn-sm btn-primary" title="Gestionar cursos y funciones adicionales">
                                 <i class="fas fa-edit me-1"></i> Gestionar
                             </a>

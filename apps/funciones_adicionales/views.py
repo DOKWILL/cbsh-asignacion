@@ -16,7 +16,7 @@ from django.http import HttpResponse
 from django.contrib import messages
 from django.db import transaction
 
-from apps.auth_app.decorators import login_required_custom, asignacion_required
+from apps.auth_app.decorators import login_required_custom, funciones_adicionales_required
 from apps.auth_app.models import ConfiguracionSistema
 from apps.profesores.models import Profesor
 from apps.asignaciones.models import Asignacion
@@ -163,7 +163,7 @@ def lista_profesores(request):
     })
 
 
-@asignacion_required
+@funciones_adicionales_required
 def gestionar_profesor(request, profesor_id):
     """Gestionar proyección de estudiantes, horas de otras actividades y descripción de un profesor."""
     profesor = get_object_or_404(Profesor, pk=profesor_id)

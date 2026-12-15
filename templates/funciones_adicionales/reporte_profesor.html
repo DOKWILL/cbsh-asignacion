@@ -16,7 +16,7 @@
                 {% endfor %}
             </select>
         </form>
-        {% if user.puede_asignar %}
+        {% if user.puede_editar_funciones_adicionales %}
         <a href="{% url 'funciones_adicionales:gestionar_profesor' profesor.pk %}?periodo={{ periodo|urlencode }}" class="btn btn-primary btn-sm">
             <i class="fas fa-edit me-1"></i> Editar
         </a>

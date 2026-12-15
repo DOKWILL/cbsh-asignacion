@@ -2003,6 +2003,94 @@ class AsignacionAcademicaTests(TestCase):
         self.assertEqual(r_fus_dup.status_code, 200)
         self.assertContains(r_fus_dup, 'CRUCE DE CURSO')
 
+    def test_rol_funciones_adicionales_permisos_y_reportes(self):
+        from decimal import Decimal
+        from apps.funciones_adicionales.models import FuncionAdicional, ProyeccionAsignacion
+
+        # El rol Funciones Adicionales debe existir automáticamente por la migración
+        rol_func, _ = Rol.objects.get_or_create(nombre=Rol.FUNCIONES_ADICIONALES)
+        user_func = Usuario.objects.create_user(
+            username='func_adic_t', password='password123', email='fa@u.co', rol=rol_func
+        )
+
+        # Crear una asignación base de 2h para prof1 en 2027-1
+        asig = Asignacion.objects.create(
+            materia=self.mat_calc,
+            profesor=self.prof1,
+            espacio=self.aula1,
+            area_coordinacion=Asignacion.AREA_EXACTAS,
+            periodo='2027-1',
+            grupo='G01',
+            dia_semana='lunes',
+            hora_inicio=time(8, 0),
+            hora_fin=time(10, 0),
+            activa=True,
+        )
+
+        self.client.force_login(user_func)
+
+        # 1. PERMITIDO: Ver y editar Funciones Adicionales (con validación <= 40h)
+        r_fa_list = self.client.get(reverse('funciones_adicionales:lista') + '?periodo=2027-1')
+        self.assertEqual(r_fa_list.status_code, 200)
+        self.assertContains(r_fa_list, 'Gestionar')
+
+        url_gest = reverse('funciones_adicionales:gestionar_profesor', args=[self.prof1.pk])
+        self.assertEqual(self.client.get(url_gest + '?periodo=2027-1').status_code, 200)
+
+        r_save = self.client.post(url_gest, {
+            'periodo': '2027-1',
+            f'est_{asig.pk}': '28',
+            'horas_otras_actividades': '14.00',
+            'descripcion_actividad': 'Tutorías e investigación',
+        })
+        self.assertEqual(r_save.status_code, 302)
+        self.assertEqual(
+            FuncionAdicional.objects.get(profesor=self.prof1, periodo='2027-1').horas_otras_actividades,
+            Decimal('14.00'),
+        )
+        self.assertEqual(ProyeccionAsignacion.objects.get(asignacion=asig).estudiantes_proyectados, 28)
+
+        # 2. PERMITIDO: Ver horarios por profesor y por programa
+        self.assertEqual(self.client.get(reverse('asignaciones:horario_docentes')).status_code, 200)
+        self.assertEqual(self.client.get(reverse('asignaciones:horario_docente_detalle', args=[self.prof1.pk])).status_code, 200)
+        self.assertEqual(self.client.get(reverse('asignaciones:horario_programas')).status_code, 200)
+        self.assertEqual(self.client.get(reverse('asignaciones:horario_programa_detalle', args=[self.prog_isi.pk])).status_code, 200)
+
+        # 3. PERMITIDO: Panel de reportes y descargas de horarios por programa y por profesor (Excel y PDF)
+        self.assertEqual(self.client.get(reverse('reportes:panel')).status_code, 200)
+        r_px = self.client.get(reverse('reportes:programa_excel', args=[self.prog_isi.pk]) + '?periodo=2027-1')
+        self.assertEqual(r_px.status_code, 200)
+        self.assertTrue(r_px.content.startswith(b'PK'))
+        r_pp = self.client.get(reverse('reportes:programa_pdf', args=[self.prog_isi.pk]) + '?periodo=2027-1')
+        self.assertEqual(r_pp.status_code, 200)
+        self.assertTrue(r_pp.content.startswith(b'%PDF'))
+        r_dx = self.client.get(reverse('reportes:profesor_excel', args=[self.prof1.pk]) + '?periodo=2027-1')
+        self.assertEqual(r_dx.status_code, 200)
+        self.assertTrue(r_dx.content.startswith(b'PK'))
+        r_dp = self.client.get(reverse('reportes:profesor_pdf', args=[self.prof1.pk]) + '?periodo=2027-1')
+        self.assertEqual(r_dp.status_code, 200)
+        self.assertTrue(r_dp.content.startswith(b'%PDF'))
+        r_all = self.client.get(reverse('reportes:todos_profesores_excel') + '?periodo=2027-1')
+        self.assertEqual(r_all.status_code, 200)
+        self.assertTrue(r_all.content.startswith(b'PK'))
+
+        # 4. BLOQUEADO: No puede gestionar asignaciones, editar profesores, ni acceder a catálogos/usuarios
+        bloqueadas = [
+            reverse('asignaciones:lista'),
+            reverse('asignaciones:crear'),
+            reverse('asignaciones:horario_espacios'),
+            reverse('profesores:crear'),
+            reverse('profesores:editar', args=[self.prof1.pk]),
+            reverse('profesores:eliminar', args=[self.prof1.pk]),
+            reverse('materias:lista'),
+            reverse('materias:programa_lista'),
+            reverse('espacios:espacio_lista'),
+            reverse('auth_app:usuario_lista'),
+        ]
+        for url in bloqueadas:
+            resp = self.client.get(url)
+            self.assertEqual(resp.status_code, 302, f'Rol Funciones Adicionales NO debería acceder a {url}')
+
 
 
 
