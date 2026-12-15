@@ -1202,6 +1202,31 @@ class AsignacionAcademicaTests(TestCase):
         self.assertEqual(r_prog.status_code, 200)
         self.assertIn('Programas Académicos', r_prog.json()['data']['titulo'])
 
+        # 4b-bis. Chat: Códigos/cursos de un programa o de un curso específico -> solo Código, Nombre del curso, Programa y Malla
+        self.mat_calc.tipo_malla = 'Malla 22, 9 semestres'
+        self.mat_calc.save(update_fields=['tipo_malla'])
+
+        r_cod_prog = self.client.post(
+            chat_url,
+            data=json.dumps({'pregunta': 'Códigos de Medicina', 'periodo': '2027-1'}),
+            content_type='application/json',
+        )
+        self.assertEqual(r_cod_prog.status_code, 200)
+        d_cp = r_cod_prog.json()['data']
+        self.assertEqual(d_cp['columnas'], ['Código', 'Nombre del curso', 'Programa', 'Malla'])
+        self.assertEqual(len(d_cp['filas']), 2)  # BIO101 y LAB101 de Medicina
+
+        r_cod_curso = self.client.post(
+            chat_url,
+            data=json.dumps({'pregunta': '¿Cuál es el código de Cálculo I?', 'periodo': '2027-1'}),
+            content_type='application/json',
+        )
+        self.assertEqual(r_cod_curso.status_code, 200)
+        d_cc = r_cod_curso.json()['data']
+        self.assertEqual(d_cc['columnas'], ['Código', 'Nombre del curso', 'Programa', 'Malla'])
+        self.assertEqual(len(d_cc['filas']), 1)
+        self.assertEqual(d_cc['filas'][0], ['MAT101', 'Cálculo I', 'Ingeniería de Sistemas', 'Malla 22, 9 semestres'])
+
         r_rep = self.client.post(
             chat_url,
             data=json.dumps({'pregunta': 'Descargar reportes en excel', 'periodo': '2027-1'}),

@@ -396,7 +396,11 @@ def _buscar_profesor_en_pregunta(texto_norm):
         'MATEMATICAS', 'MATEMATICO', 'PENSAMIENTO', 'PROGRAMACION', 'BIOLOGIA', 'QUIMICA',
         'INTEGRAL', 'DIFERENCIAL', 'LINEAL', 'GENERAL', 'BASICA', 'BASICAS', 'APLICADA',
         'INGENIERIA', 'SISTEMAS', 'INDUSTRIAL', 'MEDICINA', 'PSICOLOGIA', 'DERECHO', 'ENFERMERIA',
-        'FISIOTERAPIA', 'TOTAL', 'OTRAS', 'ACTIVIDADES', 'FUNCIONES', 'ADICIONALES', 'PROYECTADOS',
+        'FISIOTERAPIA', 'ADMINISTRACION', 'EMPRESAS', 'CONTADURIA', 'PUBLICA', 'COMERCIO',
+        'NEGOCIOS', 'INTERNACIONALES', 'MARKETING', 'DIGITALES', 'MULTIMEDIA', 'BIOMEDICA',
+        'MICROBIOLOGIA', 'INSTRUMENTACION', 'QUIRURGICA', 'TRABAJO', 'SOCIAL', 'DATOS',
+        'INTELIGENCIA', 'ARTIFICIAL', 'CODIGO', 'CODIGOS',
+        'TOTAL', 'OTRAS', 'ACTIVIDADES', 'FUNCIONES', 'ADICIONALES', 'PROYECTADOS',
         'ESTUDIANTES', 'CRUCES', 'CRUCE', 'RESUMEN', 'SISTEMA', 'DATOS', 'MALLA', 'SEMESTRE',
         'PROGRAMA', 'PROGRAMAS', 'REPORTE', 'REPORTES', 'EXCEL', 'PDF', 'DESCARGAR', 'DESCARGA',
         'CUMPLEANOS', 'CUMPLE', 'ANOS', 'ESPECIALIDAD', 'DOCTORADO', 'MAESTRIA', 'MAGISTER',
@@ -460,63 +464,110 @@ def _buscar_espacio_en_pregunta(texto_norm):
 
 
 def _buscar_programa_en_pregunta(texto_norm):
-    """Detecta si el usuario mencionó un programa académico específico (ej. 'Ingeniería de Sistemas', 'Medicina')."""
+    """Detecta si el usuario mencionó un programa académico específico (ej. 'Ingeniería de Sistemas', 'Medicina', 'ISI')."""
     q_toks = set(tokens_nombre(texto_norm))
+    stop_prog = {
+        'INGENIERIA', 'CIENCIAS', 'PROGRAMA', 'PROGRAMAS', 'CURSO', 'CURSOS',
+        'CODIGO', 'CODIGOS', 'MALLA', 'SEMESTRE', 'BASICAS', 'TODOS', 'TODAS',
+    }
     mejor = None
-    mejor_score = (0, 0)
+    mejor_score = (0, 0, 0)
     for prog in Programa.objects.filter(activo=True):
         p_norm = normalizar_nombre(prog.nombre)
         if not p_norm:
             continue
-        if p_norm in texto_norm:
-            sc = (10, len(p_norm))
+        p_cod = normalizar_nombre(prog.codigo)
+
+        # 1. Coincidencia exacta por nombre completo del programa
+        if re.search(rf'\b{re.escape(p_norm)}\b', texto_norm):
+            sc = (3, len(p_norm), -len(tokens_nombre(prog.nombre)))
             if sc > mejor_score:
                 mejor = prog
                 mejor_score = sc
             continue
-        p_toks = [t for t in tokens_nombre(prog.nombre) if len(t) >= 4 and t not in {'INGENIERIA', 'CIENCIAS', 'PROGRAMA'}]
-        if p_toks and all(t in q_toks for t in p_toks):
-            sc = (len(p_toks), len(p_norm))
+
+        # 2. Coincidencia exacta por código de programa (>= 3 caracteres)
+        if len(p_cod) >= 3 and re.search(rf'\b{re.escape(p_cod)}\b', texto_norm):
+            sc = (2, len(p_cod), -len(tokens_nombre(prog.nombre)))
             if sc > mejor_score:
                 mejor = prog
                 mejor_score = sc
+            continue
+
+        # 3. Coincidencia por tokens distintivos del programa
+        p_toks = [t for t in tokens_nombre(prog.nombre) if len(t) >= 4 and t not in stop_prog]
+        if not p_toks:
+            continue
+        hits = sum(1 for t in p_toks if t in q_toks)
+        if hits == len(p_toks):
+            sc = (2, hits, -len(p_toks))
+            if sc > mejor_score:
+                mejor = prog
+                mejor_score = sc
+        elif hits >= 1 and (
+            (hits / len(p_toks)) >= 0.5
+            or any(len(t) >= 7 for t in p_toks if t in q_toks)
+        ):
+            # Ej. "Ingeniería de Datos", "Comercio", "Marketing", "Instrumentación", "Administración"
+            if hits >= 2 or any(len(t) >= 6 for t in p_toks if t in q_toks):
+                sc = (1, hits, -len(p_toks))
+                if sc > mejor_score:
+                    mejor = prog
+                    mejor_score = sc
     return mejor
 
 
-def _buscar_cursos_en_pregunta(texto_norm):
+def _buscar_cursos_en_pregunta(texto_norm, programa_filtrar=None):
     """Busca cursos mencionados por código o nombre dentro de la pregunta."""
+    base_qs = Materia.objects.select_related('programa').filter(activo=True)
+    if programa_filtrar is not None:
+        base_qs = base_qs.filter(programa=programa_filtrar)
+
     cods_encontrados = []
     for tok in re.findall(r'\b[A-Z]{0,4}\d{3,6}\b', texto_norm):
         if re.match(r'^20\d{2}$', tok):
             continue
-        ms = list(Materia.objects.select_related('programa').filter(codigo__iexact=tok))
+        ms = list(base_qs.filter(codigo__iexact=tok))
+        if not ms and programa_filtrar is not None:
+            ms = list(Materia.objects.select_related('programa').filter(activo=True, codigo__iexact=tok))
         cods_encontrados.extend(ms)
     if cods_encontrados:
-        return cods_encontrados
+        # Eliminar duplicados manteniendo orden
+        vistos = set()
+        unicos = []
+        for m in cods_encontrados:
+            if m.pk not in vistos:
+                vistos.add(m.pk)
+                unicos.append(m)
+        return unicos
 
     ruido = {
         'PROFESOR', 'PROFESORES', 'DOCENTE', 'DOCENTES', 'HORARIO', 'HORARIOS', 'HORA', 'HORAS',
-        'CURSO', 'CURSOS', 'MATERIA', 'MATERIAS', 'CLASE', 'CLASES', 'DISPONIBLE', 'DISPONIBLES',
-        'DISPONIBILIDAD', 'PUEDE', 'PUEDEN', 'PUEDO', 'PUEDA', 'PUEDAN', 'DAR', 'DICTAR', 'DICTA',
-        'ORIENTA', 'ORIENTAN', 'ORIENTAR', 'IMPARTIR', 'CUBRIR', 'TOMAR', 'ASUMIR', 'RECIBIR',
-        'ASIGNAR', 'ASIGNARLE', 'ASIGNARLES', 'ASIGNADO', 'ASIGNADA', 'ASIGNADOS', 'ASIGNADAS',
-        'ASIGNACION', 'ASIGNACIONES', 'QUE', 'QUIEN', 'QUIENES', 'CUAL', 'CUALES', 'TIENE',
-        'TIENEN', 'ESTA', 'ESTAN', 'PARA', 'CON', 'SIN', 'POR', 'LUNES', 'MARTES', 'MIERCOLES',
-        'JUEVES', 'VIERNES', 'SABADO', 'DOMINGO', 'HOY', 'MANANA', 'MEDIODIA', 'TARDE', 'NOCHE',
-        'AULA', 'AULAS', 'SALON', 'SALONES', 'ESPACIO', 'ESPACIOS', 'PERIODO', 'PROGRAMA',
-        'PROGRAMAS', 'MALLA', 'SEMESTRE', 'MUESTRA', 'MUESTRAME', 'MOSTRAR', 'LISTA', 'LISTADO',
-        'QUIERO', 'SABER', 'VER', 'BUSCO', 'BUSCAR', 'NECESITO', 'HASTA', 'MOMENTO', 'CANTIDAD',
-        'LIBRE', 'LIBRES', 'FRANJA', 'SEMANA', 'CUPO', 'ACTUAL', 'ACTUALMENTE', 'MENOS', 'MENOR',
-        'MENORES', 'INFERIOR', 'INFERIORES', 'MAYOR', 'MAYORES', 'SUPERIOR', 'SUPERIORES',
-        'EXACTAS', 'NATURALES', 'CIENCIAS', 'TODOS', 'TODAS', 'REPORTE', 'REPORTES', 'EXCEL',
-        'DESCARGAR', 'FUNCIONES', 'ADICIONALES', 'ACTIVIDADES', 'OTRAS', 'CUMPLEANOS',
+        'CURSO', 'CURSOS', 'MATERIA', 'MATERIAS', 'CLASE', 'CLASES', 'CODIGO', 'CODIGOS',
+        'DISPONIBLE', 'DISPONIBLES', 'DISPONIBILIDAD', 'PUEDE', 'PUEDEN', 'PUEDO', 'PUEDA',
+        'PUEDAN', 'DAR', 'DICTAR', 'DICTA', 'ORIENTA', 'ORIENTAN', 'ORIENTAR', 'IMPARTIR',
+        'CUBRIR', 'TOMAR', 'ASUMIR', 'RECIBIR', 'ASIGNAR', 'ASIGNARLE', 'ASIGNARLES', 'ASIGNADO',
+        'ASIGNADA', 'ASIGNADOS', 'ASIGNADAS', 'ASIGNACION', 'ASIGNACIONES', 'QUE', 'QUIEN',
+        'QUIENES', 'CUAL', 'CUALES', 'TIENE', 'TIENEN', 'ESTA', 'ESTAN', 'PARA', 'CON', 'SIN',
+        'POR', 'LUNES', 'MARTES', 'MIERCOLES', 'JUEVES', 'VIERNES', 'SABADO', 'DOMINGO', 'HOY',
+        'MANANA', 'MEDIODIA', 'TARDE', 'NOCHE', 'AULA', 'AULAS', 'SALON', 'SALONES', 'ESPACIO',
+        'ESPACIOS', 'PERIODO', 'PROGRAMA', 'PROGRAMAS', 'MALLA', 'SEMESTRE', 'MUESTRA',
+        'MUESTRAME', 'MOSTRAR', 'LISTA', 'LISTADO', 'QUIERO', 'SABER', 'VER', 'BUSCO', 'BUSCAR',
+        'NECESITO', 'HASTA', 'MOMENTO', 'CANTIDAD', 'LIBRE', 'LIBRES', 'FRANJA', 'SEMANA',
+        'CUPO', 'ACTUAL', 'ACTUALMENTE', 'MENOS', 'MENOR', 'MENORES', 'INFERIOR', 'INFERIORES',
+        'MAYOR', 'MAYORES', 'SUPERIOR', 'SUPERIORES', 'EXACTAS', 'NATURALES', 'CIENCIAS',
+        'TODOS', 'TODAS', 'REPORTE', 'REPORTES', 'EXCEL', 'DESCARGAR', 'FUNCIONES', 'ADICIONALES',
+        'ACTIVIDADES', 'OTRAS', 'CUMPLEANOS', 'INGENIERIA',
     }
+    if programa_filtrar is not None:
+        ruido = ruido | set(tokens_nombre(programa_filtrar.nombre)) | {normalizar_nombre(programa_filtrar.codigo)}
+
     q_toks = [t for t in tokens_nombre(texto_norm) if t not in ruido and len(t) >= 4]
     if not q_toks:
         return []
 
     matches = []
-    for m in Materia.objects.select_related('programa').filter(activo=True):
+    for m in base_qs.order_by('programa__nombre', 'tipo_malla', 'codigo', 'nombre'):
         m_norm = normalizar_nombre(m.nombre)
         m_toks = set(tokens_nombre(m.nombre))
         exact_hits = sum(1 for t in q_toks if t in m_toks)
@@ -527,7 +578,7 @@ def _buscar_cursos_en_pregunta(texto_norm):
         return []
     best_key = max((e, s) for e, s, _, _ in matches)
     matches.sort(key=lambda x: (x[0], x[1], x[2]), reverse=True)
-    return [m for e, s, _, m in matches if (e, s) == best_key][:15]
+    return [m for e, s, _, m in matches if (e, s) == best_key]
 
 
 def _ordenar_asignaciones_crono(asigs):
@@ -1232,7 +1283,7 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
     # =========================================================================
     # 11. HORARIOS / CLASES / ASIGNACIONES (POR DÍA, FRANJA, CURSO, PROGRAMA, ÁREA, MALLA, SEMESTRE O GENERAL)
     # =========================================================================
-    cursos_encontrados = _buscar_cursos_en_pregunta(q_norm)
+    cursos_encontrados = _buscar_cursos_en_pregunta(q_norm, programa_filtrar=programa_encontrado)
     if pide_horarios or (dia_key and not menciona_profesor) or (h_ini and h_fin and not menciona_profesor):
         asigs_qs = Asignacion.objects.filter(activa=True).select_related(
             'profesor', 'materia', 'materia__programa', 'espacio', 'espacio__sede'
@@ -1342,124 +1393,88 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
         }
 
     # =========================================================================
-    # 13. PROGRAMAS ACADÉMICOS
+    # 13. CÓDIGOS Y CURSOS DE UN PROGRAMA O DE UN CURSO ESPECÍFICO
+    #     (Solo muestra: Código, Nombre del curso, Programa y Malla)
     # =========================================================================
     if programa_encontrado and not cursos_encontrados:
-        cursos_prog = list(Materia.objects.filter(activo=True, programa=programa_encontrado).order_by('semestre', 'codigo'))
-        asigs_p = Asignacion.objects.filter(activa=True, materia__programa=programa_encontrado)
-        if periodo:
-            asigs_p = asigs_p.filter(periodo=periodo)
-        bloques_por_mat = {}
-        for mid in asigs_p.values_list('materia_id', flat=True):
-            bloques_por_mat[mid] = bloques_por_mat.get(mid, 0) + 1
+        cursos_qs = Materia.objects.select_related('programa').filter(
+            activo=True,
+            programa=programa_encontrado,
+        ).order_by('tipo_malla', 'codigo', 'nombre')
+        filtros_cp = []
+        if malla_num:
+            cursos_qs = cursos_qs.filter(tipo_malla__icontains=malla_num)
+            filtros_cp.append(f'Malla {malla_num}')
+        if semestre_num:
+            cursos_qs = cursos_qs.filter(semestre=semestre_num)
+            filtros_cp.append(f'Semestre {semestre_num}')
+        cursos_prog = list(cursos_qs)
+        ctx_cp = ' (' + ', '.join(filtros_cp) + ')' if filtros_cp else ''
 
         filas = [
             [
                 m.codigo,
                 m.nombre,
+                m.programa.nombre if m.programa else '-',
                 m.tipo_malla or '-',
-                str(m.semestre),
-                str(m.creditos),
-                str(bloques_por_mat.get(m.pk, 0)),
             ]
-            for m in cursos_prog[:50]
+            for m in cursos_prog
         ]
         return {
-            'titulo': f'Cursos de {programa_encontrado.nombre} ({len(cursos_prog)})',
-            'respuesta': f'El programa {programa_encontrado.nombre} tiene {len(cursos_prog)} curso(s) activo(s) registrado(s):',
+            'titulo': f'Cursos de {programa_encontrado.nombre}{ctx_cp} ({len(cursos_prog)})',
+            'respuesta': f'Se encontraron {len(cursos_prog)} curso(s) de {programa_encontrado.nombre}{ctx_cp}:',
             'periodo': periodo_lbl,
-            'columnas': ['Código', 'Curso', 'Malla', 'Sem.', 'Créd.', 'Bloques'],
+            'columnas': ['Código', 'Nombre del curso', 'Programa', 'Malla'],
             'filas': filas,
             'enlaces': [{'texto': 'Ver Reportes', 'url': reverse('reportes:panel')}],
-            'nota': f'Para ver sus clases programadas pregunta: "Horarios de {programa_encontrado.nombre}".',
+            'nota': f'Para ver las clases programadas de este programa pregunta: "Horarios de {programa_encontrado.nombre}".',
         }
 
-    if re.search(r'\bPROGRAMAS?\b', q_norm) and not cursos_encontrados and not menciona_profesor:
-        progs = list(Programa.objects.filter(activo=True).order_by('nombre'))
-        filas = []
-        for pr in progs[:50]:
-            n_cur = Materia.objects.filter(activo=True, programa=pr).count()
-            asigs_pr = Asignacion.objects.filter(activa=True, materia__programa=pr)
-            if periodo:
-                asigs_pr = asigs_pr.filter(periodo=periodo)
-            filas.append([pr.codigo, pr.nombre, str(n_cur), str(asigs_pr.count())])
-        return {
-            'titulo': f'Programas Académicos Activos ({len(progs)})',
-            'respuesta': f'Hay {len(progs)} programa(s) académico(s) activo(s) en el sistema:',
-            'periodo': periodo_lbl,
-            'columnas': ['Código', 'Programa', 'Cursos', f'Bloques ({periodo_lbl})'],
-            'filas': filas,
-            'enlaces': [{'texto': 'Ver Reportes', 'url': reverse('reportes:panel')}],
-            'nota': 'Puedes consultar "Horarios de [programa]" o "Cursos de [programa]".',
-        }
-
-    # =========================================================================
-    # 14. CONSULTA POR CURSO / CATÁLOGO DE CURSOS / MALLA / SEMESTRE
-    # =========================================================================
     if cursos_encontrados:
-        asigs_c = Asignacion.objects.filter(
-            activa=True,
-            materia__in=cursos_encontrados,
-        ).select_related('profesor', 'materia', 'materia__programa', 'espacio', 'espacio__sede')
-        if periodo:
-            asigs_c = asigs_c.filter(periodo=periodo)
+        cursos_filtrados = list(cursos_encontrados)
+        filtros_c = []
+        if programa_encontrado:
+            filtros_c.append(programa_encontrado.nombre)
         if malla_num:
-            asigs_c = asigs_c.filter(materia__tipo_malla__icontains=malla_num)
+            cursos_filtrados = [m for m in cursos_filtrados if malla_num in (m.tipo_malla or '')]
+            filtros_c.append(f'Malla {malla_num}')
         if semestre_num:
-            asigs_c = asigs_c.filter(materia__semestre=semestre_num)
-        asigs_list = _ordenar_asignaciones_crono(list(asigs_c))
+            cursos_filtrados = [m for m in cursos_filtrados if m.semestre == semestre_num]
+            filtros_c.append(f'Semestre {semestre_num}')
+        ctx_c = ' (' + ', '.join(filtros_c) + ')' if filtros_c else ''
 
-        if asigs_list:
-            filas = [
-                [
-                    f"{a.materia.codigo} - {a.materia.nombre}",
-                    a.grupo or '-',
-                    {'texto': a.profesor.nombres, 'url': reverse('asignaciones:horario_docente_detalle', args=[a.profesor_id])},
-                    a.horario_display(),
-                    a.espacio_display,
-                    a.materia.tipo_malla or '-',
-                ]
-                for a in asigs_list[:40]
+        filas = [
+            [
+                m.codigo,
+                m.nombre,
+                m.programa.nombre if m.programa else '-',
+                m.tipo_malla or '-',
             ]
-            return {
-                'titulo': f'Cursos y Horarios Encontrados ({len(asigs_list)}) — {periodo_lbl}',
-                'respuesta': f'Encontré {len(asigs_list)} bloque(s) asignado(s) para los cursos coincidentes en {periodo_lbl}:',
-                'periodo': periodo_lbl,
-                'columnas': ['Curso', 'Grupo', 'Profesor', 'Horario', 'Salón', 'Malla'],
-                'filas': filas,
-                'enlaces': (
-                    [{'texto': 'Ver en Asignaciones', 'url': reverse('asignaciones:lista')}]
-                    if puede_asignar else [{'texto': 'Ver Horarios', 'url': reverse('asignaciones:horario_docentes')}]
-                ),
-                'nota': '',
-            }
-        else:
-            filas = [
-                [
-                    m.codigo,
-                    m.nombre,
-                    m.programa.nombre if m.programa else '-',
-                    m.tipo_malla or '-',
-                    str(m.semestre),
-                    str(m.creditos),
-                ]
-                for m in cursos_encontrados[:30]
-            ]
-            return {
-                'titulo': f'Cursos Registrados ({len(cursos_encontrados)})',
-                'respuesta': f'Estos cursos coinciden con tu búsqueda (sin asignaciones registradas en {periodo_lbl}):',
-                'periodo': periodo_lbl,
-                'columnas': ['Código', 'Curso', 'Programa', 'Malla', 'Sem.', 'Créd.'],
-                'filas': filas,
-                'enlaces': (
-                    [{'texto': 'Nueva Asignación', 'url': reverse('asignaciones:crear')}]
-                    if puede_asignar else [{'texto': 'Ver Reportes', 'url': reverse('reportes:panel')}]
-                ),
-                'nota': '',
-            }
+            for m in cursos_filtrados
+        ]
+        return {
+            'titulo': f'Cursos Encontrados ({len(cursos_filtrados)}){ctx_c}',
+            'respuesta': (
+                f'Se encontraron {len(cursos_filtrados)} curso(s) coincidente(s){ctx_c}:'
+                if cursos_filtrados else f'No se encontraron cursos coincidentes{ctx_c}.'
+            ),
+            'periodo': periodo_lbl,
+            'columnas': ['Código', 'Nombre del curso', 'Programa', 'Malla'],
+            'filas': filas,
+            'enlaces': (
+                [{'texto': 'Nueva Asignación', 'url': reverse('asignaciones:crear')}]
+                if puede_asignar else [{'texto': 'Ver Reportes', 'url': reverse('reportes:panel')}]
+            ),
+            'nota': 'Para ver horarios o qué profesor dicta este curso pregunta: "Horarios de [nombre del curso]" o "¿Quién dicta [nombre del curso]?".',
+        }
 
-    if re.search(r'\b(CURSO|CURSOS|MATERIA|MATERIAS|MALLA|SEMESTRE)\b', q_norm):
-        mats_qs = Materia.objects.filter(activo=True).select_related('programa').order_by('programa__nombre', 'semestre', 'codigo')
+    # =========================================================================
+    # 14. LISTADO GENERAL DE PROGRAMAS O CATÁLOGO GENERAL DE CURSOS
+    # =========================================================================
+    if re.search(r'\b(CURSO|CURSOS|MATERIA|MATERIAS|CODIGO|CODIGOS|MALLA|SEMESTRE)\b', q_norm) and not re.search(
+        r'\b(?:QUE|CUALES|LISTADO\s+DE|LISTA\s+DE|MOSTRAR|MUESTRAME|VER)\s+PROGRAMAS\b', q_norm
+    ):
+        mats_qs = Materia.objects.filter(activo=True).select_related('programa').order_by('programa__nombre', 'tipo_malla', 'codigo', 'nombre')
         filtros_m = []
         if malla_num:
             mats_qs = mats_qs.filter(tipo_malla__icontains=malla_num)
@@ -1475,19 +1490,36 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
                 m.nombre,
                 m.programa.nombre if m.programa else '-',
                 m.tipo_malla or '-',
-                str(m.semestre),
-                str(m.creditos),
             ]
-            for m in mats[:50]
+            for m in mats
         ]
         return {
             'titulo': f'Cursos Registrados ({len(mats)}){ctx_m}',
             'respuesta': f'Se encontraron {len(mats)} curso(s) activo(s){ctx_m}:',
             'periodo': periodo_lbl,
-            'columnas': ['Código', 'Curso', 'Programa', 'Malla', 'Sem.', 'Créd.'],
+            'columnas': ['Código', 'Nombre del curso', 'Programa', 'Malla'],
             'filas': filas,
             'enlaces': [{'texto': 'Ver Reportes', 'url': reverse('reportes:panel')}],
-            'nota': f'Mostrando los primeros 50 de {len(mats)} cursos.' if len(mats) > 50 else '',
+            'nota': 'Puedes filtrar por programa o malla, ej: "Códigos de Ingeniería de Sistemas" o "Cursos de Malla 14".',
+        }
+
+    if re.search(r'\bPROGRAMAS?\b', q_norm) and not menciona_profesor:
+        progs = list(Programa.objects.filter(activo=True).order_by('nombre'))
+        filas = []
+        for pr in progs:
+            n_cur = Materia.objects.filter(activo=True, programa=pr).count()
+            asigs_pr = Asignacion.objects.filter(activa=True, materia__programa=pr)
+            if periodo:
+                asigs_pr = asigs_pr.filter(periodo=periodo)
+            filas.append([pr.codigo, pr.nombre, str(n_cur), str(asigs_pr.count())])
+        return {
+            'titulo': f'Programas Académicos Activos ({len(progs)})',
+            'respuesta': f'Hay {len(progs)} programa(s) académico(s) activo(s) en el sistema:',
+            'periodo': periodo_lbl,
+            'columnas': ['Código', 'Programa', 'Cursos', f'Bloques ({periodo_lbl})'],
+            'filas': filas,
+            'enlaces': [{'texto': 'Ver Reportes', 'url': reverse('reportes:panel')}],
+            'nota': 'Puedes consultar "Códigos de [programa]", "Cursos de [programa]" o "Horarios de [programa]".',
         }
 
     # =========================================================================
