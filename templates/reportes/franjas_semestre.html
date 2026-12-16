@@ -71,9 +71,17 @@
                 </select>
             </div>
             <div class="col-12 d-flex flex-wrap justify-content-between align-items-center gap-2 mt-2">
-                <small class="text-muted">
-                    <strong>Filtros activos:</strong> {{ filtros_texto }} — <strong>{{ filas|length }}</strong> curso(s)/grupo(s) encontrados
-                </small>
+                <div class="d-flex flex-wrap align-items-center gap-3">
+                    <div class="form-check mb-0">
+                        <input class="form-check-input" type="checkbox" name="solo_fusionados" value="1" id="chk-solo-fusionados" {% if filtros.solo_fusionados %}checked{% endif %}>
+                        <label class="form-check-label small fw-semibold" for="chk-solo-fusionados" style="color:#6d28d9;">
+                            <i class="fas fa-code-branch me-1"></i>Solo grupos fusionados
+                        </label>
+                    </div>
+                    <small class="text-muted">
+                        <strong>Filtros activos:</strong> {{ filtros_texto }} — <strong>{{ filas|length }}</strong> curso(s)/grupo(s) encontrados
+                    </small>
+                </div>
                 <div class="d-flex gap-2">
                     <a href="{% url 'reportes:franjas_semestre' %}" class="btn btn-outline-secondary btn-sm">
                         <i class="fas fa-undo me-1"></i> Limpiar
@@ -101,6 +109,7 @@
                         <th>Nombre del Curso</th>
                         <th class="text-center">Grupo</th>
                         <th>Horario</th>
+                        <th>Grupos Fusionados</th>
                         <th>Programa</th>
                         <th class="text-center">Semestre</th>
                         <th>Malla</th>
@@ -111,14 +120,32 @@
                 </thead>
                 <tbody>
                     {% for f in filas %}
-                    <tr>
+                    <tr {% if f.es_fusionado %}style="background:#faf5ff;"{% endif %}>
                         <td><span class="badge bg-dark fs-6">{{ f.codigo }}</span></td>
                         <td class="fw-semibold">{{ f.nombre }}</td>
-                        <td class="text-center"><span class="badge bg-primary">{{ f.grupo }}</span></td>
+                        <td class="text-center">
+                            <span class="badge bg-primary">{{ f.grupo }}</span>
+                            {% if f.es_fusionado %}
+                            <br><span class="badge mt-1" style="background:#f3e8ff; color:#6d28d9; border:1px solid #c4b5fd;"><i class="fas fa-code-branch me-1"></i>Fusionado</span>
+                            {% endif %}
+                        </td>
                         <td>
                             {% for h in f.horarios_lista %}
                             <span class="badge bg-success-subtle text-success-emphasis border border-success-subtle me-1 mb-1">{{ h }}</span>
                             {% endfor %}
+                        </td>
+                        <td>
+                            {% if f.es_fusionado %}
+                                {% for fus in f.fusionados_lista %}
+                                <div class="mb-1">
+                                    <span class="badge text-wrap text-start" style="background:#f3e8ff; color:#581c87; border:1px solid #c084fc;">
+                                        <i class="fas fa-code-branch me-1"></i>{{ fus }}
+                                    </span>
+                                </div>
+                                {% endfor %}
+                            {% else %}
+                                <span class="text-muted">-</span>
+                            {% endif %}
                         </td>
                         <td>{{ f.programa }}</td>
                         <td class="text-center"><span class="badge bg-secondary">Sem. {{ f.semestre }}</span></td>
@@ -129,7 +156,7 @@
                     </tr>
                     {% empty %}
                     <tr>
-                        <td colspan="10" class="text-center text-muted py-4">
+                        <td colspan="11" class="text-center text-muted py-4">
                             No hay cursos asignados que coincidan con los filtros seleccionados.
                         </td>
                     </tr>
@@ -148,7 +175,7 @@ $(document).ready(function(){
         $('#tabla-franjas-semestre').DataTable({
             language: { url: 'https://cdn.datatables.net/plug-ins/1.13.8/i18n/es-CO.json' },
             pageLength: 25,
-            order: [[5, 'asc'], [4, 'asc'], [0, 'asc']]
+            order: [[6, 'asc'], [5, 'asc'], [0, 'asc']]
         });
     }
 });

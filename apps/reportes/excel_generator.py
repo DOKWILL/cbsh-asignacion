@@ -91,7 +91,7 @@ def generar_excel_general(asignaciones, filtros_texto='Todas las asignaciones ac
 
     headers = [
         '#', 'Periodo', 'Código', 'Curso', 'Programa', 'Tipo de Malla', 'Semestre', 'Grupo',
-        'Coordinación / Área', 'Profesor', 'Identificación', 'Sede', 'Espacio Físico',
+        'Grupos Fusionados', 'Coordinación / Área', 'Profesor', 'Identificación', 'Sede', 'Espacio Físico',
         'Tipo Espacio', 'Día', 'Horario (Duración)', 'Jornada', 'Particularidad'
     ]
 
@@ -109,10 +109,19 @@ def generar_excel_general(asignaciones, filtros_texto='Todas las asignaciones ac
         key=lambda a: (a.periodo, DIA_ORDEN_IDX.get(a.dia_semana, 99), a.hora_inicio, a.profesor.nombres)
     )
 
+    fusion_fill = PatternFill(start_color='F3E8FF', end_color='F3E8FF', fill_type='solid')
     row = header_row
     for idx, a in enumerate(asignaciones_ord, 1):
         row += 1
         horario_txt = f"{a.hora_inicio.strftime('%H:%M')} - {a.hora_fin.strftime('%H:%M')} ({a.duracion_display()})"
+        fus_list = a.cursos_fusionados_lista()
+        if fus_list:
+            fus_txt = 'Fusionado con: ' + ' | '.join(
+                f"{mf.codigo} - {mf.nombre} ({mf.programa.nombre if mf.programa else 'Sin programa'} · Sem. {mf.semestre})"
+                for mf in fus_list
+            )
+        else:
+            fus_txt = '-'
         vals = [
             idx,
             a.periodo,
@@ -122,6 +131,7 @@ def generar_excel_general(asignaciones, filtros_texto='Todas las asignaciones ac
             a.materia.tipo_malla or '-',
             a.materia.semestre,
             a.grupo or '-',
+            fus_txt,
             a.get_area_coordinacion_display(),
             a.profesor.nombres,
             a.profesor.identificacion,
@@ -137,19 +147,22 @@ def generar_excel_general(asignaciones, filtros_texto='Todas las asignaciones ac
             cell = ws.cell(row=row, column=col, value=val)
             cell.font = est['info']
             cell.border = est['border']
-            cell.alignment = est['center'] if col in (1, 2, 3, 7, 8, 11, 14, 15, 16, 17) else est['left']
-            if idx % 2 == 0:
+            cell.alignment = est['center'] if col in (1, 2, 3, 7, 8, 12, 15, 16, 17, 18) else est['left']
+            if fus_list and col == 9:
+                cell.fill = fusion_fill
+                cell.font = est['info_bold']
+            elif idx % 2 == 0:
                 cell.fill = est['alt_fill']
-            if col == 14 and a.espacio_es_laboratorio:
+            if col == 15 and a.espacio_es_laboratorio:
                 cell.fill = est['lab_fill']
                 cell.font = est['info_bold']
 
-    col_widths = [5, 11, 12, 28, 26, 22, 10, 8, 19, 26, 15, 20, 22, 14, 12, 22, 24, 40]
+    col_widths = [5, 11, 12, 28, 26, 22, 10, 8, 36, 19, 26, 15, 20, 22, 14, 12, 22, 24, 40]
     for i, width in enumerate(col_widths, 1):
         ws.column_dimensions[get_column_letter(i)].width = width
 
     ws.freeze_panes = 'A7'
-    ws.auto_filter.ref = f"A6:R{max(6, row)}"
+    ws.auto_filter.ref = f"A6:S{max(6, row)}"
 
     # =========================================================================
     # HOJA 2: RESUMEN DE CARGA POR DOCENTE
@@ -1103,7 +1116,7 @@ def generar_excel_franjas_por_semestre(filas_franjas, filtros_texto='Todos los s
     """
     Genera un archivo Excel consolidado por (Curso, Grupo, Periodo) filtrado por semestre
     para facilitar la creación de franjas horarias en el sistema institucional.
-    Columnas principales: Código del Curso, Nombre del Curso, Grupo y Horario.
+    Columnas principales: Código del Curso, Nombre del Curso, Grupo, Horario y Grupos Fusionados.
     """
     if buffer is None:
         buffer = io.BytesIO()
@@ -1113,38 +1126,39 @@ def generar_excel_franjas_por_semestre(filas_franjas, filtros_texto='Todos los s
     ws = wb.active
     ws.title = 'Franjas por Semestre'
 
-    ws.merge_cells('A1:J1')
+    ws.merge_cells('A1:K1')
     ws['A1'] = 'UNIVERSIDAD SIMÓN BOLÍVAR — SEDE CÚCUTA'
     ws['A1'].font = est['titulo']
     ws['A1'].alignment = est['center']
 
-    ws.merge_cells('A2:J2')
-    ws['A2'] = 'REPORTE DE CURSOS, GRUPOS Y HORARIOS POR SEMESTRE (CREACIÓN DE FRANJAS)'
+    ws.merge_cells('A2:K2')
+    ws['A2'] = 'REPORTE DE CURSOS, GRUPOS, HORARIOS Y FUSIONES POR SEMESTRE (CREACIÓN DE FRANJAS)'
     ws['A2'].font = est['subtitulo']
     ws['A2'].alignment = est['center']
 
     ws['A4'] = 'Filtros:'
     ws['A4'].font = est['info_bold']
-    ws.merge_cells('B4:F4')
+    ws.merge_cells('B4:G4')
     ws['B4'] = filtros_texto
     ws['B4'].font = est['info']
 
-    ws['G4'] = 'Fecha:'
-    ws['G4'].font = est['info_bold']
-    ws['H4'] = date.today().strftime('%d/%m/%Y')
-    ws['H4'].font = est['info']
+    ws['H4'] = 'Fecha:'
+    ws['H4'].font = est['info_bold']
+    ws['I4'] = date.today().strftime('%d/%m/%Y')
+    ws['I4'].font = est['info']
 
-    ws['I4'] = 'Total cursos/grupos:'
-    ws['I4'].font = est['info_bold']
-    ws['J4'] = len(filas_franjas)
+    ws['J4'] = 'Total cursos/grupos:'
     ws['J4'].font = est['info_bold']
-    ws['J4'].alignment = est['center']
+    ws['K4'] = len(filas_franjas)
+    ws['K4'].font = est['info_bold']
+    ws['K4'].alignment = est['center']
 
     headers = [
         'Código del Curso',
         'Nombre del Curso',
         'Grupo',
         'Horario',
+        'Grupos Fusionados',
         'Programa',
         'Semestre',
         'Tipo de Malla',
@@ -1156,20 +1170,24 @@ def generar_excel_franjas_por_semestre(filas_franjas, filtros_texto='Todos los s
     for col, title in enumerate(headers, 1):
         cell = ws.cell(row=header_row, column=col, value=title)
         cell.font = est['th_font']
-        cell.fill = est['th_fill'] if col <= 4 else est['sub_th_fill']
+        cell.fill = est['th_fill'] if col <= 5 else est['sub_th_fill']
         cell.alignment = est['center']
         cell.border = est['border']
     ws.row_dimensions[header_row].height = 25
 
     row = header_row
     bold_font = Font(name='Calibri', size=10, bold=True)
+    fusion_fill = PatternFill(start_color='F3E8FF', end_color='F3E8FF', fill_type='solid')
+    fusion_font = Font(name='Calibri', size=10, bold=True, color='581C87')
     for idx, item in enumerate(filas_franjas, 1):
         row += 1
+        es_fus = bool(item.get('es_fusionado'))
         vals = [
             item['codigo'],
             item['nombre'],
             item['grupo'],
             item['horario'],
+            item.get('fusionados_texto', '-'),
             item['programa'],
             item['semestre'],
             item['tipo_malla'],
@@ -1179,27 +1197,31 @@ def generar_excel_franjas_por_semestre(filas_franjas, filtros_texto='Todos los s
         ]
         for col, val in enumerate(vals, 1):
             cell = ws.cell(row=row, column=col, value=val)
-            cell.font = bold_font if col in (1, 3) else est['info']
             cell.border = est['border']
-            cell.alignment = est['center'] if col in (1, 3, 6, 10) else est['left']
-            if idx % 2 == 0:
-                cell.fill = est['alt_fill']
-        lineas = max(1, str(item['horario']).count('\n') + 1)
-        ws.row_dimensions[row].height = max(20, min(60, lineas * 16))
+            cell.alignment = est['center'] if col in (1, 3, 7, 11) else est['left']
+            if es_fus:
+                cell.fill = fusion_fill
+                cell.font = fusion_font if col in (1, 3, 5) else est['info']
+            else:
+                cell.font = bold_font if col in (1, 3) else est['info']
+                if idx % 2 == 0:
+                    cell.fill = est['alt_fill']
+        lineas = max(1, str(item['horario']).count('\n') + 1, 2 if es_fus else 1)
+        ws.row_dimensions[row].height = max(20, min(65, lineas * 16))
 
     if not filas_franjas:
         row += 1
-        ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=10)
+        ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=11)
         c_empty = ws.cell(row=row, column=1, value='No hay cursos asignados para los filtros seleccionados.')
         c_empty.font = est['info']
         c_empty.alignment = est['center']
 
-    col_widths = [18, 36, 11, 46, 28, 11, 22, 28, 24, 12]
+    col_widths = [18, 34, 11, 44, 44, 28, 11, 22, 26, 24, 12]
     for i, width in enumerate(col_widths, 1):
         ws.column_dimensions[get_column_letter(i)].width = width
 
     ws.freeze_panes = 'A7'
-    ws.auto_filter.ref = f"A6:J{max(6, row)}"
+    ws.auto_filter.ref = f"A6:K{max(6, row)}"
     ws.page_setup.orientation = ws.ORIENTATION_LANDSCAPE
     ws.page_setup.fitToWidth = 1
     ws.page_setup.fitToHeight = 0

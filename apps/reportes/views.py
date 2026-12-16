@@ -48,7 +48,7 @@ def _filtrar_asignaciones_reporte(request):
 
     qs = Asignacion.objects.filter(activa=True).select_related(
         'profesor', 'materia', 'materia__programa', 'espacio', 'espacio__sede', 'creado_por'
-    )
+    ).prefetch_related('materias_fusionadas__programa')
 
     partes = []
     if periodo:
@@ -429,6 +429,7 @@ def _datos_franjas_por_semestre(request):
     periodo = request.GET.get('periodo', '').strip()
     malla = request.GET.get('malla', '').strip()
     area = request.GET.get('area', '').strip()
+    solo_fusionados = request.GET.get('solo_fusionados', '').strip() in ('1', 'true', 'on', 'si')
 
     qs = Asignacion.objects.filter(activa=True).select_related(
         'profesor', 'materia', 'materia__programa', 'espacio', 'espacio__sede'
@@ -453,6 +454,8 @@ def _datos_franjas_por_semestre(request):
         partes.append(f'Coordinación: {area_label}')
     if malla:
         partes.append(f'Malla: {malla}')
+    if solo_fusionados:
+        partes.append('Solo grupos fusionados')
 
     agrupado = {}
     for a in qs:
@@ -474,6 +477,10 @@ def _datos_franjas_por_semestre(request):
             if malla and (cur.tipo_malla or '') != malla:
                 continue
 
+            otros_fusionados = [m for m in cursos_ef if m.pk != cur.pk]
+            if solo_fusionados and not otros_fusionados:
+                continue
+
             clave = (cur.pk, grupo_key, a.periodo)
             if clave not in agrupado:
                 agrupado[clave] = {
@@ -483,6 +490,7 @@ def _datos_franjas_por_semestre(request):
                     'bloques': [],
                     'profesores': [],
                     'espacios': [],
+                    'fusionados': [],
                 }
             entry = agrupado[clave]
             entry['bloques'].append((
@@ -496,6 +504,11 @@ def _datos_franjas_por_semestre(request):
             esp_txt = a.espacio_display
             if esp_txt not in entry['espacios']:
                 entry['espacios'].append(esp_txt)
+            for om in otros_fusionados:
+                prog_om = om.programa.nombre if om.programa else 'Sin programa'
+                etq_fus = f"{om.codigo} - {om.nombre} ({prog_om} · Sem. {om.semestre} · Grp {grupo_val})"
+                if etq_fus not in entry['fusionados']:
+                    entry['fusionados'].append(etq_fus)
 
     filas = []
     for entry in agrupado.values():
@@ -509,12 +522,19 @@ def _datos_franjas_por_semestre(request):
                 horarios_txt.append(txt)
                 vistos_h.add(txt)
 
+        fusionados_lista = entry['fusionados']
+        es_fusionado = len(fusionados_lista) > 0
+        fusionados_texto = f"Fusionado con: {' | '.join(fusionados_lista)}" if es_fusionado else '-'
+
         filas.append({
             'codigo': cur.codigo,
             'nombre': cur.nombre,
             'grupo': entry['grupo'],
             'horario': ' | '.join(horarios_txt),
             'horarios_lista': horarios_txt,
+            'es_fusionado': es_fusionado,
+            'fusionados_lista': fusionados_lista,
+            'fusionados_texto': fusionados_texto,
             'programa': cur.programa.nombre if cur.programa else 'Sin programa',
             'semestre': cur.semestre or 1,
             'tipo_malla': cur.tipo_malla or '-',
@@ -532,6 +552,7 @@ def _datos_franjas_por_semestre(request):
         'periodo': periodo,
         'malla': malla,
         'area': area,
+        'solo_fusionados': solo_fusionados,
     }
     return filas, filtros_texto, filtros_dict
 

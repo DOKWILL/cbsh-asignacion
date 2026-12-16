@@ -2270,13 +2270,15 @@ class AsignacionAcademicaTests(TestCase):
 
         self.client.force_login(self.coord_exactas)
 
-        # 1. Vista previa filtrada por Semestre 1
+        # 1. Vista previa filtrada por Semestre 1 (muestra cursos y sus grupos fusionados)
         r_view = self.client.get(reverse('reportes:franjas_semestre') + '?semestre=1&periodo=2027-1')
         self.assertEqual(r_view.status_code, 200)
         self.assertContains(r_view, self.mat_calc.codigo)
         self.assertContains(r_view, '11501')
         self.assertContains(r_view, 'Lunes 08:00 - 10:00')
         self.assertContains(r_view, 'Miércoles 08:00 - 09:00')
+        self.assertContains(r_view, 'Grupos Fusionados')
+        self.assertContains(r_view, '11501 - CÁLCULO I MEDICINA (Medicina · Sem. 1 · Grp T01)')
         self.assertNotContains(r_view, '11502')
 
         # 2. Descarga Excel filtrada por Semestre 1
@@ -2286,8 +2288,8 @@ class AsignacionAcademicaTests(TestCase):
 
         wb = load_workbook(io.BytesIO(r_xls.content))
         ws = wb['Franjas por Semestre']
-        encabezados = [ws.cell(row=6, column=c).value for c in range(1, 5)]
-        self.assertEqual(encabezados, ['Código del Curso', 'Nombre del Curso', 'Grupo', 'Horario'])
+        encabezados = [ws.cell(row=6, column=c).value for c in range(1, 6)]
+        self.assertEqual(encabezados, ['Código del Curso', 'Nombre del Curso', 'Grupo', 'Horario', 'Grupos Fusionados'])
 
         filas_xls = {}
         for r_i in range(7, ws.max_row + 1):
@@ -2297,22 +2299,36 @@ class AsignacionAcademicaTests(TestCase):
                     ws.cell(row=r_i, column=2).value,
                     ws.cell(row=r_i, column=3).value,
                     ws.cell(row=r_i, column=4).value,
+                    ws.cell(row=r_i, column=5).value,
                 )
 
-        # Ambos cursos de Semestre 1 (principal y fusionado) consolidados con sus 2 bloques; Semestre 2 excluido
+        # Ambos cursos de Semestre 1 (principal y fusionado) consolidados con sus 2 bloques y su fusión; Semestre 2 excluido
         self.assertIn(self.mat_calc.codigo, filas_xls)
         self.assertIn('11501', filas_xls)
         self.assertNotIn('11502', filas_xls)
         self.assertEqual(filas_xls[self.mat_calc.codigo][1], 'T01')
         self.assertEqual(filas_xls[self.mat_calc.codigo][2], 'Lunes 08:00 - 10:00 | Miércoles 08:00 - 09:00')
+        self.assertIn('11501 - CÁLCULO I MEDICINA', filas_xls[self.mat_calc.codigo][3])
+        self.assertIn(self.mat_calc.codigo, filas_xls['11501'][3])
 
-        # 3. Filtro Semestre 2 solo devuelve el curso de Semestre 2
+        # 3. Filtro solo_fusionados=1 devuelve únicamente los cursos fusionados (excluye mat_s2 no fusionado)
+        r_fus = self.client.get(reverse('reportes:franjas_semestre_excel') + '?periodo=2027-1&solo_fusionados=1')
+        self.assertEqual(r_fus.status_code, 200)
+        wb_fus = load_workbook(io.BytesIO(r_fus.content))
+        ws_fus = wb_fus['Franjas por Semestre']
+        cods_fus = [ws_fus.cell(row=r_i, column=1).value for r_i in range(7, ws_fus.max_row + 1) if ws_fus.cell(row=r_i, column=1).value]
+        self.assertIn(self.mat_calc.codigo, cods_fus)
+        self.assertIn('11501', cods_fus)
+        self.assertNotIn('11502', cods_fus)
+
+        # 4. Filtro Semestre 2 solo devuelve el curso de Semestre 2 (sin fusión -> '-')
         r_xls2 = self.client.get(reverse('reportes:franjas_semestre_excel') + '?semestre=2&periodo=2027-1')
         self.assertEqual(r_xls2.status_code, 200)
         wb2 = load_workbook(io.BytesIO(r_xls2.content))
         ws2 = wb2['Franjas por Semestre']
         cods_s2 = [ws2.cell(row=r_i, column=1).value for r_i in range(7, ws2.max_row + 1) if ws2.cell(row=r_i, column=1).value]
         self.assertEqual(cods_s2, ['11502'])
+        self.assertEqual(ws2.cell(row=7, column=5).value, '-')
 
 
 
