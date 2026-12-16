@@ -100,6 +100,11 @@
 
 <!-- Tabla consolidada -->
 <div class="card">
+    {% if user.puede_asignar %}
+    <div class="card-header bg-light py-2 small text-muted d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <span><i class="fas fa-door-open text-success me-1"></i> Puede asignar o cambiar el <strong>Aula / Laboratorio</strong> directamente en cada fila y hacer clic en <span class="badge bg-success"><i class="fas fa-check"></i></span>. El sistema valida automáticamente cruces globales de espacio.</span>
+    </div>
+    {% endif %}
     <div class="card-body p-0">
         <div class="table-responsive">
             <table class="table table-hover align-middle mb-0" id="tabla-franjas-semestre">
@@ -114,7 +119,7 @@
                         <th class="text-center">Semestre</th>
                         <th>Malla</th>
                         <th>Profesor</th>
-                        <th>Aula / Laboratorio</th>
+                        <th style="min-width:250px;">Aula / Laboratorio</th>
                         <th class="text-center">Periodo</th>
                     </tr>
                 </thead>
@@ -151,7 +156,37 @@
                         <td class="text-center"><span class="badge bg-secondary">Sem. {{ f.semestre }}</span></td>
                         <td><small>{{ f.tipo_malla }}</small></td>
                         <td><small>{{ f.profesor }}</small></td>
-                        <td><small>{{ f.espacio }}</small></td>
+                        <td>
+                            {% if user.puede_asignar %}
+                                {% for b in f.bloques_detalle %}
+                                <div class="espacio-inline-box {% if not forloop.last %}mb-2 pb-1 border-bottom{% endif %}" data-asig-id="{{ b.asig_id }}">
+                                    {% if f.bloques_detalle|length > 1 %}
+                                    <div class="text-muted fw-semibold mb-1" style="font-size:0.72rem;">
+                                        <i class="fas fa-clock me-1"></i>{{ b.horario_corto }}
+                                    </div>
+                                    {% endif %}
+                                    <div class="input-group input-group-sm">
+                                        <select class="form-select form-select-sm select-espacio-reporte"
+                                                data-asig-id="{{ b.asig_id }}"
+                                                data-current-espacio="{{ b.espacio_id|default:'' }}"
+                                                data-prev-value="{{ b.espacio_id|default:'' }}"
+                                                aria-label="Aula o Laboratorio {{ b.horario_full }}">
+                                            <option value="">-- Por asignar --</option>
+                                            {% if b.espacio_id %}
+                                            <option value="{{ b.espacio_id }}" selected>{{ b.espacio_display }}</option>
+                                            {% endif %}
+                                        </select>
+                                        <button type="button" class="btn btn-outline-success btn-guardar-espacio" data-asig-id="{{ b.asig_id }}" title="Guardar aula/laboratorio">
+                                            <i class="fas fa-check"></i>
+                                        </button>
+                                    </div>
+                                    <div class="espacio-feedback small mt-1 d-none"></div>
+                                </div>
+                                {% endfor %}
+                            {% else %}
+                                <small>{{ f.espacio }}</small>
+                            {% endif %}
+                        </td>
                         <td class="text-center"><small>{{ f.periodo }}</small></td>
                     </tr>
                     {% empty %}
@@ -166,18 +201,125 @@
         </div>
     </div>
 </div>
+
+{% if user.puede_asignar %}
+<template id="tpl-espacios-opciones">
+    <option value="">-- Por asignar (definir después) --</option>
+    {% regroup espacios_activos by sede.nombre as espacios_por_sede %}
+    {% for grupo_sede in espacios_por_sede %}
+    <optgroup label="{{ grupo_sede.grouper }}">
+        {% for esp in grupo_sede.list %}
+        <option value="{{ esp.pk }}">[{{ esp.get_tipo_display }}] {{ esp.nombre }} (Cap. {{ esp.capacidad }})</option>
+        {% endfor %}
+    </optgroup>
+    {% endfor %}
+</template>
+<input type="hidden" id="csrf-token-reporte" value="{{ csrf_token }}">
+{% endif %}
 {% endblock %}
 
 {% block extra_js %}
 <script>
 $(document).ready(function(){
+    const tplEspacios = document.getElementById('tpl-espacios-opciones');
+    const csrfInput = document.getElementById('csrf-token-reporte');
+
+    function hidratarSelectsEspacio() {
+        if (!tplEspacios) return;
+        document.querySelectorAll('.select-espacio-reporte').forEach(sel => {
+            if (sel.dataset.hydrated === '1') return;
+            const currentVal = sel.dataset.currentEspacio || '';
+            sel.innerHTML = tplEspacios.innerHTML;
+            sel.value = currentVal;
+            sel.dataset.prevValue = currentVal;
+            sel.dataset.hydrated = '1';
+        });
+    }
+
     if ($('#tabla-franjas-semestre tbody tr').length > 0 && !$('#tabla-franjas-semestre tbody tr td[colspan]').length) {
-        $('#tabla-franjas-semestre').DataTable({
+        const dt = $('#tabla-franjas-semestre').DataTable({
             language: { url: 'https://cdn.datatables.net/plug-ins/1.13.8/i18n/es-CO.json' },
             pageLength: 25,
             order: [[6, 'asc'], [5, 'asc'], [0, 'asc']]
         });
+        dt.on('draw.dt', hidratarSelectsEspacio);
     }
+    hidratarSelectsEspacio();
+    {% if user.puede_asignar %}
+    $(document).on('change', '.select-espacio-reporte', function() {
+        const box = this.closest('.espacio-inline-box');
+        const btn = box ? box.querySelector('.btn-guardar-espacio') : null;
+        if (btn) {
+            if (this.value !== (this.dataset.prevValue || '')) {
+                btn.classList.remove('btn-outline-success');
+                btn.classList.add('btn-success');
+            } else {
+                btn.classList.remove('btn-success');
+                btn.classList.add('btn-outline-success');
+            }
+        }
+    });
+
+    $(document).on('click', '.btn-guardar-espacio', async function() {
+        const btn = this;
+        const asigId = btn.dataset.asigId;
+        const box = btn.closest('.espacio-inline-box');
+        const sel = box.querySelector('.select-espacio-reporte');
+        const fb = box.querySelector('.espacio-feedback');
+        const espacioId = sel.value;
+
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i>';
+        fb.classList.add('d-none');
+        fb.className = 'espacio-feedback small mt-1 d-none';
+
+        try {
+            const formData = new FormData();
+            formData.append('espacio_id', espacioId);
+            if (csrfInput) formData.append('csrfmiddlewaretoken', csrfInput.value);
+
+            const resp = await fetch(`/reportes/asignar-espacio/${asigId}/`, {
+                method: 'POST',
+                body: formData,
+                headers: { 'X-Requested-With': 'XMLHttpRequest' },
+            });
+            const data = await resp.json();
+
+            if (resp.ok && data.ok) {
+                // Sincronizar todos los selectores que compartan el mismo asigId (ej. cursos fusionados)
+                document.querySelectorAll(`.select-espacio-reporte[data-asig-id="${asigId}"]`).forEach(s => {
+                    s.dataset.currentEspacio = data.espacio_id || '';
+                    s.dataset.prevValue = data.espacio_id || '';
+                    if (s.dataset.hydrated === '1') {
+                        s.value = data.espacio_id || '';
+                    }
+                    const bParent = s.closest('.espacio-inline-box');
+                    const bBtn = bParent ? bParent.querySelector('.btn-guardar-espacio') : null;
+                    if (bBtn) {
+                        bBtn.classList.remove('btn-success');
+                        bBtn.classList.add('btn-outline-success');
+                    }
+                });
+                fb.textContent = '✓ ' + (data.mensaje || 'Guardado');
+                fb.className = 'espacio-feedback small mt-1 text-success fw-semibold';
+                setTimeout(() => fb.classList.add('d-none'), 3500);
+            } else {
+                sel.value = sel.dataset.prevValue || '';
+                btn.classList.remove('btn-success');
+                btn.classList.add('btn-outline-success');
+                fb.textContent = '⚠ ' + (data.error || 'No se pudo asignar el espacio.');
+                fb.className = 'espacio-feedback small mt-1 text-danger fw-semibold';
+            }
+        } catch (err) {
+            sel.value = sel.dataset.prevValue || '';
+            fb.textContent = '⚠ Error de conexión al guardar el espacio.';
+            fb.className = 'espacio-feedback small mt-1 text-danger fw-semibold';
+        } finally {
+            btn.disabled = false;
+            btn.innerHTML = '<i class="fas fa-check"></i>';
+        }
+    });
+    {% endif %}
 });
 </script>
 {% endblock %}

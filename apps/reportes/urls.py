@@ -13,6 +13,7 @@ urlpatterns = [
     path('programa/<int:programa_id>/pdf/', views.descargar_programa_pdf, name='programa_pdf'),
     path('por-semestre/', views.reporte_franjas_semestre, name='franjas_semestre'),
     path('por-semestre/excel/', views.descargar_franjas_semestre_excel, name='franjas_semestre_excel'),
+    path('asignar-espacio/<int:asignacion_id>/', views.asignar_espacio_reporte, name='asignar_espacio'),
     path('horarios-profesores/excel/', views.descargar_horarios_todos_profesores_excel, name='todos_profesores_excel'),
     path('profesores/excel/', views.descargar_consolidado_profesores_excel, name='profesores_excel'),
     path('profesores/pdf/', views.descargar_consolidado_profesores_pdf, name='profesores_pdf'),

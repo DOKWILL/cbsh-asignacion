@@ -2330,6 +2330,86 @@ class AsignacionAcademicaTests(TestCase):
         self.assertEqual(cods_s2, ['11502'])
         self.assertEqual(ws2.cell(row=7, column=5).value, '-')
 
+    def test_asignar_aula_laboratorio_desde_reporte_con_validacion_cruces_y_permisos(self):
+        # Bloque 1 sin salón (Por asignar) y Bloque 2 con aula1 en el mismo horario
+        a_sin_salon = Asignacion.objects.create(
+            materia=self.mat_calc,
+            profesor=self.prof1,
+            espacio=None,
+            area_coordinacion=Asignacion.AREA_EXACTAS,
+            periodo='2027-1',
+            grupo='T01',
+            dia_semana='lunes',
+            hora_inicio=time(8, 0),
+            hora_fin=time(10, 0),
+            activa=True,
+        )
+        Asignacion.objects.create(
+            materia=self.mat_bio,
+            profesor=self.prof2,
+            espacio=self.aula1,
+            area_coordinacion=Asignacion.AREA_NATURALES,
+            periodo='2027-1',
+            grupo='T01',
+            dia_semana='lunes',
+            hora_inicio=time(8, 0),
+            hora_fin=time(10, 0),
+            activa=True,
+        )
+
+        # 1. Coordinador ve los selectores en ambos reportes
+        self.client.force_login(self.coord_exactas)
+        r_sem = self.client.get(reverse('reportes:franjas_semestre') + '?periodo=2027-1')
+        self.assertEqual(r_sem.status_code, 200)
+        self.assertContains(r_sem, 'select-espacio-reporte')
+        self.assertContains(r_sem, f'data-asig-id="{a_sin_salon.pk}"')
+
+        r_pan = self.client.get(reverse('reportes:panel') + '?periodo=2027-1')
+        self.assertEqual(r_pan.status_code, 200)
+        self.assertContains(r_pan, 'select-espacio-reporte')
+
+        # 2. Intentar asignar aula1 ocupada en ese mismo horario -> 409 CRUCE DE ESPACIO
+        r_cruce = self.client.post(reverse('reportes:asignar_espacio', args=[a_sin_salon.pk]), {
+            'espacio_id': str(self.aula1.pk),
+        })
+        self.assertEqual(r_cruce.status_code, 409)
+        d_cruce = r_cruce.json()
+        self.assertFalse(d_cruce['ok'])
+        self.assertIn('CRUCE DE ESPACIO', d_cruce['error'])
+        a_sin_salon.refresh_from_db()
+        self.assertIsNone(a_sin_salon.espacio)
+
+        # 3. Asignar lab1 disponible -> 200 OK y actualiza BD
+        r_ok = self.client.post(reverse('reportes:asignar_espacio', args=[a_sin_salon.pk]), {
+            'espacio_id': str(self.lab1.pk),
+        })
+        self.assertEqual(r_ok.status_code, 200)
+        d_ok = r_ok.json()
+        self.assertTrue(d_ok['ok'])
+        self.assertEqual(d_ok['espacio_id'], str(self.lab1.pk))
+        a_sin_salon.refresh_from_db()
+        self.assertEqual(a_sin_salon.espacio_id, self.lab1.pk)
+
+        # 4. Dejar nuevamente "Por asignar" (espacio_id vacío) -> 200 OK
+        r_clear = self.client.post(reverse('reportes:asignar_espacio', args=[a_sin_salon.pk]), {
+            'espacio_id': '',
+        })
+        self.assertEqual(r_clear.status_code, 200)
+        a_sin_salon.refresh_from_db()
+        self.assertIsNone(a_sin_salon.espacio)
+
+        # 5. Rol sin permiso de asignación (Asistente) recibe 403 y ve solo lectura
+        rol_asist, _ = Rol.objects.get_or_create(nombre=Rol.ASISTENTE, defaults={'descripcion': 'Asistente'})
+        u_asist = Usuario.objects.create_user(username='asist_esp', password='Password123!', rol=rol_asist)
+        self.client.force_login(u_asist)
+        r_forb = self.client.post(reverse('reportes:asignar_espacio', args=[a_sin_salon.pk]), {
+            'espacio_id': str(self.lab1.pk),
+        })
+        self.assertEqual(r_forb.status_code, 403)
+        r_sem_asist = self.client.get(reverse('reportes:franjas_semestre') + '?periodo=2027-1')
+        self.assertEqual(r_sem_asist.status_code, 200)
+        self.assertNotContains(r_sem_asist, 'btn-guardar-espacio')
+
 
 
 

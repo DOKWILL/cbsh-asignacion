@@ -369,17 +369,38 @@
                         <td>{{ a.grupo|default:"-" }}</td>
                         <td><span class="badge {{ a.area_badge_class }}">{{ a.get_area_coordinacion_display }}</span></td>
                         <td><a href="{% url 'asignaciones:horario_docente_detalle' a.profesor_id %}">{{ a.profesor.nombres }}</a></td>
-                        <td>{{ a.espacio_sede_nombre }}</td>
-                        <td>
-                            {% if a.espacio %}
-                                {% if a.espacio.es_laboratorio %}
-                                <span class="badge bg-warning text-dark">Lab</span>
-                                {% else %}
-                                <span class="badge bg-secondary">Aula</span>
-                                {% endif %}
-                                {{ a.espacio.nombre }}
+                        <td data-sede-asig-id="{{ a.pk }}">{{ a.espacio_sede_nombre }}</td>
+                        <td style="min-width:230px;">
+                            {% if user.puede_asignar %}
+                            <div class="espacio-inline-box" data-asig-id="{{ a.pk }}">
+                                <div class="input-group input-group-sm">
+                                    <select class="form-select form-select-sm select-espacio-reporte"
+                                            data-asig-id="{{ a.pk }}"
+                                            data-current-espacio="{{ a.espacio_id|default:'' }}"
+                                            data-prev-value="{{ a.espacio_id|default:'' }}"
+                                            aria-label="Aula o Laboratorio">
+                                        <option value="">-- Por asignar --</option>
+                                        {% if a.espacio_id %}
+                                        <option value="{{ a.espacio_id }}" selected>{{ a.espacio_display }}</option>
+                                        {% endif %}
+                                    </select>
+                                    <button type="button" class="btn btn-outline-success btn-guardar-espacio" data-asig-id="{{ a.pk }}" title="Guardar aula/laboratorio">
+                                        <i class="fas fa-check"></i>
+                                    </button>
+                                </div>
+                                <div class="espacio-feedback small mt-1 d-none"></div>
+                            </div>
                             {% else %}
-                                <span class="badge bg-warning-subtle text-warning-emphasis border border-warning">Por asignar</span>
+                                {% if a.espacio %}
+                                    {% if a.espacio.es_laboratorio %}
+                                    <span class="badge bg-warning text-dark">Lab</span>
+                                    {% else %}
+                                    <span class="badge bg-secondary">Aula</span>
+                                    {% endif %}
+                                    {{ a.espacio.nombre }}
+                                {% else %}
+                                    <span class="badge bg-warning-subtle text-warning-emphasis border border-warning">Por asignar</span>
+                                {% endif %}
                             {% endif %}
                         </td>
                         <td>{{ a.get_dia_semana_display }}</td>
@@ -397,15 +418,114 @@
         </div>
     </div>
 </div>
+
+{% if user.puede_asignar %}
+<template id="tpl-espacios-opciones">
+    <option value="">-- Por asignar (definir después) --</option>
+    {% regroup espacios_activos by sede.nombre as espacios_por_sede %}
+    {% for grupo_sede in espacios_por_sede %}
+    <optgroup label="{{ grupo_sede.grouper }}">
+        {% for esp in grupo_sede.list %}
+        <option value="{{ esp.pk }}">[{{ esp.get_tipo_display }}] {{ esp.nombre }} (Cap. {{ esp.capacidad }})</option>
+        {% endfor %}
+    </optgroup>
+    {% endfor %}
+</template>
+<input type="hidden" id="csrf-token-reporte" value="{{ csrf_token }}">
+{% endif %}
 {% endblock %}
 
 {% block extra_js %}
 <script>
 $(document).ready(function(){
-    $('#tabla-reporte-general').DataTable({
+    const tplEspacios = document.getElementById('tpl-espacios-opciones');
+    const csrfInput = document.getElementById('csrf-token-reporte');
+
+    function hidratarSelectsEspacio() {
+        if (!tplEspacios) return;
+        document.querySelectorAll('.select-espacio-reporte').forEach(sel => {
+            if (sel.dataset.hydrated === '1') return;
+            const currentVal = sel.dataset.currentEspacio || '';
+            sel.innerHTML = tplEspacios.innerHTML;
+            sel.value = currentVal;
+            sel.dataset.prevValue = currentVal;
+            sel.dataset.hydrated = '1';
+        });
+    }
+
+    const dtGeneral = $('#tabla-reporte-general').DataTable({
         language: { url: 'https://cdn.datatables.net/plug-ins/1.13.8/i18n/es-CO.json' },
         pageLength: 20
     });
+    dtGeneral.on('draw.dt', hidratarSelectsEspacio);
+    hidratarSelectsEspacio();
+    {% if user.puede_asignar %}
+    $(document).on('change', '.select-espacio-reporte', function() {
+        const box = this.closest('.espacio-inline-box');
+        const btn = box ? box.querySelector('.btn-guardar-espacio') : null;
+        if (btn) {
+            if (this.value !== (this.dataset.prevValue || '')) {
+                btn.classList.remove('btn-outline-success');
+                btn.classList.add('btn-success');
+            } else {
+                btn.classList.remove('btn-success');
+                btn.classList.add('btn-outline-success');
+            }
+        }
+    });
+
+    $(document).on('click', '.btn-guardar-espacio', async function() {
+        const btn = this;
+        const asigId = btn.dataset.asigId;
+        const box = btn.closest('.espacio-inline-box');
+        const sel = box.querySelector('.select-espacio-reporte');
+        const fb = box.querySelector('.espacio-feedback');
+        const espacioId = sel.value;
+
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i>';
+        fb.classList.add('d-none');
+        fb.className = 'espacio-feedback small mt-1 d-none';
+
+        try {
+            const formData = new FormData();
+            formData.append('espacio_id', espacioId);
+            if (csrfInput) formData.append('csrfmiddlewaretoken', csrfInput.value);
+
+            const resp = await fetch(`/reportes/asignar-espacio/${asigId}/`, {
+                method: 'POST',
+                body: formData,
+                headers: { 'X-Requested-With': 'XMLHttpRequest' },
+            });
+            const data = await resp.json();
+
+            if (resp.ok && data.ok) {
+                sel.dataset.currentEspacio = data.espacio_id || '';
+                sel.dataset.prevValue = data.espacio_id || '';
+                btn.classList.remove('btn-success');
+                btn.classList.add('btn-outline-success');
+                const sedeTd = document.querySelector(`td[data-sede-asig-id="${asigId}"]`);
+                if (sedeTd) sedeTd.textContent = data.sede_nombre || '-';
+                fb.textContent = '✓ ' + (data.mensaje || 'Guardado');
+                fb.className = 'espacio-feedback small mt-1 text-success fw-semibold';
+                setTimeout(() => fb.classList.add('d-none'), 3500);
+            } else {
+                sel.value = sel.dataset.prevValue || '';
+                btn.classList.remove('btn-success');
+                btn.classList.add('btn-outline-success');
+                fb.textContent = '⚠ ' + (data.error || 'No se pudo asignar el espacio.');
+                fb.className = 'espacio-feedback small mt-1 text-danger fw-semibold';
+            }
+        } catch (err) {
+            sel.value = sel.dataset.prevValue || '';
+            fb.textContent = '⚠ Error de conexión al guardar el espacio.';
+            fb.className = 'espacio-feedback small mt-1 text-danger fw-semibold';
+        } finally {
+            btn.disabled = false;
+            btn.innerHTML = '<i class="fas fa-check"></i>';
+        }
+    });
+    {% endif %}
 
     function irAReporteProfesor(tipo) {
         const profId = document.getElementById('select-prof-reporte').value;

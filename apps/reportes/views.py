@@ -9,7 +9,8 @@ Permite:
 import io
 from django.db.models import Q
 from django.shortcuts import render, get_object_or_404
-from django.http import HttpResponse
+from django.http import HttpResponse, JsonResponse
+from django.views.decorators.http import require_POST
 
 from apps.asignaciones.models import Asignacion
 from apps.asignaciones.jornadas import JORNADA_FILTER_CHOICES, JORNADAS_BY_CODE
@@ -117,6 +118,7 @@ def panel_reportes(request):
     profesores = Profesor.objects.filter(activo=True).order_by('nombres')
     programas = Programa.objects.filter(activo=True).order_by('nombre')
     sedes = Sede.objects.filter(activa=True).order_by('nombre')
+    espacios_activos = EspacioFisico.objects.filter(activo=True).select_related('sede').order_by('sede__nombre', 'tipo', 'nombre')
     semestres_db = set(Materia.objects.values_list('semestre', flat=True).distinct())
     semestres = sorted(semestres_db | set(range(1, 11)))
 
@@ -132,6 +134,7 @@ def panel_reportes(request):
         'programas': programas,
         'profesores_areas': Profesor.AREA_CHOICES,
         'sedes': sedes,
+        'espacios_activos': espacios_activos,
         'areas': Asignacion.AREA_CHOICES,
         'tipos_espacio': EspacioFisico.TIPO_CHOICES,
         'dias': Asignacion.DIA_CHOICES,
@@ -498,6 +501,9 @@ def _datos_franjas_por_semestre(request):
                 a.get_dia_semana_display(),
                 a.hora_inicio,
                 a.hora_fin,
+                a.pk,
+                a.espacio_id,
+                a.espacio_display,
             ))
             if a.profesor.nombres not in entry['profesores']:
                 entry['profesores'].append(a.profesor.nombres)
@@ -516,11 +522,22 @@ def _datos_franjas_por_semestre(request):
         bloques_ord = sorted(entry['bloques'], key=lambda b: (b[0], b[2], b[3]))
         horarios_txt = []
         vistos_h = set()
-        for _, dia_lbl, hi, hf in bloques_ord:
+        bloques_detalle = []
+        vistos_asig = set()
+        for _, dia_lbl, hi, hf, asig_id, esp_id, esp_disp in bloques_ord:
             txt = f"{dia_lbl} {hi.strftime('%H:%M')} - {hf.strftime('%H:%M')}"
             if txt not in vistos_h:
                 horarios_txt.append(txt)
                 vistos_h.add(txt)
+            if asig_id not in vistos_asig:
+                vistos_asig.add(asig_id)
+                bloques_detalle.append({
+                    'asig_id': asig_id,
+                    'horario_corto': f"{dia_lbl[:3]} {hi.strftime('%H:%M')}-{hf.strftime('%H:%M')}",
+                    'horario_full': txt,
+                    'espacio_id': esp_id,
+                    'espacio_display': esp_disp,
+                })
 
         fusionados_lista = entry['fusionados']
         es_fusionado = len(fusionados_lista) > 0
@@ -532,6 +549,7 @@ def _datos_franjas_por_semestre(request):
             'grupo': entry['grupo'],
             'horario': ' | '.join(horarios_txt),
             'horarios_lista': horarios_txt,
+            'bloques_detalle': bloques_detalle,
             'es_fusionado': es_fusionado,
             'fusionados_lista': fusionados_lista,
             'fusionados_texto': fusionados_texto,
@@ -564,6 +582,7 @@ def reporte_franjas_semestre(request):
     periodos = list(Asignacion.objects.values_list('periodo', flat=True).distinct().order_by('-periodo'))
     mallas = list(Materia.objects.exclude(tipo_malla='').values_list('tipo_malla', flat=True).distinct().order_by('tipo_malla'))
     programas = Programa.objects.filter(activo=True).order_by('nombre')
+    espacios_activos = EspacioFisico.objects.filter(activo=True).select_related('sede').order_by('sede__nombre', 'tipo', 'nombre')
     semestres_db = set(Materia.objects.values_list('semestre', flat=True).distinct())
     semestres = sorted(semestres_db | set(range(1, 11)))
 
@@ -575,8 +594,70 @@ def reporte_franjas_semestre(request):
         'periodos': periodos,
         'mallas': mallas,
         'programas': programas,
+        'espacios_activos': espacios_activos,
         'semestres': semestres,
         'areas': Asignacion.AREA_CHOICES,
+    })
+
+
+@require_POST
+def asignar_espacio_reporte(request, asignacion_id):
+    """
+    Endpoint AJAX para asignar o cambiar el Aula / Laboratorio directamente desde
+    el Reporte por Semestre o el Reporte General, con validación global de cruces de espacio.
+    Solo permitido para Administrador y Coordinadores (user.puede_asignar).
+    """
+    if not request.user.is_authenticated or request.user.bloqueado:
+        return JsonResponse({'ok': False, 'error': 'Debe iniciar sesión para realizar esta acción.'}, status=401)
+    if not request.user.puede_asignar:
+        return JsonResponse({'ok': False, 'error': 'No tiene permisos para asignar aulas o laboratorios.'}, status=403)
+
+    asignacion = get_object_or_404(
+        Asignacion.objects.select_related('materia', 'profesor', 'espacio', 'espacio__sede'),
+        pk=asignacion_id,
+    )
+
+    espacio_id_raw = (request.POST.get('espacio_id') or '').strip()
+    espacio_obj = None
+    if espacio_id_raw:
+        if not espacio_id_raw.isdigit():
+            return JsonResponse({'ok': False, 'error': 'Identificador de aula/laboratorio inválido.'}, status=400)
+        espacio_obj = EspacioFisico.objects.select_related('sede').filter(pk=int(espacio_id_raw), activo=True).first()
+        if not espacio_obj:
+            return JsonResponse({'ok': False, 'error': 'El aula o laboratorio seleccionado no existe o está inactivo.'}, status=404)
+
+        if asignacion.activa:
+            cruces = Asignacion.buscar_cruces_globales(
+                profesor_id=None,
+                espacio_id=espacio_obj.pk,
+                dia_semana=asignacion.dia_semana,
+                hora_inicio=asignacion.hora_inicio,
+                hora_fin=asignacion.hora_fin,
+                periodo=asignacion.periodo,
+                exclude_pk=asignacion.pk,
+            )
+            if cruces['cruces_espacio']:
+                c = cruces['cruces_espacio'][0]
+                return JsonResponse({
+                    'ok': False,
+                    'error': (
+                        f'CRUCE DE ESPACIO: "{espacio_obj.nombre}" ya está ocupado el '
+                        f'{c.get_dia_semana_display()} de {c.hora_inicio.strftime("%H:%M")} a {c.hora_fin.strftime("%H:%M")} '
+                        f'por {c.profesor.nombres} — {c.materia.codigo} {c.materia.nombre} ({c.get_area_coordinacion_display()}).'
+                    ),
+                }, status=409)
+
+    asignacion.espacio = espacio_obj
+    asignacion.actualizado_por = request.user
+    asignacion.save(update_fields=['espacio', 'actualizado_por', 'fecha_actualizacion'])
+
+    return JsonResponse({
+        'ok': True,
+        'asignacion_id': asignacion.pk,
+        'espacio_id': str(espacio_obj.pk) if espacio_obj else '',
+        'espacio_display': asignacion.espacio_display,
+        'sede_nombre': asignacion.espacio_sede_nombre,
+        'mensaje': f'Espacio actualizado a {asignacion.espacio_display}.',
     })
 
 
