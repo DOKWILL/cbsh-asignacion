@@ -48,15 +48,16 @@ def _periodos_disponibles(periodo_actual):
     return sorted(p for p in periodos if p)
 
 
-def construir_datos_profesor(profesor, periodo):
+def construir_datos_profesor(profesor, periodo, coordinacion=''):
     """Construye la estructura completa de cursos, horas aula y funciones adicionales de un profesor."""
-    asigs = list(
-        Asignacion.objects.filter(
-            profesor=profesor,
-            periodo=periodo,
-            activa=True,
-        ).select_related('materia', 'materia__programa', 'espacio', 'espacio__sede', 'proyeccion')
-    )
+    asigs_qs = Asignacion.objects.filter(
+        profesor=profesor,
+        periodo=periodo,
+        activa=True,
+    ).select_related('materia', 'materia__programa', 'espacio', 'espacio__sede', 'proyeccion')
+    if coordinacion:
+        asigs_qs = asigs_qs.filter(area_coordinacion=coordinacion)
+    asigs = list(asigs_qs)
     asigs.sort(key=lambda a: (DIA_ORDEN_IDX.get(a.dia_semana, 99), a.hora_inicio))
 
     cursos = []
@@ -112,11 +113,17 @@ def construir_datos_profesor(profesor, periodo):
     }
 
 
-def construir_datos_generales(periodo, area=''):
+def construir_datos_generales(periodo, area='', coordinacion=''):
     """Construye el consolidado de todos los profesores activos con totales generales."""
     profesores_qs = Profesor.objects.filter(activo=True).order_by('nombres')
     if area:
         profesores_qs = profesores_qs.filter(area=area)
+    if coordinacion:
+        profesores_qs = profesores_qs.filter(
+            asignaciones__periodo=periodo,
+            asignaciones__activa=True,
+            asignaciones__area_coordinacion=coordinacion,
+        ).distinct()
 
     resumen = []
     tot_horas_aula = Decimal('0.00')
@@ -125,7 +132,7 @@ def construir_datos_generales(periodo, area=''):
     tot_cursos = 0
 
     for prof in profesores_qs:
-        info = construir_datos_profesor(prof, periodo)
+        info = construir_datos_profesor(prof, periodo, coordinacion=coordinacion)
         resumen.append(info)
         tot_horas_aula += info['horas_clase']
         tot_horas_otras += info['horas_otras']
@@ -148,8 +155,9 @@ def lista_profesores(request):
     """Listado principal de Funciones Adicionales por profesor."""
     periodo = _resolver_periodo(request)
     area = request.GET.get('area', '').strip()
+    coordinacion = request.GET.get('coordinacion', '').strip()
 
-    resumen, totales = construir_datos_generales(periodo, area=area)
+    resumen, totales = construir_datos_generales(periodo, area=area, coordinacion=coordinacion)
     periodos = _periodos_disponibles(periodo)
 
     return render(request, 'funciones_adicionales/lista.html', {
@@ -158,7 +166,9 @@ def lista_profesores(request):
         'periodo': periodo,
         'periodos': sorted(periodos, reverse=True),
         'area_filtro': area,
+        'coordinacion_filtro': coordinacion,
         'areas': Profesor.AREA_CHOICES,
+        'coordinaciones': Asignacion.AREA_CHOICES,
         'max_horas': MAX_HORAS_SEMANALES,
     })
 
@@ -260,7 +270,8 @@ def reporte_general(request):
     """Vista previa del reporte general de Funciones Adicionales de todos los profesores."""
     periodo = _resolver_periodo(request)
     area = request.GET.get('area', '').strip()
-    resumen, totales = construir_datos_generales(periodo, area=area)
+    coordinacion = request.GET.get('coordinacion', '').strip()
+    resumen, totales = construir_datos_generales(periodo, area=area, coordinacion=coordinacion)
     periodos = _periodos_disponibles(periodo)
 
     return render(request, 'funciones_adicionales/reporte_general.html', {
@@ -269,7 +280,9 @@ def reporte_general(request):
         'periodo': periodo,
         'periodos': sorted(periodos, reverse=True),
         'area_filtro': area,
+        'coordinacion_filtro': coordinacion,
         'areas': Profesor.AREA_CHOICES,
+        'coordinaciones': Asignacion.AREA_CHOICES,
     })
 
 
@@ -278,13 +291,16 @@ def reporte_profesor(request, profesor_id):
     """Vista previa del reporte individual de Funciones Adicionales de un profesor."""
     profesor = get_object_or_404(Profesor, pk=profesor_id)
     periodo = _resolver_periodo(request)
-    info = construir_datos_profesor(profesor, periodo)
+    coordinacion = request.GET.get('coordinacion', '').strip()
+    info = construir_datos_profesor(profesor, periodo, coordinacion=coordinacion)
     periodos = _periodos_disponibles(periodo)
 
     return render(request, 'funciones_adicionales/reporte_profesor.html', {
         'info': info,
         'profesor': profesor,
         'periodo': periodo,
+        'coordinacion_filtro': coordinacion,
+        'coordinaciones': Asignacion.AREA_CHOICES,
         'periodos': sorted(periodos, reverse=True),
     })
 
@@ -293,8 +309,11 @@ def reporte_profesor(request, profesor_id):
 def descargar_general_excel(request):
     periodo = _resolver_periodo(request)
     area = request.GET.get('area', '').strip()
-    resumen, totales = construir_datos_generales(periodo, area=area)
+    coordinacion = request.GET.get('coordinacion', '').strip()
+    resumen, totales = construir_datos_generales(periodo, area=area, coordinacion=coordinacion)
     filtros_txt = f"Periodo: {periodo}"
+    if coordinacion:
+        filtros_txt += f" | Coordinación: {dict(Asignacion.AREA_CHOICES).get(coordinacion, coordinacion)}"
     if area:
         filtros_txt += f" | Área: {dict(Profesor.AREA_CHOICES).get(area, area)}"
 
@@ -302,11 +321,12 @@ def descargar_general_excel(request):
     generar_excel_funciones_general(resumen, totales, periodo_texto=periodo, filtros_texto=filtros_txt, buffer=buffer)
     content = buffer.getvalue()
 
+    sufijo_coord = f"_{coordinacion}" if coordinacion else ""
     response = HttpResponse(
         content,
         content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
     )
-    response['Content-Disposition'] = f'attachment; filename="Funciones_Adicionales_General_{periodo}.xlsx"'
+    response['Content-Disposition'] = f'attachment; filename="Funciones_Adicionales_General_{periodo}{sufijo_coord}.xlsx"'
     response['Content-Length'] = len(content)
     return response
 
@@ -315,8 +335,11 @@ def descargar_general_excel(request):
 def descargar_general_pdf(request):
     periodo = _resolver_periodo(request)
     area = request.GET.get('area', '').strip()
-    resumen, totales = construir_datos_generales(periodo, area=area)
+    coordinacion = request.GET.get('coordinacion', '').strip()
+    resumen, totales = construir_datos_generales(periodo, area=area, coordinacion=coordinacion)
     filtros_txt = f"Periodo: {periodo}"
+    if coordinacion:
+        filtros_txt += f" | Coordinación: {dict(Asignacion.AREA_CHOICES).get(coordinacion, coordinacion)}"
     if area:
         filtros_txt += f" | Área: {dict(Profesor.AREA_CHOICES).get(area, area)}"
 
@@ -324,8 +347,9 @@ def descargar_general_pdf(request):
     generar_pdf_funciones_general(resumen, totales, periodo_texto=periodo, filtros_texto=filtros_txt, buffer=buffer)
     content = buffer.getvalue()
 
+    sufijo_coord = f"_{coordinacion}" if coordinacion else ""
     response = HttpResponse(content, content_type='application/pdf')
-    response['Content-Disposition'] = f'attachment; filename="Funciones_Adicionales_General_{periodo}.pdf"'
+    response['Content-Disposition'] = f'attachment; filename="Funciones_Adicionales_General_{periodo}{sufijo_coord}.pdf"'
     response['Content-Length'] = len(content)
     return response
 
@@ -334,7 +358,8 @@ def descargar_general_pdf(request):
 def descargar_profesor_excel(request, profesor_id):
     profesor = get_object_or_404(Profesor, pk=profesor_id)
     periodo = _resolver_periodo(request)
-    info = construir_datos_profesor(profesor, periodo)
+    coordinacion = request.GET.get('coordinacion', '').strip()
+    info = construir_datos_profesor(profesor, periodo, coordinacion=coordinacion)
 
     buffer = io.BytesIO()
     generar_excel_funciones_profesor(info, buffer=buffer)
@@ -354,7 +379,8 @@ def descargar_profesor_excel(request, profesor_id):
 def descargar_profesor_pdf(request, profesor_id):
     profesor = get_object_or_404(Profesor, pk=profesor_id)
     periodo = _resolver_periodo(request)
-    info = construir_datos_profesor(profesor, periodo)
+    coordinacion = request.GET.get('coordinacion', '').strip()
+    info = construir_datos_profesor(profesor, periodo, coordinacion=coordinacion)
 
     buffer = io.BytesIO()
     generar_pdf_funciones_profesor(info, buffer=buffer)

@@ -83,21 +83,48 @@
 
 <!-- Sección: Reportes de Funciones Adicionales (Individual y General) -->
 <div class="card mb-4 border-warning">
-    <div class="card-header bg-light fw-bold d-flex justify-content-between align-items-center flex-wrap gap-2">
-        <span><i class="fas fa-tasks text-warning me-2"></i> Reporte de Funciones Adicionales (Horas Aula y Otras Actividades)</span>
-        <div class="d-flex flex-wrap gap-2">
-            <a href="{% url 'funciones_adicionales:reporte_general' %}" class="btn btn-sm btn-outline-primary">
-                <i class="fas fa-eye me-1"></i> Ver General
-            </a>
-            <a href="{% url 'funciones_adicionales:general_excel' %}" class="btn btn-sm btn-success">
-                <i class="fas fa-file-excel me-1"></i> General Excel
-            </a>
-            <a href="{% url 'funciones_adicionales:general_pdf' %}" class="btn btn-sm btn-danger">
-                <i class="fas fa-file-pdf me-1"></i> General PDF
-            </a>
-        </div>
+    <div class="card-header bg-light fw-bold">
+        <i class="fas fa-tasks text-warning me-2"></i> Reporte de Funciones Adicionales (Horas Aula y Otras Actividades)
     </div>
     <div class="card-body">
+        <form method="get" action="{% url 'funciones_adicionales:reporte_general' %}" class="row g-2 align-items-end pb-3 mb-3 border-bottom">
+            <div class="col-md-3">
+                <label class="form-label small fw-semibold mb-1">Reporte General — Coordinación</label>
+                <select name="coordinacion" class="form-select">
+                    <option value="">Todas las coordinaciones</option>
+                    {% for val, lbl in areas %}
+                    <option value="{{ val }}">{{ lbl }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label small fw-semibold mb-1">Área del Profesor (opcional)</label>
+                <select name="area" class="form-select">
+                    <option value="">Todas las áreas</option>
+                    {% for val, lbl in profesores_areas %}
+                    <option value="{{ val }}">{{ lbl }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small fw-semibold mb-1">Periodo</label>
+                <select name="periodo" class="form-select">
+                    <option value="">Periodo activo</option>
+                    {% for per in periodos %}<option value="{{ per }}">{{ per }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-md-4 d-flex gap-2">
+                <button type="submit" class="btn btn-outline-primary flex-grow-1">
+                    <i class="fas fa-eye me-1"></i> Ver General
+                </button>
+                <button type="submit" formaction="{% url 'funciones_adicionales:general_excel' %}" class="btn btn-success">
+                    <i class="fas fa-file-excel me-1"></i> Excel
+                </button>
+                <button type="submit" formaction="{% url 'funciones_adicionales:general_pdf' %}" class="btn btn-danger">
+                    <i class="fas fa-file-pdf me-1"></i> PDF
+                </button>
+            </div>
+        </form>
         <div class="row g-2 align-items-end">
             <div class="col-md-5">
                 <label class="form-label small fw-semibold mb-1">Descargar o Ver Reporte Individual por Profesor</label>

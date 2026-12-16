@@ -2410,6 +2410,65 @@ class AsignacionAcademicaTests(TestCase):
         self.assertEqual(r_sem_asist.status_code, 200)
         self.assertNotContains(r_sem_asist, 'btn-guardar-espacio')
 
+    def test_reporte_funciones_adicionales_filtro_por_coordinacion(self):
+        from openpyxl import load_workbook
+
+        # prof1 tiene curso en Ciencias Exactas; prof2 tiene curso en Ciencias Naturales
+        Asignacion.objects.create(
+            materia=self.mat_calc,
+            profesor=self.prof1,
+            espacio=self.aula1,
+            area_coordinacion=Asignacion.AREA_EXACTAS,
+            periodo='2027-1',
+            grupo='T01',
+            dia_semana='lunes',
+            hora_inicio=time(8, 0),
+            hora_fin=time(10, 0),
+            activa=True,
+        )
+        Asignacion.objects.create(
+            materia=self.mat_bio,
+            profesor=self.prof2,
+            espacio=self.lab1,
+            area_coordinacion=Asignacion.AREA_NATURALES,
+            periodo='2027-1',
+            grupo='T01',
+            dia_semana='martes',
+            hora_inicio=time(10, 0),
+            hora_fin=time(12, 0),
+            activa=True,
+        )
+
+        self.client.force_login(self.coord_exactas)
+
+        # Reporte general filtrado por Ciencias Exactas -> incluye prof1 y excluye prof2
+        r_ex = self.client.get(reverse('funciones_adicionales:reporte_general') + '?periodo=2027-1&coordinacion=ciencias_exactas')
+        self.assertEqual(r_ex.status_code, 200)
+        self.assertContains(r_ex, self.prof1.nombres)
+        self.assertNotContains(r_ex, self.prof2.nombres)
+
+        # Reporte general filtrado por Ciencias Naturales -> incluye prof2 y excluye prof1
+        r_nat = self.client.get(reverse('funciones_adicionales:reporte_general') + '?periodo=2027-1&coordinacion=ciencias_naturales')
+        self.assertEqual(r_nat.status_code, 200)
+        self.assertContains(r_nat, self.prof2.nombres)
+        self.assertNotContains(r_nat, self.prof1.nombres)
+
+        # Excel y PDF filtrados por coordinación incluyen la coordinación en el nombre y filtros
+        r_xls = self.client.get(reverse('funciones_adicionales:general_excel') + '?periodo=2027-1&coordinacion=ciencias_exactas')
+        self.assertEqual(r_xls.status_code, 200)
+        self.assertIn('ciencias_exactas.xlsx', r_xls['Content-Disposition'])
+        wb = load_workbook(io.BytesIO(r_xls.content))
+        texto_hoja = ' '.join(
+            str(cell.value) for row in wb.active.iter_rows() for cell in row if cell.value is not None
+        )
+        self.assertIn('Coordinación: Ciencias Exactas', texto_hoja)
+        self.assertIn(self.prof1.nombres, texto_hoja)
+        self.assertNotIn(self.prof2.nombres, texto_hoja)
+
+        r_pdf = self.client.get(reverse('funciones_adicionales:general_pdf') + '?periodo=2027-1&coordinacion=ciencias_exactas')
+        self.assertEqual(r_pdf.status_code, 200)
+        self.assertIn('ciencias_exactas.pdf', r_pdf['Content-Disposition'])
+
 
 
 

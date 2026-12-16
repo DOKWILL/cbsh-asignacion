@@ -15,16 +15,22 @@
                 <option value="{{ per }}" {% if periodo == per %}selected{% endif %}>{{ per }}</option>
                 {% endfor %}
             </select>
+            <select name="coordinacion" class="form-select form-select-sm" style="width:auto;" onchange="this.form.submit()">
+                <option value="">Todas las coordinaciones</option>
+                {% for val, lbl in coordinaciones %}
+                <option value="{{ val }}" {% if coordinacion_filtro == val %}selected{% endif %}>{{ lbl }}</option>
+                {% endfor %}
+            </select>
         </form>
         {% if user.puede_editar_funciones_adicionales %}
         <a href="{% url 'funciones_adicionales:gestionar_profesor' profesor.pk %}?periodo={{ periodo|urlencode }}" class="btn btn-primary btn-sm">
             <i class="fas fa-edit me-1"></i> Editar
         </a>
         {% endif %}
-        <a href="{% url 'funciones_adicionales:profesor_excel' profesor.pk %}?periodo={{ periodo|urlencode }}" class="btn btn-success btn-sm">
+        <a href="{% url 'funciones_adicionales:profesor_excel' profesor.pk %}?periodo={{ periodo|urlencode }}{% if coordinacion_filtro %}&coordinacion={{ coordinacion_filtro|urlencode }}{% endif %}" class="btn btn-success btn-sm">
             <i class="fas fa-file-excel me-1"></i> Descargar Excel
         </a>
-        <a href="{% url 'funciones_adicionales:profesor_pdf' profesor.pk %}?periodo={{ periodo|urlencode }}" class="btn btn-danger btn-sm">
+        <a href="{% url 'funciones_adicionales:profesor_pdf' profesor.pk %}?periodo={{ periodo|urlencode }}{% if coordinacion_filtro %}&coordinacion={{ coordinacion_filtro|urlencode }}{% endif %}" class="btn btn-danger btn-sm">
             <i class="fas fa-file-pdf me-1"></i> Descargar PDF
         </a>
         <a href="{% url 'funciones_adicionales:lista' %}?periodo={{ periodo|urlencode }}" class="btn btn-outline-secondary btn-sm">
