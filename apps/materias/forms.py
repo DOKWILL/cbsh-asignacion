@@ -46,3 +46,29 @@ class MateriaForm(forms.ModelForm):
 
     def clean_codigo(self):
         return self.cleaned_data['codigo'].strip().upper()
+
+    def clean_tipo_malla(self):
+        return (self.cleaned_data.get('tipo_malla') or '').strip()
+
+    def clean(self):
+        cleaned_data = super().clean()
+        codigo = cleaned_data.get('codigo')
+        programa = cleaned_data.get('programa')
+        tipo_malla = cleaned_data.get('tipo_malla') or ''
+
+        if codigo and programa:
+            qs = Materia.objects.filter(
+                codigo__iexact=codigo,
+                programa=programa,
+                tipo_malla__iexact=tipo_malla,
+            )
+            if self.instance and self.instance.pk:
+                qs = qs.exclude(pk=self.instance.pk)
+            if qs.exists():
+                malla_txt = tipo_malla or 'sin malla especificada'
+                raise forms.ValidationError(
+                    f'Ya existe el curso con código "{codigo}" para el programa "{programa.nombre}" '
+                    f'({malla_txt}). Para registrar un curso transversal con el mismo código, '
+                    f'seleccione un programa diferente o una malla diferente.'
+                )
+        return cleaned_data

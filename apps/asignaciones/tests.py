@@ -2091,6 +2091,126 @@ class AsignacionAcademicaTests(TestCase):
             resp = self.client.get(url)
             self.assertEqual(resp.status_code, 302, f'Rol Funciones Adicionales NO debería acceder a {url}')
 
+    def test_cursos_transversales_mismo_codigo_diferente_programa_y_malla(self):
+        self.client.force_login(self.admin)
+        url_mat_crear = reverse('materias:crear')
+
+        # 1. Crear curso transversal 11144 para Ingeniería de Sistemas (Malla 22)
+        r1 = self.client.post(url_mat_crear, {
+            'codigo': '11144',
+            'nombre': 'PENSAMIENTO LOGICO Y MATEMATICO',
+            'programa': self.prog_isi.pk,
+            'tipo_malla': 'Malla 22, 9 semestres',
+            'semestre': 1,
+            'creditos': 3,
+            'activo': True,
+        })
+        self.assertEqual(r1.status_code, 302)
+
+        # 2. Crear MISMO código 11144 para Medicina (Malla 14) -> PERMITIDO (diferente programa y malla)
+        r2 = self.client.post(url_mat_crear, {
+            'codigo': '11144',
+            'nombre': 'PENSAMIENTO LOGICO Y MATEMATICO',
+            'programa': self.prog_med.pk,
+            'tipo_malla': 'Malla 14, 10 semestres',
+            'semestre': 1,
+            'creditos': 3,
+            'activo': True,
+        })
+        self.assertEqual(r2.status_code, 302)
+
+        # 3. Crear MISMO código 11144 para Ingeniería de Sistemas con OTRA malla (Malla 14) -> PERMITIDO
+        r3 = self.client.post(url_mat_crear, {
+            'codigo': '11144',
+            'nombre': 'PENSAMIENTO LOGICO Y MATEMATICO',
+            'programa': self.prog_isi.pk,
+            'tipo_malla': 'Malla 14, 10 semestres',
+            'semestre': 1,
+            'creditos': 3,
+            'activo': True,
+        })
+        self.assertEqual(r3.status_code, 302)
+        self.assertEqual(Materia.objects.filter(codigo='11144').count(), 3)
+
+        # 4. Intentar duplicar exactamente (11144 + Medicina + Malla 14) -> BLOQUEADO
+        r_dup = self.client.post(url_mat_crear, {
+            'codigo': '11144',
+            'nombre': 'PENSAMIENTO LOGICO Y MATEMATICO',
+            'programa': self.prog_med.pk,
+            'tipo_malla': 'Malla 14, 10 semestres',
+            'semestre': 1,
+            'creditos': 3,
+            'activo': True,
+        })
+        self.assertEqual(r_dup.status_code, 200)
+        self.assertContains(r_dup, 'Ya existe el curso con código')
+        self.assertEqual(Materia.objects.filter(codigo='11144').count(), 3)
+
+        # 5. Importación masiva desde Excel con el MISMO código 11199 en dos programas diferentes crea ambos registros
+        wb = Workbook()
+        ws = wb.active
+        ws.append(['Nombre del programa', 'Tipo de malla', 'Semestre', 'codigo_curso', 'Curso', 'Creditos'])
+        ws.append(['Ingeniería de Sistemas', 'Malla 22, 9 semestres', 1, '11199', 'CATEDRA TRANSVERSAL', 2])
+        ws.append(['Medicina', 'Malla 14, 10 semestres', 1, '11199', 'CATEDRA TRANSVERSAL', 2])
+        buf = io.BytesIO()
+        wb.save(buf)
+        buf.seek(0)
+        r_imp = self.client.post(reverse('materias:importar'), {
+            'archivo_excel': SimpleUploadedFile(
+                'transversales.xlsx',
+                buf.getvalue(),
+                content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            )
+        })
+        self.assertEqual(r_imp.status_code, 200)
+        self.assertEqual(Materia.objects.filter(codigo='11199').count(), 2)
+
+        # 6. Asignar el curso transversal 11144 en cada programa diferenciando por grupo T01 y T02
+        m_isi = Materia.objects.get(codigo='11144', programa=self.prog_isi, tipo_malla='Malla 22, 9 semestres')
+        m_med = Materia.objects.get(codigo='11144', programa=self.prog_med, tipo_malla='Malla 14, 10 semestres')
+
+        # El dropdown de Nueva Asignación muestra Programa y Malla para distinguirlos
+        r_form = self.client.get(reverse('asignaciones:crear'))
+        self.assertContains(r_form, '11144 - PENSAMIENTO LOGICO Y MATEMATICO — Ingeniería de Sistemas | Malla 22, 9 semestres')
+        self.assertContains(r_form, '11144 - PENSAMIENTO LOGICO Y MATEMATICO — Medicina | Malla 14, 10 semestres')
+
+        r_a1 = self.client.post(reverse('asignaciones:crear'), {
+            'materia': m_isi.pk,
+            'grupo': 'T01',
+            'profesor': self.prof1.pk,
+            'espacio': self.aula1.pk,
+            'area_coordinacion': Asignacion.AREA_EXACTAS,
+            'periodo': '2027-1',
+            'dia_semana': 'lunes',
+            'hora_inicio': '08:00',
+            'hora_fin': '10:00',
+            'activa': True,
+        })
+        self.assertEqual(r_a1.status_code, 302)
+
+        r_a2 = self.client.post(reverse('asignaciones:crear'), {
+            'materia': m_med.pk,
+            'grupo': 'T02',
+            'profesor': self.prof2.pk,
+            'espacio': self.lab1.pk,
+            'area_coordinacion': Asignacion.AREA_EXACTAS,
+            'periodo': '2027-1',
+            'dia_semana': 'martes',
+            'hora_inicio': '10:00',
+            'hora_fin': '12:00',
+            'activa': True,
+        })
+        self.assertEqual(r_a2.status_code, 302)
+
+        # Cada programa muestra únicamente su grupo correspondiente en Horario por Programa
+        r_h_isi = self.client.get(reverse('asignaciones:horario_programa_detalle', args=[self.prog_isi.pk]) + '?periodo=2027-1')
+        self.assertContains(r_h_isi, 'T01')
+        self.assertNotContains(r_h_isi, 'Grp T02')
+
+        r_h_med = self.client.get(reverse('asignaciones:horario_programa_detalle', args=[self.prog_med.pk]) + '?periodo=2027-1')
+        self.assertContains(r_h_med, 'T02')
+        self.assertNotContains(r_h_med, 'Grp T01')
+
 
 
 

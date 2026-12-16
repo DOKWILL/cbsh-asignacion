@@ -14,10 +14,16 @@
 <div class="card">
     <div class="card-body">
         <form method="post" novalidate>{% csrf_token %}
+            {% if form.non_field_errors %}
+            <div class="alert alert-danger py-2 small">
+                {% for err in form.non_field_errors %}<div><i class="fas fa-exclamation-triangle me-1"></i>{{ err }}</div>{% endfor %}
+            </div>
+            {% endif %}
             <div class="row g-3">
                 <div class="col-md-3">
                     <label class="form-label">{{ form.codigo.label }}</label>
                     {{ form.codigo }}
+                    <div class="form-text">Cursos transversales pueden repetir código si cambia el programa o la malla.</div>
                     {% if form.codigo.errors %}<div class="text-danger small">{{ form.codigo.errors.0 }}</div>{% endif %}
                 </div>
                 <div class="col-md-6">

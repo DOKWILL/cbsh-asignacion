@@ -178,25 +178,31 @@ def importar_cursos_desde_excel(archivo, programa_default=None):
         semestre = _extraer_entero(get_val(row, 'semestre'), default=1, minimo=1, maximo=10)
         creditos = _extraer_entero(get_val(row, 'creditos'), default=3, minimo=1, maximo=12)
 
-        defaults = {
-            'nombre': nombre,
-            'semestre': semestre,
-            'creditos': creditos,
-            'activo': True,
-        }
-        if tipo_malla:
-            defaults['tipo_malla'] = tipo_malla
-        if programa is not None:
-            defaults['programa'] = programa
-
-        _, created = Materia.objects.update_or_create(
-            codigo=codigo,
-            defaults=defaults,
-        )
-        if created:
-            creados += 1
-        else:
+        existente = Materia.objects.filter(
+            codigo__iexact=codigo,
+            programa=programa,
+            tipo_malla__iexact=tipo_malla,
+        ).first()
+        if existente:
+            existente.nombre = nombre
+            existente.semestre = semestre
+            existente.creditos = creditos
+            existente.activo = True
+            if tipo_malla:
+                existente.tipo_malla = tipo_malla
+            existente.save()
             actualizados += 1
+        else:
+            Materia.objects.create(
+                codigo=codigo,
+                nombre=nombre,
+                programa=programa,
+                tipo_malla=tipo_malla,
+                semestre=semestre,
+                creditos=creditos,
+                activo=True,
+            )
+            creados += 1
 
     wb.close()
     return {

@@ -19,7 +19,7 @@ class AsignacionForm(forms.ModelForm):
         widgets = {
             'materia': forms.Select(attrs={'class': 'form-select', 'id': 'asig-materia'}),
             'materias_fusionadas': forms.SelectMultiple(attrs={'class': 'form-select d-none', 'id': 'asig-materias-fusionadas'}),
-            'grupo': forms.TextInput(attrs={'class': 'form-control', 'id': 'asig-grupo', 'placeholder': 'Ej: G01, L01'}),
+            'grupo': forms.TextInput(attrs={'class': 'form-control', 'id': 'asig-grupo', 'placeholder': 'Ej: T01, T02, G01, L01'}),
             'profesor': forms.Select(attrs={'class': 'form-select', 'id': 'asig-profesor'}),
             'espacio': forms.Select(attrs={'class': 'form-select', 'id': 'asig-espacio'}),
             'area_coordinacion': forms.Select(attrs={'class': 'form-select', 'id': 'asig-area'}),

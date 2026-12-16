@@ -19,10 +19,14 @@ class Programa(models.Model):
 
 
 class Materia(models.Model):
-    """Curso o práctica de laboratorio con código único, programa y semestre."""
+    """
+    Curso o práctica de laboratorio con código, programa, tipo de malla y semestre.
+    Permite registrar el mismo código para cursos transversales en diferentes programas
+    y/o diferentes tipos de malla (unicidad por código + programa + tipo de malla).
+    """
     SEMESTRE_CHOICES = [(i, str(i)) for i in range(1, 11)]
 
-    codigo = models.CharField(max_length=25, unique=True, verbose_name='Código de curso')
+    codigo = models.CharField(max_length=25, db_index=True, verbose_name='Código de curso')
     nombre = models.CharField(max_length=200, verbose_name='Nombre del curso')
     programa = models.ForeignKey(
         Programa, on_delete=models.PROTECT,
@@ -46,8 +50,19 @@ class Materia(models.Model):
         verbose_name = 'Curso'
         verbose_name_plural = 'Cursos'
         ordering = ['programa__nombre', 'tipo_malla', 'semestre', 'codigo', 'nombre']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['codigo', 'programa', 'tipo_malla'],
+                name='unique_materia_codigo_programa_malla',
+            ),
+        ]
 
     def __str__(self):
+        partes = []
+        if self.programa_id and self.programa:
+            partes.append(self.programa.nombre)
         if self.tipo_malla:
-            return f"{self.codigo} - {self.nombre} ({self.tipo_malla})"
+            partes.append(self.tipo_malla)
+        if partes:
+            return f"{self.codigo} - {self.nombre} — {' | '.join(partes)}"
         return f"{self.codigo} - {self.nombre}"

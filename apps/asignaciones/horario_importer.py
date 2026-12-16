@@ -447,9 +447,11 @@ def _obtener_o_crear_programa(nombre_programa, cache_progs, stats):
 def _obtener_o_crear_curso(curso_nombre, curso_codigo, programa_obj, semestre, cache_cod, cache_nom, stats):
     norm_nom = _norm(curso_nombre)
     cod = (curso_codigo or '').strip().upper()
+    prog_id = programa_obj.pk if programa_obj else None
 
     if cod:
-        existente = cache_cod.get(cod)
+        clave_cod_prog = (cod, prog_id)
+        existente = cache_cod.get(clave_cod_prog)
         if existente:
             ex_norm = _norm(existente.nombre)
             # Evitar colisión de códigos compartidos entre asignaturas distintas (ej. CAMFI FISICA vs MATEMATICAS 5189)
@@ -466,7 +468,6 @@ def _obtener_o_crear_curso(curso_nombre, curso_codigo, programa_obj, semestre, c
             if not es_camfi_distinto:
                 return existente
 
-            # Buscar o crear código diferenciado (ej. 5189-MAT o 5189-FIS)
             if 'MATEMATICA' in norm_nom:
                 cod_alt = f"{cod}-MAT"
             elif 'FISICA' in norm_nom:
@@ -478,11 +479,11 @@ def _obtener_o_crear_curso(curso_nombre, curso_codigo, programa_obj, semestre, c
             else:
                 cod_alt = f"{cod}-2"
 
-            if cod_alt in cache_cod:
-                return cache_cod[cod_alt]
+            if (cod_alt, prog_id) in cache_cod:
+                return cache_cod[(cod_alt, prog_id)]
             cod = cod_alt
 
-        # Crear curso nuevo con el código
+        # Crear curso nuevo con el código para este programa (soporta cursos transversales)
         mat = Materia.objects.create(
             codigo=cod[:25],
             nombre=curso_nombre.strip()[:200],
@@ -491,8 +492,8 @@ def _obtener_o_crear_curso(curso_nombre, curso_codigo, programa_obj, semestre, c
             creditos=3,
             activo=True,
         )
-        cache_cod[cod] = mat
-        cache_nom[(norm_nom, programa_obj.pk if programa_obj else None)] = mat
+        cache_cod[(cod, prog_id)] = mat
+        cache_nom[(norm_nom, prog_id)] = mat
         stats['cursos_creados'] += 1
         return mat
 
@@ -604,7 +605,7 @@ def importar_horarios_pm_do_cib_fo14(
     # Precargar catálogos existentes en caché normalizado
     cache_profs = {_norm(p.nombres): p for p in Profesor.objects.all()}
     cache_progs = {_norm(pr.nombre): pr for pr in Programa.objects.all()}
-    cache_cod = {m.codigo.strip().upper(): m for m in Materia.objects.select_related('programa').all()}
+    cache_cod = {(m.codigo.strip().upper(), m.programa_id): m for m in Materia.objects.select_related('programa').all()}
     cache_nom = {(_norm(m.nombre), m.programa_id): m for m in Materia.objects.all()}
     cache_espacios = {_norm(e.nombre): e for e in EspacioFisico.objects.filter(activo=True)}
 
