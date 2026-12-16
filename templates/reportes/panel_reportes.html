@@ -83,48 +83,27 @@
 
 <!-- Sección: Reportes de Funciones Adicionales (Individual y General) -->
 <div class="card mb-4 border-warning">
-    <div class="card-header bg-light fw-bold">
-        <i class="fas fa-tasks text-warning me-2"></i> Reporte de Funciones Adicionales (Horas Aula y Otras Actividades)
+    <div class="card-header bg-light fw-bold d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <span><i class="fas fa-tasks text-warning me-2"></i> Reporte de Funciones Adicionales (Horas Aula y Otras Actividades)</span>
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <select id="select-coord-funciones" class="form-select form-select-sm" style="width:auto;" aria-label="Coordinación">
+                <option value="">Todas las coordinaciones</option>
+                {% for val, lbl in areas %}
+                <option value="{{ val }}">{{ lbl }}</option>
+                {% endfor %}
+            </select>
+            <a href="{% url 'funciones_adicionales:reporte_general' %}" id="btn-ver-func-general" class="btn btn-sm btn-outline-primary">
+                <i class="fas fa-eye me-1"></i> Ver General
+            </a>
+            <a href="{% url 'funciones_adicionales:general_excel' %}" id="btn-excel-func-general" class="btn btn-sm btn-success">
+                <i class="fas fa-file-excel me-1"></i> General Excel
+            </a>
+            <a href="{% url 'funciones_adicionales:general_pdf' %}" id="btn-pdf-func-general" class="btn btn-sm btn-danger">
+                <i class="fas fa-file-pdf me-1"></i> General PDF
+            </a>
+        </div>
     </div>
     <div class="card-body">
-        <form method="get" action="{% url 'funciones_adicionales:reporte_general' %}" class="row g-2 align-items-end pb-3 mb-3 border-bottom">
-            <div class="col-md-3">
-                <label class="form-label small fw-semibold mb-1">Reporte General — Coordinación</label>
-                <select name="coordinacion" class="form-select">
-                    <option value="">Todas las coordinaciones</option>
-                    {% for val, lbl in areas %}
-                    <option value="{{ val }}">{{ lbl }}</option>
-                    {% endfor %}
-                </select>
-            </div>
-            <div class="col-md-3">
-                <label class="form-label small fw-semibold mb-1">Área del Profesor (opcional)</label>
-                <select name="area" class="form-select">
-                    <option value="">Todas las áreas</option>
-                    {% for val, lbl in profesores_areas %}
-                    <option value="{{ val }}">{{ lbl }}</option>
-                    {% endfor %}
-                </select>
-            </div>
-            <div class="col-md-2">
-                <label class="form-label small fw-semibold mb-1">Periodo</label>
-                <select name="periodo" class="form-select">
-                    <option value="">Periodo activo</option>
-                    {% for per in periodos %}<option value="{{ per }}">{{ per }}</option>{% endfor %}
-                </select>
-            </div>
-            <div class="col-md-4 d-flex gap-2">
-                <button type="submit" class="btn btn-outline-primary flex-grow-1">
-                    <i class="fas fa-eye me-1"></i> Ver General
-                </button>
-                <button type="submit" formaction="{% url 'funciones_adicionales:general_excel' %}" class="btn btn-success">
-                    <i class="fas fa-file-excel me-1"></i> Excel
-                </button>
-                <button type="submit" formaction="{% url 'funciones_adicionales:general_pdf' %}" class="btn btn-danger">
-                    <i class="fas fa-file-pdf me-1"></i> PDF
-                </button>
-            </div>
-        </form>
         <div class="row g-2 align-items-end">
             <div class="col-md-5">
                 <label class="form-label small fw-semibold mb-1">Descargar o Ver Reporte Individual por Profesor</label>
@@ -603,14 +582,35 @@ $(document).ready(function(){
     document.getElementById('btn-consolidado-prof-excel').addEventListener('click', () => descargarConsolidadoProfesores('excel'));
     document.getElementById('btn-consolidado-prof-pdf').addEventListener('click', () => descargarConsolidadoProfesores('pdf'));
 
+    function queryFunciones() {
+        const params = new URLSearchParams();
+        const periodo = document.getElementById('select-periodo-funciones').value;
+        const coord = document.getElementById('select-coord-funciones').value;
+        if (periodo) params.set('periodo', periodo);
+        if (coord) params.set('coordinacion', coord);
+        const s = params.toString();
+        return s ? `?${s}` : '';
+    }
+
+    function actualizarLinksFuncionesGeneral() {
+        const qs = queryFunciones();
+        const bVer = document.getElementById('btn-ver-func-general');
+        const bXls = document.getElementById('btn-excel-func-general');
+        const bPdf = document.getElementById('btn-pdf-func-general');
+        if (bVer) bVer.href = `{% url 'funciones_adicionales:reporte_general' %}${qs}`;
+        if (bXls) bXls.href = `{% url 'funciones_adicionales:general_excel' %}${qs}`;
+        if (bPdf) bPdf.href = `{% url 'funciones_adicionales:general_pdf' %}${qs}`;
+    }
+    document.getElementById('select-coord-funciones').addEventListener('change', actualizarLinksFuncionesGeneral);
+    document.getElementById('select-periodo-funciones').addEventListener('change', actualizarLinksFuncionesGeneral);
+
     function irAFuncionesProfesor(tipo) {
         const profId = document.getElementById('select-prof-funciones').value;
         if (!profId) {
             alert('Por favor seleccione un profesor primero.');
             return;
         }
-        const periodo = document.getElementById('select-periodo-funciones').value;
-        const qs = periodo ? `?periodo=${encodeURIComponent(periodo)}` : '';
+        const qs = queryFunciones();
         if (tipo === 'ver') {
             window.location.href = `/funciones-adicionales/reporte/profesor/${profId}/${qs}`;
         } else if (tipo === 'excel') {
