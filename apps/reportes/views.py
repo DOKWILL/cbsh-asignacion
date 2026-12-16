@@ -25,6 +25,7 @@ from .excel_generator import (
     generar_excel_horario_programa,
     generar_excel_horarios_todos_profesores,
     generar_excel_consolidado_profesores,
+    generar_excel_franjas_por_semestre,
 )
 from .pdf_generator import (
     generar_pdf_general,
@@ -116,6 +117,8 @@ def panel_reportes(request):
     profesores = Profesor.objects.filter(activo=True).order_by('nombres')
     programas = Programa.objects.filter(activo=True).order_by('nombre')
     sedes = Sede.objects.filter(activa=True).order_by('nombre')
+    semestres_db = set(Materia.objects.values_list('semestre', flat=True).distinct())
+    semestres = sorted(semestres_db | set(range(1, 11)))
 
     return render(request, 'reportes/panel_reportes.html', {
         'asignaciones': asignaciones,
@@ -124,6 +127,7 @@ def panel_reportes(request):
         'query_string': request.GET.urlencode(),
         'periodos': periodos,
         'mallas': mallas,
+        'semestres': semestres,
         'profesores': profesores,
         'programas': programas,
         'profesores_areas': Profesor.AREA_CHOICES,
@@ -399,5 +403,176 @@ def descargar_programa_pdf(request, programa_id):
     nombre_limpio = ''.join(c if c.isalnum() or c in ' _-' else '_' for c in programa.nombre).strip().replace(' ', '_')
     response = HttpResponse(content, content_type='application/pdf')
     response['Content-Disposition'] = f'attachment; filename="Horario_Programa_{nombre_limpio}.pdf"'
+    response['Content-Length'] = len(content)
+    return response
+
+
+DIA_ORDEN_REPORTE = {
+    'lunes': 1,
+    'martes': 2,
+    'miercoles': 3,
+    'jueves': 4,
+    'viernes': 5,
+    'sabado': 6,
+    'domingo': 7,
+}
+
+
+def _datos_franjas_por_semestre(request):
+    """
+    Agrupa las asignaciones activas por (Curso, Grupo, Periodo) filtradas por semestre
+    (y opcionalmente programa, periodo, malla y coordinación), incluyendo cursos fusionados,
+    para generar el reporte de Código, Nombre del curso, Grupo y Horario.
+    """
+    semestre = request.GET.get('semestre', '').strip()
+    programa_id = request.GET.get('programa', '').strip()
+    periodo = request.GET.get('periodo', '').strip()
+    malla = request.GET.get('malla', '').strip()
+    area = request.GET.get('area', '').strip()
+
+    qs = Asignacion.objects.filter(activa=True).select_related(
+        'profesor', 'materia', 'materia__programa', 'espacio', 'espacio__sede'
+    ).prefetch_related('materias_fusionadas__programa')
+
+    partes = []
+    sem_int = int(semestre) if semestre.isdigit() else None
+    prog_int = int(programa_id) if programa_id.isdigit() else None
+
+    if sem_int is not None:
+        partes.append(f'Semestre: {sem_int}')
+    if prog_int is not None:
+        prog_obj = Programa.objects.filter(pk=prog_int).first()
+        if prog_obj:
+            partes.append(f'Programa: {prog_obj.nombre}')
+    if periodo:
+        qs = qs.filter(periodo=periodo)
+        partes.append(f'Periodo: {periodo}')
+    if area:
+        qs = qs.filter(area_coordinacion=area)
+        area_label = dict(Asignacion.AREA_CHOICES).get(area, area)
+        partes.append(f'Coordinación: {area_label}')
+    if malla:
+        partes.append(f'Malla: {malla}')
+
+    agrupado = {}
+    for a in qs:
+        cursos_ef = [a.materia]
+        vistos = {a.materia_id}
+        for mf in a.materias_fusionadas.all():
+            if mf.pk not in vistos:
+                cursos_ef.append(mf)
+                vistos.add(mf.pk)
+
+        grupo_val = (a.grupo or 'T01').strip() or 'T01'
+        grupo_key = grupo_val.upper()
+
+        for cur in cursos_ef:
+            if sem_int is not None and cur.semestre != sem_int:
+                continue
+            if prog_int is not None and cur.programa_id != prog_int:
+                continue
+            if malla and (cur.tipo_malla or '') != malla:
+                continue
+
+            clave = (cur.pk, grupo_key, a.periodo)
+            if clave not in agrupado:
+                agrupado[clave] = {
+                    'curso': cur,
+                    'grupo': grupo_val,
+                    'periodo': a.periodo,
+                    'bloques': [],
+                    'profesores': [],
+                    'espacios': [],
+                }
+            entry = agrupado[clave]
+            entry['bloques'].append((
+                DIA_ORDEN_REPORTE.get(a.dia_semana, 99),
+                a.get_dia_semana_display(),
+                a.hora_inicio,
+                a.hora_fin,
+            ))
+            if a.profesor.nombres not in entry['profesores']:
+                entry['profesores'].append(a.profesor.nombres)
+            esp_txt = a.espacio_display
+            if esp_txt not in entry['espacios']:
+                entry['espacios'].append(esp_txt)
+
+    filas = []
+    for entry in agrupado.values():
+        cur = entry['curso']
+        bloques_ord = sorted(entry['bloques'], key=lambda b: (b[0], b[2], b[3]))
+        horarios_txt = []
+        vistos_h = set()
+        for _, dia_lbl, hi, hf in bloques_ord:
+            txt = f"{dia_lbl} {hi.strftime('%H:%M')} - {hf.strftime('%H:%M')}"
+            if txt not in vistos_h:
+                horarios_txt.append(txt)
+                vistos_h.add(txt)
+
+        filas.append({
+            'codigo': cur.codigo,
+            'nombre': cur.nombre,
+            'grupo': entry['grupo'],
+            'horario': ' | '.join(horarios_txt),
+            'horarios_lista': horarios_txt,
+            'programa': cur.programa.nombre if cur.programa else 'Sin programa',
+            'semestre': cur.semestre or 1,
+            'tipo_malla': cur.tipo_malla or '-',
+            'profesor': ' / '.join(entry['profesores']),
+            'espacio': ' / '.join(entry['espacios']),
+            'periodo': entry['periodo'],
+        })
+
+    filas.sort(key=lambda x: (x['semestre'], x['programa'].lower(), x['codigo'].lower(), x['grupo'].lower(), x['periodo']))
+
+    filtros_texto = ' | '.join(partes) if partes else 'Todos los semestres'
+    filtros_dict = {
+        'semestre': semestre,
+        'programa': programa_id,
+        'periodo': periodo,
+        'malla': malla,
+        'area': area,
+    }
+    return filas, filtros_texto, filtros_dict
+
+
+@login_required_custom
+def reporte_franjas_semestre(request):
+    """Vista previa filtrable por semestre con Código, Nombre del curso, Grupo y Horario + descarga Excel."""
+    filas, filtros_texto, filtros = _datos_franjas_por_semestre(request)
+    periodos = list(Asignacion.objects.values_list('periodo', flat=True).distinct().order_by('-periodo'))
+    mallas = list(Materia.objects.exclude(tipo_malla='').values_list('tipo_malla', flat=True).distinct().order_by('tipo_malla'))
+    programas = Programa.objects.filter(activo=True).order_by('nombre')
+    semestres_db = set(Materia.objects.values_list('semestre', flat=True).distinct())
+    semestres = sorted(semestres_db | set(range(1, 11)))
+
+    return render(request, 'reportes/franjas_semestre.html', {
+        'filas': filas,
+        'filtros_texto': filtros_texto,
+        'filtros': filtros,
+        'query_string': request.GET.urlencode(),
+        'periodos': periodos,
+        'mallas': mallas,
+        'programas': programas,
+        'semestres': semestres,
+        'areas': Asignacion.AREA_CHOICES,
+    })
+
+
+@login_required_custom
+def descargar_franjas_semestre_excel(request):
+    """Descarga en Excel el reporte de cursos por semestre (Código, Curso, Grupo y Horario)."""
+    filas, filtros_texto, filtros = _datos_franjas_por_semestre(request)
+    buffer = io.BytesIO()
+    generar_excel_franjas_por_semestre(filas, filtros_texto=filtros_texto, buffer=buffer)
+    content = buffer.getvalue()
+
+    sufijo_sem = f"_Semestre_{filtros['semestre']}" if filtros.get('semestre') else '_Todos_Semestres'
+    sufijo_per = f"_{filtros['periodo']}" if filtros.get('periodo') else ''
+    response = HttpResponse(
+        content,
+        content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    )
+    response['Content-Disposition'] = f'attachment; filename="Horarios_Franjas{sufijo_sem}{sufijo_per}.xlsx"'
     response['Content-Length'] = len(content)
     return response

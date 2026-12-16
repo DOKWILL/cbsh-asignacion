@@ -1097,3 +1097,114 @@ def generar_excel_horario_programa(programa, asignaciones, periodo_texto='Todos 
     wb.save(buffer)
     buffer.seek(0)
     return buffer
+
+
+def generar_excel_franjas_por_semestre(filas_franjas, filtros_texto='Todos los semestres', buffer=None):
+    """
+    Genera un archivo Excel consolidado por (Curso, Grupo, Periodo) filtrado por semestre
+    para facilitar la creación de franjas horarias en el sistema institucional.
+    Columnas principales: Código del Curso, Nombre del Curso, Grupo y Horario.
+    """
+    if buffer is None:
+        buffer = io.BytesIO()
+
+    est = _estilos_base()
+    wb = Workbook()
+    ws = wb.active
+    ws.title = 'Franjas por Semestre'
+
+    ws.merge_cells('A1:J1')
+    ws['A1'] = 'UNIVERSIDAD SIMÓN BOLÍVAR — SEDE CÚCUTA'
+    ws['A1'].font = est['titulo']
+    ws['A1'].alignment = est['center']
+
+    ws.merge_cells('A2:J2')
+    ws['A2'] = 'REPORTE DE CURSOS, GRUPOS Y HORARIOS POR SEMESTRE (CREACIÓN DE FRANJAS)'
+    ws['A2'].font = est['subtitulo']
+    ws['A2'].alignment = est['center']
+
+    ws['A4'] = 'Filtros:'
+    ws['A4'].font = est['info_bold']
+    ws.merge_cells('B4:F4')
+    ws['B4'] = filtros_texto
+    ws['B4'].font = est['info']
+
+    ws['G4'] = 'Fecha:'
+    ws['G4'].font = est['info_bold']
+    ws['H4'] = date.today().strftime('%d/%m/%Y')
+    ws['H4'].font = est['info']
+
+    ws['I4'] = 'Total cursos/grupos:'
+    ws['I4'].font = est['info_bold']
+    ws['J4'] = len(filas_franjas)
+    ws['J4'].font = est['info_bold']
+    ws['J4'].alignment = est['center']
+
+    headers = [
+        'Código del Curso',
+        'Nombre del Curso',
+        'Grupo',
+        'Horario',
+        'Programa',
+        'Semestre',
+        'Tipo de Malla',
+        'Profesor',
+        'Aula / Laboratorio',
+        'Periodo',
+    ]
+    header_row = 6
+    for col, title in enumerate(headers, 1):
+        cell = ws.cell(row=header_row, column=col, value=title)
+        cell.font = est['th_font']
+        cell.fill = est['th_fill'] if col <= 4 else est['sub_th_fill']
+        cell.alignment = est['center']
+        cell.border = est['border']
+    ws.row_dimensions[header_row].height = 25
+
+    row = header_row
+    bold_font = Font(name='Calibri', size=10, bold=True)
+    for idx, item in enumerate(filas_franjas, 1):
+        row += 1
+        vals = [
+            item['codigo'],
+            item['nombre'],
+            item['grupo'],
+            item['horario'],
+            item['programa'],
+            item['semestre'],
+            item['tipo_malla'],
+            item['profesor'],
+            item['espacio'],
+            item['periodo'],
+        ]
+        for col, val in enumerate(vals, 1):
+            cell = ws.cell(row=row, column=col, value=val)
+            cell.font = bold_font if col in (1, 3) else est['info']
+            cell.border = est['border']
+            cell.alignment = est['center'] if col in (1, 3, 6, 10) else est['left']
+            if idx % 2 == 0:
+                cell.fill = est['alt_fill']
+        lineas = max(1, str(item['horario']).count('\n') + 1)
+        ws.row_dimensions[row].height = max(20, min(60, lineas * 16))
+
+    if not filas_franjas:
+        row += 1
+        ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=10)
+        c_empty = ws.cell(row=row, column=1, value='No hay cursos asignados para los filtros seleccionados.')
+        c_empty.font = est['info']
+        c_empty.alignment = est['center']
+
+    col_widths = [18, 36, 11, 46, 28, 11, 22, 28, 24, 12]
+    for i, width in enumerate(col_widths, 1):
+        ws.column_dimensions[get_column_letter(i)].width = width
+
+    ws.freeze_panes = 'A7'
+    ws.auto_filter.ref = f"A6:J{max(6, row)}"
+    ws.page_setup.orientation = ws.ORIENTATION_LANDSCAPE
+    ws.page_setup.fitToWidth = 1
+    ws.page_setup.fitToHeight = 0
+    ws.sheet_properties.pageSetUpPr.fitToPage = True
+
+    wb.save(buffer)
+    buffer.seek(0)
+    return buffer

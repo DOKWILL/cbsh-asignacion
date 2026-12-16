@@ -188,6 +188,57 @@
     </div>
 </div>
 
+<!-- Sección: Reporte por Semestre — Código, Curso, Grupo y Horario (Excel para Creación de Franjas) -->
+<div class="card mb-4" style="border-color:#0d9488;">
+    <div class="card-header bg-light fw-bold" style="color:#0f766e;">
+        <i class="fas fa-calendar-check me-2"></i> Reporte por Semestre — Código, Curso, Grupo y Horario (Excel para Franjas)
+    </div>
+    <div class="card-body">
+        <form method="get" action="{% url 'reportes:franjas_semestre_excel' %}" class="row g-2 align-items-end">
+            <div class="col-md-2">
+                <label class="form-label small fw-semibold mb-1">Semestre</label>
+                <select name="semestre" class="form-select">
+                    <option value="">Todos los semestres</option>
+                    {% for sem in semestres %}
+                    <option value="{{ sem }}">Semestre {{ sem }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label small fw-semibold mb-1">Programa (opcional)</label>
+                <select name="programa" class="form-select">
+                    <option value="">Todos los programas</option>
+                    {% for pr in programas %}
+                    <option value="{{ pr.pk }}">{{ pr.nombre }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small fw-semibold mb-1">Periodo (opcional)</label>
+                <select name="periodo" class="form-select">
+                    <option value="">Todos</option>
+                    {% for per in periodos %}<option value="{{ per }}">{{ per }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small fw-semibold mb-1">Coordinación (opcional)</label>
+                <select name="area" class="form-select">
+                    <option value="">Todas</option>
+                    {% for val, lbl in areas %}<option value="{{ val }}">{{ lbl }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-md-3 d-flex gap-2">
+                <button type="submit" formaction="{% url 'reportes:franjas_semestre' %}" class="btn btn-primary flex-grow-1">
+                    <i class="fas fa-eye me-1"></i> Ver
+                </button>
+                <button type="submit" class="btn btn-success flex-grow-1 fw-semibold">
+                    <i class="fas fa-file-excel me-1"></i> Excel
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
 <!-- Filtros del Reporte General -->
 <div class="card mb-3">
     <div class="card-header fw-bold">

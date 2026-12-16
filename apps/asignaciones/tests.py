@@ -2215,6 +2215,105 @@ class AsignacionAcademicaTests(TestCase):
         self.assertContains(r_h_med, 'T02')
         self.assertNotContains(r_h_med, 'Grp T01')
 
+    def test_reporte_franjas_por_semestre_excel_y_vista(self):
+        from openpyxl import load_workbook
+
+        # Curso Semestre 1 con 2 bloques en la semana (Lunes y Miércoles) + curso fusionado en Semestre 1
+        mat_s1_med = Materia.objects.create(
+            codigo='11501', nombre='CÁLCULO I MEDICINA', programa=self.prog_med, semestre=1, tipo_malla='Malla 22, 9 semestres'
+        )
+        # Curso Semestre 2 (no debe aparecer al filtrar por semestre=1)
+        mat_s2 = Materia.objects.create(
+            codigo='11502', nombre='CÁLCULO II', programa=self.prog_isi, semestre=2, tipo_malla='Malla 22, 9 semestres'
+        )
+
+        a1 = Asignacion.objects.create(
+            materia=self.mat_calc,  # Semestre 1 ISI
+            profesor=self.prof1,
+            espacio=self.aula1,
+            area_coordinacion=Asignacion.AREA_EXACTAS,
+            periodo='2027-1',
+            grupo='T01',
+            dia_semana='lunes',
+            hora_inicio=time(8, 0),
+            hora_fin=time(10, 0),
+            activa=True,
+        )
+        a1.materias_fusionadas.add(mat_s1_med)
+
+        a2 = Asignacion.objects.create(
+            materia=self.mat_calc,  # Segundo bloque del mismo curso/grupo
+            profesor=self.prof1,
+            espacio=self.aula1,
+            area_coordinacion=Asignacion.AREA_EXACTAS,
+            periodo='2027-1',
+            grupo='T01',
+            dia_semana='miercoles',
+            hora_inicio=time(8, 0),
+            hora_fin=time(9, 0),
+            activa=True,
+        )
+        a2.materias_fusionadas.add(mat_s1_med)
+
+        Asignacion.objects.create(
+            materia=mat_s2,  # Semestre 2
+            profesor=self.prof2,
+            espacio=self.lab1,
+            area_coordinacion=Asignacion.AREA_EXACTAS,
+            periodo='2027-1',
+            grupo='T02',
+            dia_semana='viernes',
+            hora_inicio=time(14, 0),
+            hora_fin=time(16, 0),
+            activa=True,
+        )
+
+        self.client.force_login(self.coord_exactas)
+
+        # 1. Vista previa filtrada por Semestre 1
+        r_view = self.client.get(reverse('reportes:franjas_semestre') + '?semestre=1&periodo=2027-1')
+        self.assertEqual(r_view.status_code, 200)
+        self.assertContains(r_view, self.mat_calc.codigo)
+        self.assertContains(r_view, '11501')
+        self.assertContains(r_view, 'Lunes 08:00 - 10:00')
+        self.assertContains(r_view, 'Miércoles 08:00 - 09:00')
+        self.assertNotContains(r_view, '11502')
+
+        # 2. Descarga Excel filtrada por Semestre 1
+        r_xls = self.client.get(reverse('reportes:franjas_semestre_excel') + '?semestre=1&periodo=2027-1')
+        self.assertEqual(r_xls.status_code, 200)
+        self.assertIn('Horarios_Franjas_Semestre_1_2027-1.xlsx', r_xls['Content-Disposition'])
+
+        wb = load_workbook(io.BytesIO(r_xls.content))
+        ws = wb['Franjas por Semestre']
+        encabezados = [ws.cell(row=6, column=c).value for c in range(1, 5)]
+        self.assertEqual(encabezados, ['Código del Curso', 'Nombre del Curso', 'Grupo', 'Horario'])
+
+        filas_xls = {}
+        for r_i in range(7, ws.max_row + 1):
+            cod = ws.cell(row=r_i, column=1).value
+            if cod:
+                filas_xls[cod] = (
+                    ws.cell(row=r_i, column=2).value,
+                    ws.cell(row=r_i, column=3).value,
+                    ws.cell(row=r_i, column=4).value,
+                )
+
+        # Ambos cursos de Semestre 1 (principal y fusionado) consolidados con sus 2 bloques; Semestre 2 excluido
+        self.assertIn(self.mat_calc.codigo, filas_xls)
+        self.assertIn('11501', filas_xls)
+        self.assertNotIn('11502', filas_xls)
+        self.assertEqual(filas_xls[self.mat_calc.codigo][1], 'T01')
+        self.assertEqual(filas_xls[self.mat_calc.codigo][2], 'Lunes 08:00 - 10:00 | Miércoles 08:00 - 09:00')
+
+        # 3. Filtro Semestre 2 solo devuelve el curso de Semestre 2
+        r_xls2 = self.client.get(reverse('reportes:franjas_semestre_excel') + '?semestre=2&periodo=2027-1')
+        self.assertEqual(r_xls2.status_code, 200)
+        wb2 = load_workbook(io.BytesIO(r_xls2.content))
+        ws2 = wb2['Franjas por Semestre']
+        cods_s2 = [ws2.cell(row=r_i, column=1).value for r_i in range(7, ws2.max_row + 1) if ws2.cell(row=r_i, column=1).value]
+        self.assertEqual(cods_s2, ['11502'])
+
 
 
 

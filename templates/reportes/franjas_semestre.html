@@ -1,0 +1,156 @@
+{% extends "base.html" %}
+{% block title %}Reporte por Semestre — Franjas Horarias{% endblock %}
+{% block page_title %}Reporte por Semestre — Código, Curso, Grupo y Horario{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h2><i class="fas fa-calendar-check text-success"></i> Reporte por Semestre (Creación de Franjas)</h2>
+        <div class="small text-muted">Consolidado por curso y grupo con código, nombre del curso, grupo y horario completo.</div>
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+        <a href="{% url 'reportes:panel' %}" class="btn btn-outline-secondary">
+            <i class="fas fa-arrow-left me-1"></i> Volver a Reportes
+        </a>
+        <a href="{% url 'reportes:franjas_semestre_excel' %}{% if query_string %}?{{ query_string }}{% endif %}" class="btn btn-success fw-semibold">
+            <i class="fas fa-file-excel me-1"></i> Descargar Excel
+        </a>
+    </div>
+</div>
+
+<!-- Filtros -->
+<div class="card mb-3 border-success">
+    <div class="card-header bg-light fw-bold">
+        <i class="fas fa-filter text-success me-2"></i> Filtrar Cursos y Horarios por Semestre
+    </div>
+    <div class="card-body">
+        <form method="get" class="row g-2 align-items-end">
+            <div class="col-md-2">
+                <label class="form-label small fw-semibold mb-1">Semestre</label>
+                <select name="semestre" class="form-select form-select-sm">
+                    <option value="">Todos los semestres</option>
+                    {% for sem in semestres %}
+                    <option value="{{ sem }}" {% if filtros.semestre == sem|stringformat:"s" %}selected{% endif %}>Semestre {{ sem }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label small fw-semibold mb-1">Programa (opcional)</label>
+                <select name="programa" class="form-select form-select-sm">
+                    <option value="">Todos los programas</option>
+                    {% for pr in programas %}
+                    <option value="{{ pr.pk }}" {% if filtros.programa == pr.pk|stringformat:"s" %}selected{% endif %}>{{ pr.nombre }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small fw-semibold mb-1">Periodo (opcional)</label>
+                <select name="periodo" class="form-select form-select-sm">
+                    <option value="">Todos los periodos</option>
+                    {% for per in periodos %}
+                    <option value="{{ per }}" {% if filtros.periodo == per %}selected{% endif %}>{{ per }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small fw-semibold mb-1">Tipo de Malla</label>
+                <select name="malla" class="form-select form-select-sm">
+                    <option value="">Todas las mallas</option>
+                    {% for ml in mallas %}
+                    <option value="{{ ml }}" {% if filtros.malla == ml %}selected{% endif %}>{{ ml }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label small fw-semibold mb-1">Coordinación (opcional)</label>
+                <select name="area" class="form-select form-select-sm">
+                    <option value="">Todas las coordinaciones</option>
+                    {% for val, lbl in areas %}
+                    <option value="{{ val }}" {% if filtros.area == val %}selected{% endif %}>{{ lbl }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-12 d-flex flex-wrap justify-content-between align-items-center gap-2 mt-2">
+                <small class="text-muted">
+                    <strong>Filtros activos:</strong> {{ filtros_texto }} — <strong>{{ filas|length }}</strong> curso(s)/grupo(s) encontrados
+                </small>
+                <div class="d-flex gap-2">
+                    <a href="{% url 'reportes:franjas_semestre' %}" class="btn btn-outline-secondary btn-sm">
+                        <i class="fas fa-undo me-1"></i> Limpiar
+                    </a>
+                    <button type="submit" class="btn btn-primary btn-sm">
+                        <i class="fas fa-search me-1"></i> Filtrar
+                    </button>
+                    <a href="{% url 'reportes:franjas_semestre_excel' %}{% if query_string %}?{{ query_string }}{% endif %}" class="btn btn-success btn-sm">
+                        <i class="fas fa-file-excel me-1"></i> Descargar Excel
+                    </a>
+                </div>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Tabla consolidada -->
+<div class="card">
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0" id="tabla-franjas-semestre">
+                <thead>
+                    <tr>
+                        <th>Código del Curso</th>
+                        <th>Nombre del Curso</th>
+                        <th class="text-center">Grupo</th>
+                        <th>Horario</th>
+                        <th>Programa</th>
+                        <th class="text-center">Semestre</th>
+                        <th>Malla</th>
+                        <th>Profesor</th>
+                        <th>Aula / Laboratorio</th>
+                        <th class="text-center">Periodo</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for f in filas %}
+                    <tr>
+                        <td><span class="badge bg-dark fs-6">{{ f.codigo }}</span></td>
+                        <td class="fw-semibold">{{ f.nombre }}</td>
+                        <td class="text-center"><span class="badge bg-primary">{{ f.grupo }}</span></td>
+                        <td>
+                            {% for h in f.horarios_lista %}
+                            <span class="badge bg-success-subtle text-success-emphasis border border-success-subtle me-1 mb-1">{{ h }}</span>
+                            {% endfor %}
+                        </td>
+                        <td>{{ f.programa }}</td>
+                        <td class="text-center"><span class="badge bg-secondary">Sem. {{ f.semestre }}</span></td>
+                        <td><small>{{ f.tipo_malla }}</small></td>
+                        <td><small>{{ f.profesor }}</small></td>
+                        <td><small>{{ f.espacio }}</small></td>
+                        <td class="text-center"><small>{{ f.periodo }}</small></td>
+                    </tr>
+                    {% empty %}
+                    <tr>
+                        <td colspan="10" class="text-center text-muted py-4">
+                            No hay cursos asignados que coincidan con los filtros seleccionados.
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+$(document).ready(function(){
+    if ($('#tabla-franjas-semestre tbody tr').length > 0 && !$('#tabla-franjas-semestre tbody tr td[colspan]').length) {
+        $('#tabla-franjas-semestre').DataTable({
+            language: { url: 'https://cdn.datatables.net/plug-ins/1.13.8/i18n/es-CO.json' },
+            pageLength: 25,
+            order: [[5, 'asc'], [4, 'asc'], [0, 'asc']]
+        });
+    }
+});
+</script>
+{% endblock %}
