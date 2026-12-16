@@ -59,81 +59,157 @@
     </div>
 </div>
 
-<!-- Tabla Resumen Consolidada por Profesor -->
+<!-- Tabla Institucional: FORMATO PROYECCIÓN DE ASIGNACIÓN ACADÉMICA -->
 <div class="card mb-4">
-    <div class="card-header fw-bold d-flex justify-content-between align-items-center">
-        <span><i class="fas fa-table text-primary me-2"></i> Consolidado General por Profesor (Con Totales Finales)</span>
-        <span class="badge bg-primary">{{ totales.total_profesores }} profesor(es)</span>
+    <div class="card-header bg-white border-bottom py-3">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+            <div class="d-flex align-items-center gap-2">
+                <img src="/static/img/escudo_unisimon.png" alt="Universidad Simón Bolívar" style="height:44px;">
+                <div>
+                    <div class="fw-bold text-success small">UNIVERSIDAD SIMÓN BOLÍVAR</div>
+                    <div class="fw-bold fs-6 text-dark">FORMATO PROYECCIÓN DE ASIGNACIÓN ACADÉMICA</div>
+                </div>
+            </div>
+            <span class="badge bg-primary">{{ totales.total_profesores }} profesor(es) · {{ totales.total_cursos }} curso(s)</span>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-sm table-bordered mb-0 small text-center align-middle" style="border-color:#333;">
+                <tr>
+                    <th style="background:#a6a6a6; color:#000; width:28%;">PROGRAMA ACADEMICO Y/O DEPENDENCIA:</th>
+                    <td colspan="5" class="text-start fw-bold" style="background:#e7e6e6; color:#000;">
+                        CBSH{% if coordinacion_label %} — Coordinación: {{ coordinacion_label }}{% endif %}{% if area_label %} — {{ area_label }}{% endif %}
+                    </td>
+                </tr>
+                <tr>
+                    <th style="background:#d9d9d9; color:#000;">PERIODO ACADÉMICO:</th>
+                    <td class="fw-bold">{{ periodo }}</td>
+                    <th style="background:#d9d9d9; color:#000;">FECHA DE INICIO</th>
+                    <td class="fw-semibold">{{ fecha_inicio_periodo }}</td>
+                    <th style="background:#d9d9d9; color:#000;">FECHA FIN</th>
+                    <td class="fw-semibold">{{ fecha_fin_periodo }}</td>
+                </tr>
+            </table>
+        </div>
     </div>
     <div class="card-body p-0">
         <div class="table-responsive">
-            <table class="table table-bordered table-hover align-middle mb-0">
-                <thead class="table-dark">
+            <table class="table table-bordered align-middle mb-0 small" style="border-color:#444;">
+                <thead class="text-center align-middle" style="font-size:0.74rem;">
                     <tr>
-                        <th>#</th>
-                        <th>Profesor</th>
-                        <th>Cursos que Orienta (Cód / Curso / Sem / Créd / Prog / Grp / Malla / Horario / Franja)</th>
-                        <th class="text-center">Est. Proy.</th>
-                        <th class="text-center">Horas Aula</th>
-                        <th class="text-center">Otras Act.</th>
-                        <th class="text-center">Total Horas</th>
-                        <th>Descripción Otras Actividades</th>
-                        <th class="text-center">Individual</th>
+                        <th style="background:#d9e1f2; color:#000;">No.</th>
+                        <th style="background:#d9e1f2; color:#000; min-width:170px;">NOMBRES Y APELLIDOS COMPLETOS DEL PROFESOR</th>
+                        <th style="background:#ffff00; color:#000; min-width:140px;">PROGRAMA (CASILLA PARA CURSOS DE CBSH)</th>
+                        <th style="background:#d9e1f2; color:#000;">CÓDIGO DEL CURSO</th>
+                        <th style="background:#d9e1f2; color:#000; min-width:160px;">NOMBRE DEL CURSO</th>
+                        <th style="background:#d9e1f2; color:#000;">SEMESTRE</th>
+                        <th style="background:#d9e1f2; color:#000;">GRUPO</th>
+                        <th style="background:#d9e1f2; color:#000; min-width:140px;">HORARIO DE CLASE</th>
+                        <th style="background:#d9e1f2; color:#000;">FRANJA HORARIA (Elegir 1)</th>
+                        <th style="background:#d9e1f2; color:#000;">No. DE ESTUDIANTES PROYECTADOS</th>
+                        <th style="background:#d9e1f2; color:#000;">No. HORAS AULA</th>
+                        <th style="background:#d9e1f2; color:#000;">No. OTRAS ACTIVIDADES</th>
+                        <th style="background:#d9e1f2; color:#000;">TOTAL HORAS</th>
+                        <th style="background:#d9e1f2; color:#000; min-width:180px;">OBSERVACIONES (Descripción de las otras Actividades)</th>
+                        <th style="background:#ffffff; color:#000; min-width:150px;">LINEAMIENTO APLICADO AL PROFESOR</th>
+                        <th style="background:#d9e1f2; color:#000;">Individual</th>
                     </tr>
                 </thead>
                 <tbody>
                     {% for item in resumen %}
-                    <tr>
-                        <td>{{ forloop.counter }}</td>
-                        <td style="min-width:170px;">
-                            <strong>{{ item.profesor.nombres }}</strong>
-                            <br><small class="text-muted">{{ item.profesor.identificacion }}</small>
-                            <br><small class="text-muted">{{ item.profesor.get_area_display }}</small>
-                        </td>
-                        <td style="min-width:340px;">
-                            {% if item.cursos %}
-                            <ul class="list-unstyled mb-0 small">
-                                {% for c in item.cursos %}
-                                <li class="mb-1 pb-1 {% if not forloop.last %}border-bottom{% endif %}">
-                                    <span class="badge bg-dark">{{ c.codigo }}</span>
-                                    <strong>{{ c.nombre }}</strong>
-                                    (Sem {{ c.semestre }}, {{ c.creditos }} créd., {{ c.programa }}, Grp {{ c.grupo }}{% if c.malla != '-' %}, {{ c.malla }}{% endif %})
-                                    <br>
-                                    <span class="text-muted">{{ c.horario }} · {{ c.franja }} · <strong>{{ c.horas_curso }} h</strong> · Est. proy.: <strong>{{ c.estudiantes_proyectados }}</strong></span>
-                                </li>
-                                {% endfor %}
-                            </ul>
-                            {% else %}
-                            <span class="text-muted small">Sin cursos asignados en este periodo</span>
+                        {% if not item.cursos %}
+                        <tr style="border-bottom:2px solid #222;">
+                            <td class="text-center fw-bold">{{ forloop.counter }}</td>
+                            <td>
+                                <strong>{{ item.profesor.nombres }}</strong>
+                                <br><small class="text-muted">{{ item.profesor.identificacion }}</small>
+                            </td>
+                            <td class="text-muted text-center">-</td>
+                            <td class="text-muted text-center">-</td>
+                            <td>{% if item.tiene_otras %}<strong>OTRAS ACTIVIDADES</strong>{% else %}<span class="text-muted">Sin cursos asignados en este periodo</span>{% endif %}</td>
+                            <td class="text-center">-</td>
+                            <td class="text-center">-</td>
+                            <td class="text-center">-</td>
+                            <td class="text-center">-</td>
+                            <td class="text-center">-</td>
+                            <td class="text-center">-</td>
+                            <td class="text-center fw-bold">{% if item.horas_otras > 0 %}{{ item.horas_otras_txt }}{% endif %}</td>
+                            <td class="text-center fw-bold">
+                                <span class="badge {% if item.excede_limite %}bg-danger{% else %}bg-success{% endif %}">{{ item.total_horas_txt }}</span>
+                            </td>
+                            <td>{{ item.descripcion_actividad|default:"" }}</td>
+                            <td><small>{{ item.lineamiento }}</small></td>
+                            <td class="text-center text-nowrap">
+                                <a href="{% url 'funciones_adicionales:reporte_profesor' item.profesor.pk %}?periodo={{ periodo|urlencode }}{% if coordinacion_filtro %}&coordinacion={{ coordinacion_filtro|urlencode }}{% endif %}" class="btn btn-sm btn-outline-info" title="Ver individual"><i class="fas fa-eye"></i></a>
+                                <a href="{% url 'funciones_adicionales:profesor_excel' item.profesor.pk %}?periodo={{ periodo|urlencode }}{% if coordinacion_filtro %}&coordinacion={{ coordinacion_filtro|urlencode }}{% endif %}" class="btn btn-sm btn-outline-success" title="Excel individual"><i class="fas fa-file-excel"></i></a>
+                                <a href="{% url 'funciones_adicionales:profesor_pdf' item.profesor.pk %}?periodo={{ periodo|urlencode }}{% if coordinacion_filtro %}&coordinacion={{ coordinacion_filtro|urlencode }}{% endif %}" class="btn btn-sm btn-outline-danger" title="PDF individual"><i class="fas fa-file-pdf"></i></a>
+                            </td>
+                        </tr>
+                        {% else %}
+                            {% for c in item.cursos %}
+                            <tr {% if forloop.last and not item.tiene_otras %}style="border-bottom:2px solid #222;"{% endif %}>
+                                {% if forloop.first %}
+                                <td rowspan="{{ item.rowspan_formato }}" class="text-center fw-bold align-middle">{{ forloop.parentloop.counter }}</td>
+                                <td rowspan="{{ item.rowspan_formato }}" class="align-middle">
+                                    <strong>{{ item.profesor.nombres }}</strong>
+                                    <br><small class="text-muted">{{ item.profesor.identificacion }}</small>
+                                </td>
+                                {% endif %}
+                                <td>{{ c.programa }}</td>
+                                <td class="text-center fw-semibold">{{ c.codigo }}</td>
+                                <td>{{ c.nombre }}</td>
+                                <td class="text-center">{{ c.semestre }}</td>
+                                <td class="text-center">{{ c.grupo }}</td>
+                                <td>{{ c.horario }}</td>
+                                <td class="text-center">{{ c.franja }}</td>
+                                <td class="text-center">{{ c.estudiantes_proyectados }}</td>
+                                <td class="text-center fw-bold">{{ c.horas_curso_txt }}</td>
+                                <td class="text-center"></td>
+                                {% if forloop.first %}
+                                <td rowspan="{{ item.rowspan_formato }}" class="text-center fw-bold align-middle">
+                                    <span class="badge {% if item.excede_limite %}bg-danger{% else %}bg-success{% endif %} fs-6">{{ item.total_horas_txt }}</span>
+                                </td>
+                                {% endif %}
+                                <td></td>
+                                {% if forloop.first %}
+                                <td rowspan="{{ item.rowspan_formato }}" class="align-middle"><small>{{ item.lineamiento }}</small></td>
+                                <td rowspan="{{ item.rowspan_formato }}" class="text-center text-nowrap align-middle">
+                                    <a href="{% url 'funciones_adicionales:reporte_profesor' item.profesor.pk %}?periodo={{ periodo|urlencode }}{% if coordinacion_filtro %}&coordinacion={{ coordinacion_filtro|urlencode }}{% endif %}" class="btn btn-sm btn-outline-info" title="Ver individual"><i class="fas fa-eye"></i></a>
+                                    <a href="{% url 'funciones_adicionales:profesor_excel' item.profesor.pk %}?periodo={{ periodo|urlencode }}{% if coordinacion_filtro %}&coordinacion={{ coordinacion_filtro|urlencode }}{% endif %}" class="btn btn-sm btn-outline-success" title="Excel individual"><i class="fas fa-file-excel"></i></a>
+                                    <a href="{% url 'funciones_adicionales:profesor_pdf' item.profesor.pk %}?periodo={{ periodo|urlencode }}{% if coordinacion_filtro %}&coordinacion={{ coordinacion_filtro|urlencode }}{% endif %}" class="btn btn-sm btn-outline-danger" title="PDF individual"><i class="fas fa-file-pdf"></i></a>
+                                </td>
+                                {% endif %}
+                            </tr>
+                            {% endfor %}
+                            {% if item.tiene_otras %}
+                            <tr style="background:#f8fafc; border-bottom:2px solid #222;">
+                                <td></td>
+                                <td></td>
+                                <td class="fw-bold">OTRAS ACTIVIDADES</td>
+                                <td></td>
+                                <td></td>
+                                <td></td>
+                                <td></td>
+                                <td></td>
+                                <td></td>
+                                <td class="text-center fw-bold">{% if item.horas_otras > 0 %}{{ item.horas_otras_txt }}{% endif %}</td>
+                                <td>{{ item.descripcion_actividad }}</td>
+                            </tr>
                             {% endif %}
-                        </td>
-                        <td class="text-center fw-semibold">{{ item.total_estudiantes }}</td>
-                        <td class="text-center fw-bold text-primary">{{ item.horas_clase }} h</td>
-                        <td class="text-center fw-bold text-warning-emphasis">{{ item.horas_otras }} h</td>
-                        <td class="text-center">
-                            <span class="badge {% if item.excede_limite %}bg-danger{% else %}bg-success{% endif %}">{{ item.total_horas }} h</span>
-                        </td>
-                        <td style="max-width:220px;"><small>{{ item.descripcion_actividad|default:"-" }}</small></td>
-                        <td class="text-center text-nowrap">
-                            <a href="{% url 'funciones_adicionales:reporte_profesor' item.profesor.pk %}?periodo={{ periodo|urlencode }}{% if coordinacion_filtro %}&coordinacion={{ coordinacion_filtro|urlencode }}{% endif %}" class="btn btn-sm btn-outline-info" title="Ver individual"><i class="fas fa-eye"></i></a>
-                            <a href="{% url 'funciones_adicionales:profesor_excel' item.profesor.pk %}?periodo={{ periodo|urlencode }}{% if coordinacion_filtro %}&coordinacion={{ coordinacion_filtro|urlencode }}{% endif %}" class="btn btn-sm btn-outline-success" title="Excel individual"><i class="fas fa-file-excel"></i></a>
-                            <a href="{% url 'funciones_adicionales:profesor_pdf' item.profesor.pk %}?periodo={{ periodo|urlencode }}{% if coordinacion_filtro %}&coordinacion={{ coordinacion_filtro|urlencode }}{% endif %}" class="btn btn-sm btn-outline-danger" title="PDF individual"><i class="fas fa-file-pdf"></i></a>
-                        </td>
-                    </tr>
+                        {% endif %}
                     {% empty %}
                     <tr>
-                        <td colspan="9" class="text-center text-muted py-4">No hay registros para mostrar.</td>
+                        <td colspan="16" class="text-center text-muted py-4">No hay registros para mostrar.</td>
                     </tr>
                     {% endfor %}
                 </tbody>
                 <tfoot>
-                    <tr class="table-success fw-bold fs-6">
-                        <td colspan="3" class="text-end">TOTAL GENERAL ({{ totales.total_profesores }} profesores · {{ totales.total_cursos }} cursos):</td>
+                    <tr class="fw-bold" style="background:#d9e1f2; color:#000;">
+                        <td colspan="9" class="text-end">TOTAL GENERAL ({{ totales.total_profesores }} profesores · {{ totales.total_cursos }} cursos):</td>
                         <td class="text-center">{{ totales.total_estudiantes }}</td>
                         <td class="text-center">{{ totales.horas_aula }} h</td>
                         <td class="text-center">{{ totales.horas_otras }} h</td>
                         <td class="text-center">{{ totales.total_horas }} h</td>
-                        <td colspan="2" class="small text-muted">Horas Aula + Otras Act.</td>
+                        <td colspan="3" class="small text-muted text-center">Horas Aula + Otras Actividades</td>
                     </tr>
                 </tfoot>
             </table>

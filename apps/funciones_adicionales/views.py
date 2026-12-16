@@ -22,7 +22,13 @@ from apps.profesores.models import Profesor
 from apps.asignaciones.models import Asignacion
 from apps.asignaciones.views import DIAS_SEMANA_ORDEN
 from .models import ProyeccionAsignacion, FuncionAdicional, MAX_HORAS_SEMANALES
-from .excel_generator import generar_excel_funciones_general, generar_excel_funciones_profesor
+from .excel_generator import (
+    generar_excel_funciones_general,
+    generar_excel_funciones_profesor,
+    _fechas_por_periodo,
+    _num_limpio,
+    _lineamiento_profesor,
+)
 from .pdf_generator import generar_pdf_funciones_general, generar_pdf_funciones_profesor
 
 
@@ -88,6 +94,7 @@ def construir_datos_profesor(profesor, periodo, coordinacion=''):
             'particularidad': a.jornada_particularidad,
             'jornada_badge': a.jornada_badge_class,
             'horas_curso': horas_curso,
+            'horas_curso_txt': _num_limpio(horas_curso),
             'duracion_texto': a.duracion_display(),
             'estudiantes_proyectados': est_proy,
         })
@@ -97,6 +104,8 @@ def construir_datos_profesor(profesor, periodo, coordinacion=''):
     horas_otras = funcion.horas_otras_actividades if funcion else Decimal('0.00')
     descripcion = funcion.descripcion_actividad if funcion else ''
     total_horas = (horas_clase + horas_otras).quantize(Decimal('0.01'))
+    tiene_otras = (horas_otras > Decimal('0.00')) or bool((descripcion or '').strip())
+    rowspan_formato = len(cursos) + (1 if (cursos and tiene_otras) else 0) if cursos else 1
 
     return {
         'profesor': profesor,
@@ -105,8 +114,13 @@ def construir_datos_profesor(profesor, periodo, coordinacion=''):
         'num_cursos': len(cursos),
         'horas_clase': horas_clase,
         'horas_otras': horas_otras,
+        'horas_otras_txt': _num_limpio(horas_otras),
         'total_horas': total_horas,
+        'total_horas_txt': _num_limpio(total_horas),
         'descripcion_actividad': descripcion,
+        'tiene_otras': tiene_otras,
+        'rowspan_formato': rowspan_formato,
+        'lineamiento': _lineamiento_profesor(profesor),
         'total_estudiantes': total_estudiantes,
         'excede_limite': total_horas > MAX_HORAS_SEMANALES,
         'disponible_40': max(Decimal('0.00'), (MAX_HORAS_SEMANALES - total_horas).quantize(Decimal('0.01'))),
@@ -274,6 +288,7 @@ def reporte_general(request):
     resumen, totales = construir_datos_generales(periodo, area=area, coordinacion=coordinacion)
     periodos = _periodos_disponibles(periodo)
 
+    f_ini, f_fin = _fechas_por_periodo(periodo)
     return render(request, 'funciones_adicionales/reporte_general.html', {
         'resumen': resumen,
         'totales': totales,
@@ -281,6 +296,10 @@ def reporte_general(request):
         'periodos': sorted(periodos, reverse=True),
         'area_filtro': area,
         'coordinacion_filtro': coordinacion,
+        'coordinacion_label': dict(Asignacion.AREA_CHOICES).get(coordinacion, '') if coordinacion else '',
+        'area_label': dict(Profesor.AREA_CHOICES).get(area, '') if area else '',
+        'fecha_inicio_periodo': f_ini,
+        'fecha_fin_periodo': f_fin,
         'areas': Profesor.AREA_CHOICES,
         'coordinaciones': Asignacion.AREA_CHOICES,
     })

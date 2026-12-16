@@ -2453,13 +2453,21 @@ class AsignacionAcademicaTests(TestCase):
         self.assertContains(r_nat, self.prof2.nombres)
         self.assertNotContains(r_nat, self.prof1.nombres)
 
-        # Excel y PDF filtrados por coordinación incluyen la coordinación en el nombre y filtros
+        # Excel y PDF filtrados por coordinación incluyen el diseño FORMATO PROYECCIÓN DE ASIGNACIÓN ACADÉMICA
         r_xls = self.client.get(reverse('funciones_adicionales:general_excel') + '?periodo=2027-1&coordinacion=ciencias_exactas')
         self.assertEqual(r_xls.status_code, 200)
         self.assertIn('ciencias_exactas.xlsx', r_xls['Content-Disposition'])
         wb = load_workbook(io.BytesIO(r_xls.content))
+        ws = wb.active
+        self.assertEqual(ws['D1'].value, 'FORMATO PROYECCIÓN DE ASIGNACIÓN ACADÉMICA')
+        self.assertEqual(ws['A3'].value, 'PROGRAMA ACADEMICO Y/O DEPENDENCIA:')
+        self.assertEqual(ws['C5'].value, 'PROGRAMA (CASILLA PARA CURSOS DE CBSH)')
+        self.assertEqual(ws['C5'].fill.start_color.rgb[-6:], 'FFFF00')
+        self.assertEqual(ws['M5'].value, 'TOTAL HORAS')
+        self.assertEqual(ws['M5'].alignment.textRotation, 90)
+        self.assertEqual(ws['O5'].value, 'LINEAMIENTO APLICADO AL PROFESOR')
         texto_hoja = ' '.join(
-            str(cell.value) for row in wb.active.iter_rows() for cell in row if cell.value is not None
+            str(cell.value) for row in ws.iter_rows() for cell in row if cell.value is not None
         )
         self.assertIn('Coordinación: Ciencias Exactas', texto_hoja)
         self.assertIn(self.prof1.nombres, texto_hoja)
