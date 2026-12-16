@@ -497,13 +497,12 @@ def asignacion_crear(request):
             request.GET.get('area_coordinacion', '').strip()
             or (request.user.area_coordinacion_default if request.user.es_coordinador else Asignacion.AREA_EXACTAS)
         ),
+        'grupo': request.GET.get('grupo', '').strip() or 'T01',
     }
     if request.GET.get('materia', '').isdigit():
         initial['materia'] = int(request.GET.get('materia'))
     if request.GET.get('profesor', '').isdigit():
         initial['profesor'] = int(request.GET.get('profesor'))
-    if request.GET.get('grupo', '').strip():
-        initial['grupo'] = request.GET.get('grupo').strip()
 
     errores_bloques = []
     extra_bloques_post = []

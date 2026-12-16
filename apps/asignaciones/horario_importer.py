@@ -307,7 +307,7 @@ def _parsear_bloques_pm_do_cib_fo14(filas):
                     aula_limpia = re.sub(r'^aula\s*:?\s*', '', aula_raw, flags=re.IGNORECASE).strip()
                     grupo_limpio = re.sub(r'^grupo\s*:?\s*', '', grupo_raw, flags=re.IGNORECASE).strip()
                     if not grupo_limpio:
-                        grupo_limpio = 'G01'
+                        grupo_limpio = 'T01'
 
                     raw_slots.append({
                         'dia_semana': dia_key,

@@ -19,7 +19,7 @@ class AsignacionForm(forms.ModelForm):
         widgets = {
             'materia': forms.Select(attrs={'class': 'form-select', 'id': 'asig-materia'}),
             'materias_fusionadas': forms.SelectMultiple(attrs={'class': 'form-select d-none', 'id': 'asig-materias-fusionadas'}),
-            'grupo': forms.TextInput(attrs={'class': 'form-control', 'id': 'asig-grupo', 'placeholder': 'Ej: T01, T02, G01, L01'}),
+            'grupo': forms.TextInput(attrs={'class': 'form-control', 'id': 'asig-grupo', 'placeholder': 'Ej: T01, T02, L01'}),
             'profesor': forms.Select(attrs={'class': 'form-select', 'id': 'asig-profesor'}),
             'espacio': forms.Select(attrs={'class': 'form-select', 'id': 'asig-espacio'}),
             'area_coordinacion': forms.Select(attrs={'class': 'form-select', 'id': 'asig-area'}),
@@ -62,6 +62,9 @@ class AsignacionForm(forms.ModelForm):
         self.fields['espacio'].queryset = esp_qs.distinct().order_by('sede__nombre', 'tipo', 'nombre')
         self.fields['espacio'].required = False
         self.fields['espacio'].empty_label = '-- Por asignar (definir salón después) --'
+
+    def clean_grupo(self):
+        return (self.cleaned_data.get('grupo') or '').strip() or 'T01'
 
     def clean_periodo(self):
         return self.cleaned_data['periodo'].strip()

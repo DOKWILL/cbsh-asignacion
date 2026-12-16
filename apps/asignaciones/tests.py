@@ -2169,14 +2169,17 @@ class AsignacionAcademicaTests(TestCase):
         m_isi = Materia.objects.get(codigo='11144', programa=self.prog_isi, tipo_malla='Malla 22, 9 semestres')
         m_med = Materia.objects.get(codigo='11144', programa=self.prog_med, tipo_malla='Malla 14, 10 semestres')
 
-        # El dropdown de Nueva Asignación muestra Programa y Malla para distinguirlos
+        # El dropdown de Nueva Asignación muestra Programa y Malla para distinguirlos y el grupo por defecto es T01
         r_form = self.client.get(reverse('asignaciones:crear'))
+        self.assertContains(r_form, 'value="T01"')
+        self.assertEqual(Asignacion._meta.get_field('grupo').default, 'T01')
         self.assertContains(r_form, '11144 - PENSAMIENTO LOGICO Y MATEMATICO — Ingeniería de Sistemas | Malla 22, 9 semestres')
         self.assertContains(r_form, '11144 - PENSAMIENTO LOGICO Y MATEMATICO — Medicina | Malla 14, 10 semestres')
 
+        # Si se envía grupo vacío, guarda por defecto T01
         r_a1 = self.client.post(reverse('asignaciones:crear'), {
             'materia': m_isi.pk,
-            'grupo': 'T01',
+            'grupo': '',
             'profesor': self.prof1.pk,
             'espacio': self.aula1.pk,
             'area_coordinacion': Asignacion.AREA_EXACTAS,
@@ -2187,6 +2190,7 @@ class AsignacionAcademicaTests(TestCase):
             'activa': True,
         })
         self.assertEqual(r_a1.status_code, 302)
+        self.assertEqual(Asignacion.objects.get(materia=m_isi, periodo='2027-1').grupo, 'T01')
 
         r_a2 = self.client.post(reverse('asignaciones:crear'), {
             'materia': m_med.pk,

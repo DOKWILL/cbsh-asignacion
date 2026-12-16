@@ -54,9 +54,9 @@ class Asignacion(models.Model):
         help_text='Cursos de igual o similar denominación de otros programas que se dictan en conjunto en este mismo bloque.',
     )
     grupo = models.CharField(
-        max_length=20, blank=True, default='G01',
+        max_length=20, blank=True, default='T01',
         verbose_name='Grupo / Sección',
-        help_text='Ej: G01, G02, T01, L01'
+        help_text='Ej: T01, T02, L01'
     )
     espacio = models.ForeignKey(
         'espacios.EspacioFisico', on_delete=models.PROTECT,
