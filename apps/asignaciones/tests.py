@@ -2477,6 +2477,66 @@ class AsignacionAcademicaTests(TestCase):
         self.assertEqual(r_pdf.status_code, 200)
         self.assertIn('ciencias_exactas.pdf', r_pdf['Content-Disposition'])
 
+    def test_dashboard_filtros_detallados_y_api_todos_los_roles(self):
+        # Crear asignaciones variadas (diferente coordinación, programa, espacio y día)
+        Asignacion.objects.create(
+            materia=self.mat_calc,  # ISI Sem 1
+            profesor=self.prof1,
+            espacio=self.aula1,
+            area_coordinacion=Asignacion.AREA_EXACTAS,
+            periodo='2027-1',
+            grupo='T01',
+            dia_semana='lunes',
+            hora_inicio=time(8, 0),
+            hora_fin=time(10, 0),
+            activa=True,
+        )
+        Asignacion.objects.create(
+            materia=self.mat_bio,  # Medicina Sem 1
+            profesor=self.prof2,
+            espacio=None,  # Por asignar
+            area_coordinacion=Asignacion.AREA_NATURALES,
+            periodo='2027-1',
+            grupo='T01',
+            dia_semana='miercoles',
+            hora_inicio=time(14, 0),
+            hora_fin=time(16, 0),
+            activa=True,
+        )
+
+        # Todos los roles pueden ver el dashboard y consultar su API interactiva
+        rol_fa, _ = Rol.objects.get_or_create(nombre=Rol.FUNCIONES_ADICIONALES)
+        u_fa = Usuario.objects.create_user(username='fa_dash', password='Password123!', rol=rol_fa)
+        for usr in (self.coord_exactas, self.asistente, u_fa):
+            self.client.force_login(usr)
+            r_html = self.client.get(reverse('dashboard:index') + '?periodo=2027-1')
+            self.assertEqual(r_html.status_code, 200)
+            self.assertContains(r_html, 'chartProgramas')
+            self.assertContains(r_html, 'chartProfesores')
+            self.assertContains(r_html, 'chartJornadas')
+            r_api = self.client.get(reverse('dashboard:datos_api') + '?periodo=2027-1')
+            self.assertEqual(r_api.status_code, 200)
+            payload = r_api.json()
+            self.assertTrue(payload['ok'])
+            self.assertEqual(payload['kpis']['total_asignaciones'], 2)
+            self.assertEqual(payload['kpis']['asig_por_asignar'], 1)
+            self.assertEqual(payload['kpis']['pct_con_espacio'], 50.0)
+
+        # Filtros detallados: coordinación + tipo_espacio=por_asignar + día
+        r_f1 = self.client.get(reverse('dashboard:datos_api') + '?periodo=2027-1&coordinacion=ciencias_exactas')
+        d1 = r_f1.json()
+        self.assertEqual(d1['kpis']['total_asignaciones'], 1)
+        self.assertEqual(d1['kpis']['total_horas_aula'], 2.0)
+        self.assertEqual(len(d1['por_programa']), 1)
+        self.assertEqual(d1['por_programa'][0]['programa'], self.prog_isi.nombre)
+
+        r_f2 = self.client.get(reverse('dashboard:datos_api') + '?periodo=2027-1&tipo_espacio=por_asignar&dia=miercoles')
+        d2 = r_f2.json()
+        self.assertEqual(d2['kpis']['total_asignaciones'], 1)
+        self.assertEqual(d2['kpis']['asig_por_asignar'], 1)
+        self.assertEqual(d2['ultimas_asignaciones'][0]['codigo'], self.mat_bio.codigo)
+        self.assertTrue(len(d2['filtros_activos']) >= 3)
+
 
 
 

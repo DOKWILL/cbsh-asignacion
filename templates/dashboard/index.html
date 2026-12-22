@@ -4,316 +4,639 @@
 {% block page_title %}Dashboard — Asignación Académica{% endblock %}
 
 {% block content %}
-<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+<style>
+    .dash-hero {
+        background: linear-gradient(135deg, rgba(9, 132, 59, 0.08) 0%, rgba(35, 152, 126, 0.09) 60%, rgba(13, 110, 253, 0.05) 100%);
+        border: 1px solid rgba(9, 132, 59, 0.16);
+        border-radius: 14px;
+        padding: 16px 20px;
+    }
+    [data-theme="dark"] .dash-hero {
+        background: linear-gradient(135deg, rgba(9, 132, 59, 0.18) 0%, rgba(35, 152, 126, 0.14) 60%, rgba(30, 41, 59, 0.9) 100%);
+        border-color: rgba(52, 211, 153, 0.22);
+    }
+    .dash-filter-card {
+        border-radius: 14px;
+        border: 1px solid rgba(0, 0, 0, 0.08);
+        box-shadow: 0 2px 10px rgba(0, 0, 0, 0.03);
+    }
+    [data-theme="dark"] .dash-filter-card {
+        border-color: rgba(255, 255, 255, 0.08);
+    }
+    .dash-kpi {
+        border-radius: 14px;
+        transition: transform 0.18s ease, box-shadow 0.18s ease;
+        border: 1px solid rgba(0, 0, 0, 0.06);
+        overflow: hidden;
+    }
+    .dash-kpi:hover {
+        transform: translateY(-3px);
+        box-shadow: 0 8px 22px rgba(0, 0, 0, 0.08);
+    }
+    .dash-chart-card {
+        border-radius: 14px;
+        border: 1px solid rgba(0, 0, 0, 0.07);
+        box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
+        transition: box-shadow 0.18s ease;
+    }
+    .dash-chart-card:hover {
+        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.07);
+    }
+    .dash-chart-card .card-header {
+        background: transparent;
+        border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+        padding: 12px 16px;
+        font-weight: 600;
+        font-size: 0.92rem;
+    }
+    [data-theme="dark"] .dash-chart-card .card-header {
+        border-bottom-color: rgba(255, 255, 255, 0.08);
+    }
+    .chart-toggle-group .btn {
+        font-size: 0.72rem;
+        padding: 2px 9px;
+        border-radius: 999px !important;
+    }
+    .chart-hint {
+        font-size: 0.72rem;
+        opacity: 0.72;
+    }
+    .filter-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 10px;
+        border-radius: 999px;
+        background: #ecfdf5;
+        color: #065f46;
+        border: 1px solid #a7f3d0;
+        font-size: 0.76rem;
+        font-weight: 600;
+    }
+    [data-theme="dark"] .filter-chip {
+        background: rgba(16, 185, 129, 0.16);
+        color: #6ee7b7;
+        border-color: rgba(16, 185, 129, 0.35);
+    }
+    .filter-chip button {
+        border: none;
+        background: transparent;
+        color: inherit;
+        padding: 0;
+        line-height: 1;
+        cursor: pointer;
+        opacity: 0.75;
+    }
+    .filter-chip button:hover {
+        opacity: 1;
+    }
+    .dash-empty-state {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        color: #94a3b8;
+        font-size: 0.85rem;
+        pointer-events: none;
+    }
+    .dash-loading-overlay {
+        transition: opacity 0.18s ease;
+    }
+    .dash-loading-overlay.cargando {
+        opacity: 0.55;
+        pointer-events: none;
+    }
+    .kpi-sub {
+        font-size: 0.7rem;
+        opacity: 0.72;
+        margin-top: 2px;
+    }
+</style>
+
+<!-- Encabezado ejecutivo -->
+<div class="dash-hero d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
     <div>
-        <h5 class="mb-0 fw-bold">Panel de Control — CBSH</h5>
-        <small class="text-muted">Periodo activo configurado: <strong>{{ periodo_activo }}</strong> | Control global de cruces de horario y espacios físicos</small>
+        <div class="d-flex align-items-center gap-2 flex-wrap">
+            <h5 class="mb-0 fw-bold"><i class="fas fa-chart-line text-success me-1"></i> Panel Analítico — CBSH</h5>
+            <span class="badge bg-success-subtle text-success-emphasis border border-success-subtle">
+                Periodo activo: {{ periodo_activo }}
+            </span>
+            <span id="dash-status-spinner" class="badge bg-primary d-none">
+                <i class="fas fa-spinner fa-spin me-1"></i>Actualizando gráficas...
+            </span>
+        </div>
+        <small class="text-muted">Haz clic sobre cualquier barra o segmento de las gráficas para filtrar al instante, o combina los filtros avanzados.</small>
     </div>
-    <form method="get" class="d-flex align-items-center gap-2">
-        <select name="periodo" class="form-select form-select-sm" style="min-width:160px;" onchange="this.form.submit()">
-            <option value="">Todos los periodos</option>
-            {% for p in periodos %}
-            <option value="{{ p }}" {% if periodo_filtro == p %}selected{% endif %}>Periodo {{ p }}</option>
-            {% endfor %}
-        </select>
+    <div class="d-flex flex-wrap align-items-center gap-2">
         {% if user.puede_asignar %}
-        <a href="{% url 'asignaciones:crear' %}" class="btn btn-primary btn-sm">
+        <a href="{% url 'asignaciones:crear' %}" class="btn btn-primary btn-sm fw-semibold">
             <i class="fas fa-plus me-1"></i> Nueva Asignación
         </a>
         {% endif %}
-    </form>
-</div>
-
-<!-- KPI Cards -->
-<div class="row g-3 mb-4">
-    <div class="col-xl-2 col-md-4 col-sm-6">
-        <div class="card kpi-card kpi-primary">
-            <div class="card-body d-flex align-items-center gap-3">
-                <div class="kpi-icon"><i class="fas fa-calendar-check"></i></div>
-                <div>
-                    <div class="kpi-value">{{ total_asignaciones }}</div>
-                    <div class="kpi-label">Asignaciones</div>
-                </div>
-            </div>
-        </div>
-    </div>
-    <div class="col-xl-2 col-md-4 col-sm-6">
-        <div class="card kpi-card kpi-info">
-            <div class="card-body d-flex align-items-center gap-3">
-                <div class="kpi-icon"><i class="fas fa-user-tie"></i></div>
-                <div>
-                    <div class="kpi-value">{{ total_profesores }}</div>
-                    <div class="kpi-label">Profesores</div>
-                </div>
-            </div>
-        </div>
-    </div>
-    <div class="col-xl-2 col-md-4 col-sm-6">
-        <div class="card kpi-card kpi-secondary">
-            <div class="card-body d-flex align-items-center gap-3">
-                <div class="kpi-icon"><i class="fas fa-book"></i></div>
-                <div>
-                    <div class="kpi-value">{{ total_materias }}</div>
-                    <div class="kpi-label">Cursos</div>
-                </div>
-            </div>
-        </div>
-    </div>
-    <div class="col-xl-2 col-md-4 col-sm-6">
-        <div class="card kpi-card kpi-success">
-            <div class="card-body d-flex align-items-center gap-3">
-                <div class="kpi-icon"><i class="fas fa-door-open"></i></div>
-                <div>
-                    <div class="kpi-value">{{ total_aulas }}</div>
-                    <div class="kpi-label">Aulas</div>
-                </div>
-            </div>
-        </div>
-    </div>
-    <div class="col-xl-2 col-md-4 col-sm-6">
-        <div class="card kpi-card kpi-warning">
-            <div class="card-body d-flex align-items-center gap-3">
-                <div class="kpi-icon"><i class="fas fa-flask"></i></div>
-                <div>
-                    <div class="kpi-value">{{ total_laboratorios }}</div>
-                    <div class="kpi-label">Laboratorios</div>
-                </div>
-            </div>
-        </div>
-    </div>
-    <div class="col-xl-2 col-md-4 col-sm-6">
-        <div class="card kpi-card {% if total_cruces > 0 %}kpi-danger{% else %}kpi-success{% endif %}">
-            <div class="card-body d-flex align-items-center gap-3">
-                <div class="kpi-icon"><i class="fas {% if total_cruces > 0 %}fa-exclamation-triangle{% else %}fa-shield-alt{% endif %}"></i></div>
-                <div>
-                    <div class="kpi-value">{{ total_cruces }}</div>
-                    <div class="kpi-label">Cruces Activos</div>
-                </div>
-            </div>
-        </div>
+        <a href="{% url 'reportes:franjas_semestre' %}" class="btn btn-outline-success btn-sm">
+            <i class="fas fa-calendar-check me-1"></i> Reporte Semestre
+        </a>
+        <a href="{% url 'reportes:panel' %}" class="btn btn-outline-secondary btn-sm">
+            <i class="fas fa-file-export me-1"></i> Reportes
+        </a>
     </div>
 </div>
 
-<!-- KPI Cards: Funciones Adicionales (Horas Aula y Otras Actividades) -->
-<div class="row g-3 mb-4">
-    <div class="col-xl-3 col-md-6">
-        <div class="card kpi-card kpi-primary">
-            <div class="card-body d-flex align-items-center gap-3">
-                <div class="kpi-icon"><i class="fas fa-chalkboard"></i></div>
-                <div>
-                    <div class="kpi-value">{{ total_horas_aula }} h</div>
-                    <div class="kpi-label">Horas Aula</div>
-                </div>
-            </div>
-        </div>
-    </div>
-    <div class="col-xl-3 col-md-6">
-        <div class="card kpi-card kpi-warning">
-            <div class="card-body d-flex align-items-center gap-3">
-                <div class="kpi-icon"><i class="fas fa-briefcase"></i></div>
-                <div>
-                    <div class="kpi-value">{{ total_horas_otras }} h</div>
-                    <div class="kpi-label">Horas Otras Actividades</div>
-                </div>
-            </div>
-        </div>
-    </div>
-    <div class="col-xl-3 col-md-6">
-        <div class="card kpi-card kpi-success">
-            <div class="card-body d-flex align-items-center gap-3">
-                <div class="kpi-icon"><i class="fas fa-clock"></i></div>
-                <div>
-                    <div class="kpi-value">{{ total_horas_docentes }} h</div>
-                    <div class="kpi-label">Total Horas Profesores</div>
-                </div>
-            </div>
-        </div>
-    </div>
-    <div class="col-xl-3 col-md-6">
-        <div class="card kpi-card kpi-info">
-            <div class="card-body d-flex align-items-center gap-3">
-                <div class="kpi-icon"><i class="fas fa-user-graduate"></i></div>
-                <div>
-                    <div class="kpi-value">{{ total_estudiantes_proyectados }}</div>
-                    <div class="kpi-label">Est. Proyectados</div>
-                </div>
-            </div>
-        </div>
-    </div>
-</div>
-
-<!-- Charts Row -->
-<div class="row g-3 mb-4">
-    <div class="col-lg-5">
-        <div class="card h-100">
-            <div class="card-header d-flex align-items-center gap-2">
-                <i class="fas fa-chart-pie text-primary"></i> Asignaciones por Coordinación
-            </div>
-            <div class="card-body chart-container" style="height:270px;">
-                <canvas id="chartAreas"></canvas>
-            </div>
-        </div>
-    </div>
-    <div class="col-lg-7">
-        <div class="card h-100">
-            <div class="card-header d-flex align-items-center gap-2">
-                <i class="fas fa-chart-bar text-primary"></i> Distribución de Bloques por Día de la Semana
-            </div>
-            <div class="card-body chart-container" style="height:270px;">
-                <canvas id="chartDias"></canvas>
-            </div>
-        </div>
-    </div>
-</div>
-
-<!-- Row 2: Uso de Espacios + Accesos Rápidos -->
-<div class="row g-3 mb-4">
-    <div class="col-lg-5">
-        <div class="card h-100">
-            <div class="card-header d-flex align-items-center gap-2">
-                <i class="fas fa-building text-primary"></i> Uso de Aulas vs Laboratorios
-            </div>
-            <div class="card-body chart-container" style="height:230px;">
-                <canvas id="chartEspacios"></canvas>
-            </div>
-        </div>
-    </div>
-    <div class="col-lg-7">
-        <div class="card h-100">
-            <div class="card-header d-flex align-items-center gap-2">
-                <i class="fas fa-bolt text-primary"></i> Accesos Rápidos
-            </div>
-            <div class="card-body">
-                <div class="row g-2">
-                    {% if user.puede_asignar %}
-                    <div class="col-md-6">
-                        <a href="{% url 'asignaciones:crear' %}" class="btn btn-primary w-100">
-                            <i class="fas fa-plus-circle me-1"></i> Nueva Asignación
-                        </a>
-                    </div>
-                    {% endif %}
-                    <div class="col-md-6">
-                        <a href="{% url 'asignaciones:horario_docentes' %}" class="btn btn-outline-primary w-100">
-                            <i class="fas fa-calendar-week me-1"></i> Ver Horario por Profesor
-                        </a>
-                    </div>
-                    <div class="col-md-6">
-                        <a href="{% url 'funciones_adicionales:lista' %}" class="btn btn-outline-warning text-dark w-100">
-                            <i class="fas fa-tasks me-1"></i> Funciones Adicionales (Horas Aula / Otras)
-                        </a>
-                    </div>
-                    <div class="col-md-6">
-                        <a href="{% url 'reportes:panel' %}" class="btn btn-outline-success w-100">
-                            <i class="fas fa-file-excel me-1"></i> Reportes General (Excel / PDF)
-                        </a>
-                    </div>
-                    {% if user.puede_asignar %}
-                    <div class="col-md-6">
-                        <a href="{% url 'asignaciones:horario_espacios' %}" class="btn btn-outline-primary w-100">
-                            <i class="fas fa-flask me-1"></i> Ocupación Aulas y Labs
-                        </a>
-                    </div>
-                    {% endif %}
-                    {% if user.es_asistente %}
-                    <div class="col-md-6">
-                        <a href="{% url 'profesores:lista' %}" class="btn btn-outline-primary w-100">
-                            <i class="fas fa-user-edit me-1"></i> Editar Profesores
-                        </a>
-                    </div>
-                    <div class="col-md-6">
-                        <a href="{% url 'reportes:profesores_excel' %}" class="btn btn-outline-success w-100">
-                            <i class="fas fa-file-excel me-1"></i> Consolidado Profesores (Excel)
-                        </a>
-                    </div>
-                    <div class="col-md-6">
-                        <a href="{% url 'reportes:profesores_pdf' %}" class="btn btn-outline-danger w-100">
-                            <i class="fas fa-file-pdf me-1"></i> Consolidado Profesores (PDF)
-                        </a>
-                    </div>
-                    {% endif %}
-                    {% if user.es_admin %}
-                    <div class="col-md-6">
-                        <a href="{% url 'profesores:crear' %}" class="btn btn-outline-secondary w-100">
-                            <i class="fas fa-user-plus me-1"></i> Registrar Profesor
-                        </a>
-                    </div>
-                    <div class="col-md-6">
-                        <a href="{% url 'materias:crear' %}" class="btn btn-outline-secondary w-100">
-                            <i class="fas fa-book-medical me-1"></i> Registrar Curso
-                        </a>
-                    </div>
-                    <div class="col-md-6">
-                        <a href="{% url 'espacios:espacio_crear' %}" class="btn btn-outline-secondary w-100">
-                            <i class="fas fa-door-open me-1"></i> Registrar Aula / Lab
-                        </a>
-                    </div>
-                    <div class="col-md-6">
-                        <a href="{% url 'auth_app:usuario_lista' %}" class="btn btn-outline-secondary w-100">
-                            <i class="fas fa-users-cog me-1"></i> Gestionar Usuarios y Roles
-                        </a>
-                    </div>
-                    {% endif %}
-                </div>
-            </div>
-        </div>
-    </div>
-</div>
-
-<!-- Últimas asignaciones -->
-<div class="card">
-    <div class="card-header d-flex justify-content-between align-items-center">
-        <span><i class="fas fa-clock text-primary me-2"></i>Últimas Asignaciones Registradas</span>
-        {% if user.puede_asignar %}
-        <a href="{% url 'asignaciones:lista' %}" class="btn btn-sm btn-outline-primary">Ver todas</a>
-        {% else %}
-        <a href="{% url 'reportes:panel' %}" class="btn btn-sm btn-outline-primary">Ir a Reportes</a>
-        {% endif %}
-    </div>
-    <div class="card-body p-0">
-        <div class="table-responsive">
-            <table class="table table-hover mb-0">
-                <thead>
-                    <tr>
-                        <th>Curso</th>
-                        <th>Coordinación</th>
-                        <th>Profesor</th>
-                        <th>Espacio Físico</th>
-                        <th>Horario</th>
-                        <th>Jornada y Particularidad</th>
-                        <th>Periodo</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for asig in ultimas_asignaciones %}
-                    <tr>
-                        <td>
-                            <strong>{{ asig.materia.codigo }}</strong> — {{ asig.materia.nombre }} {% if asig.grupo %}<span class="badge bg-light text-dark border">{{ asig.grupo }}</span>{% endif %}
-                            {% if asig.materia.tipo_malla or asig.materia.programa %}
-                            <br><small class="text-muted">{% if asig.materia.programa %}{{ asig.materia.programa.nombre }}{% endif %}{% if asig.materia.tipo_malla %} · {{ asig.materia.tipo_malla }}{% endif %}</small>
-                            {% endif %}
-                        </td>
-                        <td><span class="badge {{ asig.area_badge_class }}">{{ asig.get_area_coordinacion_display }}</span></td>
-                        <td><a href="{% url 'asignaciones:horario_docente_detalle' asig.profesor_id %}">{{ asig.profesor.nombres }}</a></td>
-                        <td>
-                            {% if asig.espacio %}
-                            <span class="badge {% if asig.espacio.es_laboratorio %}bg-warning text-dark{% else %}bg-secondary{% endif %}">{{ asig.espacio.get_tipo_display }}</span>
-                            {{ asig.espacio.nombre }} <small class="text-muted">({{ asig.espacio.sede.nombre }})</small>
-                            {% else %}
-                            <span class="badge bg-warning-subtle text-warning-emphasis border border-warning">Por asignar</span>
-                            {% endif %}
-                        </td>
-                        <td><span class="badge bg-dark">{{ asig.horario_display }}</span></td>
-                        <td style="max-width:220px;">
-                            <span class="badge {{ asig.jornada_badge_class }}">{{ asig.jornada_nombre }}</span>
-                            <br><small class="text-muted">{{ asig.jornada_particularidad }}</small>
-                        </td>
-                        <td>{{ asig.periodo }}</td>
-                    </tr>
-                    {% empty %}
-                    <tr><td colspan="7" class="text-center text-muted py-4">No hay asignaciones registradas aún.</td></tr>
+<!-- Barra de Filtros Avanzados (para todos los roles) -->
+<div class="card dash-filter-card mb-3">
+    <div class="card-body py-3">
+        <form method="get" id="form-filtros-dashboard" class="row g-2 align-items-end">
+            <div class="col-6 col-md-3 col-xl-2">
+                <label class="form-label small fw-semibold mb-1"><i class="fas fa-calendar-alt text-success me-1"></i>Periodo</label>
+                <select name="periodo" id="flt-periodo" class="form-select form-select-sm dash-flt">
+                    <option value="">Todos los periodos</option>
+                    {% for p in periodos %}
+                    <option value="{{ p }}" {% if filtros.periodo == p %}selected{% endif %}>Periodo {{ p }}</option>
                     {% endfor %}
-                </tbody>
-            </table>
+                </select>
+            </div>
+            <div class="col-6 col-md-3 col-xl-2">
+                <label class="form-label small fw-semibold mb-1"><i class="fas fa-layer-group text-primary me-1"></i>Coordinación</label>
+                <select name="coordinacion" id="flt-coordinacion" class="form-select form-select-sm dash-flt">
+                    <option value="">Todas</option>
+                    {% for val, lbl in coordinaciones %}
+                    <option value="{{ val }}" {% if filtros.coordinacion == val %}selected{% endif %}>{{ lbl }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-12 col-md-6 col-xl-2">
+                <label class="form-label small fw-semibold mb-1"><i class="fas fa-graduation-cap text-info me-1"></i>Programa</label>
+                <select name="programa" id="flt-programa" class="form-select form-select-sm dash-flt">
+                    <option value="">Todos los programas</option>
+                    {% for pr in programas %}
+                    <option value="{{ pr.pk }}" {% if filtros.programa == pr.pk|stringformat:"s" %}selected{% endif %}>{{ pr.nombre }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-6 col-md-3 col-xl-1">
+                <label class="form-label small fw-semibold mb-1">Semestre</label>
+                <select name="semestre" id="flt-semestre" class="form-select form-select-sm dash-flt">
+                    <option value="">Todos</option>
+                    {% for s in semestres %}
+                    <option value="{{ s }}" {% if filtros.semestre == s|stringformat:"s" %}selected{% endif %}>Sem. {{ s }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-6 col-md-3 col-xl-2">
+                <label class="form-label small fw-semibold mb-1"><i class="fas fa-sun text-warning me-1"></i>Jornada</label>
+                <select name="jornada" id="flt-jornada" class="form-select form-select-sm dash-flt">
+                    <option value="">Todas las jornadas</option>
+                    {% for val, lbl in jornadas %}
+                    <option value="{{ val }}" {% if filtros.jornada == val %}selected{% endif %}>{{ lbl }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-6 col-md-3 col-xl-1">
+                <label class="form-label small fw-semibold mb-1">Sede</label>
+                <select name="sede" id="flt-sede" class="form-select form-select-sm dash-flt">
+                    <option value="">Todas</option>
+                    {% for sd in sedes %}
+                    <option value="{{ sd.pk }}" {% if filtros.sede == sd.pk|stringformat:"s" %}selected{% endif %}>{{ sd.nombre }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-6 col-md-3 col-xl-1">
+                <label class="form-label small fw-semibold mb-1">Espacio</label>
+                <select name="tipo_espacio" id="flt-tipo-espacio" class="form-select form-select-sm dash-flt">
+                    <option value="">Todos</option>
+                    {% for val, lbl in tipos_espacio %}
+                    <option value="{{ val }}" {% if filtros.tipo_espacio == val %}selected{% endif %}>{{ lbl }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-6 col-md-3 col-xl-1">
+                <label class="form-label small fw-semibold mb-1">Día</label>
+                <select name="dia" id="flt-dia" class="form-select form-select-sm dash-flt">
+                    <option value="">Todos</option>
+                    {% for val, lbl in dias_choices %}
+                    <option value="{{ val }}" {% if filtros.dia == val %}selected{% endif %}>{{ lbl }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+        </form>
+
+        <!-- Chips de filtros activos -->
+        <div id="dash-filtros-chips" class="d-flex flex-wrap align-items-center gap-2 mt-2 {% if not filtros_activos %}d-none{% endif %}">
+            <small class="text-muted fw-semibold"><i class="fas fa-filter me-1"></i>Filtros activos:</small>
+            <div id="dash-chips-list" class="d-flex flex-wrap gap-1">
+                {% for f in filtros_activos %}
+                <span class="filter-chip" data-key="{{ f.key }}">
+                    {{ f.label }}
+                    <button type="button" class="btn-quitar-chip" data-key="{{ f.key }}" title="Quitar filtro">&times;</button>
+                </span>
+                {% endfor %}
+            </div>
+            <button type="button" id="btn-limpiar-filtros-dash" class="btn btn-link btn-sm text-danger text-decoration-none py-0 px-1 fw-semibold">
+                <i class="fas fa-times-circle me-1"></i>Limpiar todo
+            </button>
+        </div>
+    </div>
+</div>
+
+<div id="dash-content-area" class="dash-loading-overlay">
+    <!-- Fila 1: KPI Cards principales -->
+    <div class="row g-3 mb-3">
+        <div class="col-xl-2 col-md-4 col-sm-6">
+            <div class="card kpi-card dash-kpi kpi-primary h-100">
+                <div class="card-body d-flex align-items-center gap-3">
+                    <div class="kpi-icon"><i class="fas fa-calendar-check"></i></div>
+                    <div>
+                        <div class="kpi-value" id="kpi-asignaciones">{{ total_asignaciones }}</div>
+                        <div class="kpi-label">Asignaciones</div>
+                        <div class="kpi-sub" id="kpi-espacio-pct">{{ pct_con_espacio }}% con salón</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-xl-2 col-md-4 col-sm-6">
+            <div class="card kpi-card dash-kpi kpi-info h-100">
+                <div class="card-body d-flex align-items-center gap-3">
+                    <div class="kpi-icon"><i class="fas fa-user-tie"></i></div>
+                    <div>
+                        <div class="kpi-value" id="kpi-profesores">{{ total_profesores }}</div>
+                        <div class="kpi-label" id="kpi-profesores-lbl">{% if hay_filtros_especificos %}Prof. en filtro{% else %}Profesores{% endif %}</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-xl-2 col-md-4 col-sm-6">
+            <div class="card kpi-card dash-kpi kpi-secondary h-100">
+                <div class="card-body d-flex align-items-center gap-3">
+                    <div class="kpi-icon"><i class="fas fa-book"></i></div>
+                    <div>
+                        <div class="kpi-value" id="kpi-materias">{{ total_materias }}</div>
+                        <div class="kpi-label" id="kpi-materias-lbl">{% if hay_filtros_especificos %}Cursos en filtro{% else %}Cursos{% endif %}</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-xl-2 col-md-4 col-sm-6">
+            <div class="card kpi-card dash-kpi kpi-success h-100">
+                <div class="card-body d-flex align-items-center gap-3">
+                    <div class="kpi-icon"><i class="fas fa-door-open"></i></div>
+                    <div>
+                        <div class="kpi-value" id="kpi-aulas">{{ total_aulas }}</div>
+                        <div class="kpi-label">Aulas</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-xl-2 col-md-4 col-sm-6">
+            <div class="card kpi-card dash-kpi kpi-warning h-100">
+                <div class="card-body d-flex align-items-center gap-3">
+                    <div class="kpi-icon"><i class="fas fa-flask"></i></div>
+                    <div>
+                        <div class="kpi-value" id="kpi-labs">{{ total_laboratorios }}</div>
+                        <div class="kpi-label">Laboratorios</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-xl-2 col-md-4 col-sm-6">
+            <div class="card kpi-card dash-kpi {% if total_cruces > 0 %}kpi-danger{% else %}kpi-success{% endif %} h-100" id="card-kpi-cruces">
+                <div class="card-body d-flex align-items-center gap-3">
+                    <div class="kpi-icon"><i id="ico-kpi-cruces" class="fas {% if total_cruces > 0 %}fa-exclamation-triangle{% else %}fa-shield-alt{% endif %}"></i></div>
+                    <div>
+                        <div class="kpi-value" id="kpi-cruces">{{ total_cruces }}</div>
+                        <div class="kpi-label">Cruces Activos</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Fila 2: KPI Cards Funciones Adicionales (Horas Aula, Otras Actividades, Total, Estudiantes) -->
+    <div class="row g-3 mb-4">
+        <div class="col-xl-3 col-md-6">
+            <div class="card kpi-card dash-kpi kpi-primary h-100">
+                <div class="card-body d-flex align-items-center gap-3">
+                    <div class="kpi-icon"><i class="fas fa-chalkboard"></i></div>
+                    <div>
+                        <div class="kpi-value" id="kpi-horas-aula">{{ total_horas_aula }} h</div>
+                        <div class="kpi-label">Horas Aula</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-xl-3 col-md-6">
+            <div class="card kpi-card dash-kpi kpi-warning h-100">
+                <div class="card-body d-flex align-items-center gap-3">
+                    <div class="kpi-icon"><i class="fas fa-briefcase"></i></div>
+                    <div>
+                        <div class="kpi-value" id="kpi-horas-otras">{{ total_horas_otras }} h</div>
+                        <div class="kpi-label">Horas Otras Actividades</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-xl-3 col-md-6">
+            <div class="card kpi-card dash-kpi kpi-success h-100">
+                <div class="card-body d-flex align-items-center gap-3">
+                    <div class="kpi-icon"><i class="fas fa-clock"></i></div>
+                    <div>
+                        <div class="kpi-value" id="kpi-horas-total">{{ total_horas_docentes }} h</div>
+                        <div class="kpi-label">Total Horas Profesores</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-xl-3 col-md-6">
+            <div class="card kpi-card dash-kpi kpi-info h-100">
+                <div class="card-body d-flex align-items-center gap-3">
+                    <div class="kpi-icon"><i class="fas fa-user-graduate"></i></div>
+                    <div>
+                        <div class="kpi-value" id="kpi-estudiantes">{{ total_estudiantes_proyectados }}</div>
+                        <div class="kpi-label">Est. Proyectados</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Fila de Gráficas 1: Coordinaciones + Distribución por Día (Bloques y Horas) -->
+    <div class="row g-3 mb-4">
+        <div class="col-lg-5">
+            <div class="card dash-chart-card h-100">
+                <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+                    <span><i class="fas fa-chart-pie text-success me-1"></i> Por Coordinación</span>
+                    <div class="btn-group chart-toggle-group" role="group">
+                        <button type="button" class="btn btn-success active" data-area-metric="total">Bloques</button>
+                        <button type="button" class="btn btn-outline-success" data-area-metric="horas">Horas</button>
+                    </div>
+                </div>
+                <div class="card-body position-relative" style="height:290px;">
+                    <canvas id="chartAreas"></canvas>
+                    <div id="empty-areas" class="dash-empty-state d-none">
+                        <i class="fas fa-chart-pie fa-2x mb-2 opacity-50"></i>
+                        <span>Sin asignaciones para estos filtros</span>
+                    </div>
+                </div>
+                <div class="card-footer bg-transparent border-0 pt-0 pb-2 px-3">
+                    <span class="chart-hint"><i class="fas fa-mouse-pointer me-1"></i>Clic en una coordinación para filtrar</span>
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-7">
+            <div class="card dash-chart-card h-100">
+                <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+                    <span><i class="fas fa-chart-bar text-primary me-1"></i> Bloques y Horas por Día de la Semana</span>
+                    <div class="btn-group chart-toggle-group" role="group">
+                        <button type="button" class="btn btn-primary active" data-dia-mode="ambos">Ambos</button>
+                        <button type="button" class="btn btn-outline-primary" data-dia-mode="bloques">Bloques</button>
+                        <button type="button" class="btn btn-outline-primary" data-dia-mode="horas">Horas</button>
+                    </div>
+                </div>
+                <div class="card-body position-relative" style="height:290px;">
+                    <canvas id="chartDias"></canvas>
+                    <div id="empty-dias" class="dash-empty-state d-none">
+                        <i class="fas fa-calendar-times fa-2x mb-2 opacity-50"></i>
+                        <span>Sin bloques registrados</span>
+                    </div>
+                </div>
+                <div class="card-footer bg-transparent border-0 pt-0 pb-2 px-3">
+                    <span class="chart-hint"><i class="fas fa-mouse-pointer me-1"></i>Clic en un día para filtrar el tablero</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Fila de Gráficas 2: Espacios Físicos + Jornadas Horarias -->
+    <div class="row g-3 mb-4">
+        <div class="col-lg-5">
+            <div class="card dash-chart-card h-100">
+                <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+                    <span><i class="fas fa-building text-info me-1"></i> Espacios: Aulas, Labs y Por asignar</span>
+                    <div class="btn-group chart-toggle-group" role="group">
+                        <button type="button" class="btn btn-info text-white active" data-esp-type="doughnut">Dona</button>
+                        <button type="button" class="btn btn-outline-info" data-esp-type="polarArea">Polar</button>
+                    </div>
+                </div>
+                <div class="card-body position-relative" style="height:270px;">
+                    <canvas id="chartEspacios"></canvas>
+                    <div id="empty-espacios" class="dash-empty-state d-none">
+                        <i class="fas fa-door-closed fa-2x mb-2 opacity-50"></i>
+                        <span>Sin datos de espacios</span>
+                    </div>
+                </div>
+                <div class="card-footer bg-transparent border-0 pt-0 pb-2 px-3">
+                    <span class="chart-hint"><i class="fas fa-mouse-pointer me-1"></i>Clic en Aulas, Labs o Por asignar para filtrar</span>
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-7">
+            <div class="card dash-chart-card h-100">
+                <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+                    <span><i class="fas fa-sun text-warning me-1"></i> Distribución por Jornada Horaria</span>
+                    <div class="btn-group chart-toggle-group" role="group">
+                        <button type="button" class="btn btn-warning text-dark active" data-jor-metric="total">Bloques</button>
+                        <button type="button" class="btn btn-outline-warning text-dark" data-jor-metric="horas">Horas</button>
+                    </div>
+                </div>
+                <div class="card-body position-relative" style="height:270px;">
+                    <canvas id="chartJornadas"></canvas>
+                    <div id="empty-jornadas" class="dash-empty-state d-none">
+                        <i class="fas fa-clock fa-2x mb-2 opacity-50"></i>
+                        <span>Sin jornadas para estos filtros</span>
+                    </div>
+                </div>
+                <div class="card-footer bg-transparent border-0 pt-0 pb-2 px-3">
+                    <span class="chart-hint"><i class="fas fa-mouse-pointer me-1"></i>Clic en una jornada para filtrar</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Fila de Gráficas 3: Top Programas Académicos + Carga Horaria por Profesor (Horas Aula vs Otras vs 40h) -->
+    <div class="row g-3 mb-4">
+        <div class="col-lg-6">
+            <div class="card dash-chart-card h-100">
+                <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+                    <span><i class="fas fa-graduation-cap text-primary me-1"></i> Top Programas Académicos</span>
+                    <div class="btn-group chart-toggle-group" role="group">
+                        <button type="button" class="btn btn-primary active" data-prog-metric="horas">Horas</button>
+                        <button type="button" class="btn btn-outline-primary" data-prog-metric="bloques">Bloques</button>
+                    </div>
+                </div>
+                <div class="card-body position-relative" style="height:310px;">
+                    <canvas id="chartProgramas"></canvas>
+                    <div id="empty-programas" class="dash-empty-state d-none">
+                        <i class="fas fa-graduation-cap fa-2x mb-2 opacity-50"></i>
+                        <span>Sin programas con carga en este filtro</span>
+                    </div>
+                </div>
+                <div class="card-footer bg-transparent border-0 pt-0 pb-2 px-3">
+                    <span class="chart-hint"><i class="fas fa-mouse-pointer me-1"></i>Incluye cursos fusionados · Clic para filtrar por programa</span>
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-6">
+            <div class="card dash-chart-card h-100">
+                <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+                    <span><i class="fas fa-user-clock text-success me-1"></i> Carga Horaria por Profesor (Límite 40h)</span>
+                    <div class="btn-group chart-toggle-group" role="group">
+                        <button type="button" class="btn btn-success active" data-prof-mode="mayor">Mayor carga</button>
+                        <button type="button" class="btn btn-outline-success" data-prof-mode="menor">&lt; 24h aula</button>
+                    </div>
+                </div>
+                <div class="card-body position-relative" style="height:310px;">
+                    <canvas id="chartProfesores"></canvas>
+                    <div id="empty-profesores" class="dash-empty-state d-none">
+                        <i class="fas fa-user-check fa-2x mb-2 opacity-50"></i>
+                        <span>Sin profesores en esta vista</span>
+                    </div>
+                </div>
+                <div class="card-footer bg-transparent border-0 pt-0 pb-2 px-3">
+                    <span class="chart-hint"><i class="fas fa-external-link-alt me-1"></i>Verde: Horas Aula · Ámbar: Otras Act. · Clic abre horario del profesor</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Accesos Rápidos según Rol -->
+    <div class="card dash-chart-card mb-4">
+        <div class="card-header d-flex align-items-center gap-2">
+            <i class="fas fa-bolt text-warning"></i> Accesos Rápidos
+        </div>
+        <div class="card-body">
+            <div class="row g-2">
+                {% if user.puede_asignar %}
+                <div class="col-md-3 col-sm-6">
+                    <a href="{% url 'asignaciones:crear' %}" class="btn btn-primary w-100 btn-sm">
+                        <i class="fas fa-plus-circle me-1"></i> Nueva Asignación
+                    </a>
+                </div>
+                {% endif %}
+                <div class="col-md-3 col-sm-6">
+                    <a href="{% url 'asignaciones:horario_docentes' %}" class="btn btn-outline-primary w-100 btn-sm">
+                        <i class="fas fa-calendar-week me-1"></i> Horario por Profesor
+                    </a>
+                </div>
+                <div class="col-md-3 col-sm-6">
+                    <a href="{% url 'asignaciones:horario_programas' %}" class="btn btn-outline-primary w-100 btn-sm">
+                        <i class="fas fa-project-diagram me-1"></i> Horario por Programa
+                    </a>
+                </div>
+                <div class="col-md-3 col-sm-6">
+                    <a href="{% url 'funciones_adicionales:lista' %}" class="btn btn-outline-warning text-dark w-100 btn-sm">
+                        <i class="fas fa-tasks me-1"></i> Funciones Adicionales
+                    </a>
+                </div>
+                <div class="col-md-3 col-sm-6">
+                    <a href="{% url 'reportes:panel' %}" class="btn btn-outline-success w-100 btn-sm">
+                        <i class="fas fa-file-excel me-1"></i> Reportes (Excel / PDF)
+                    </a>
+                </div>
+                <div class="col-md-3 col-sm-6">
+                    <a href="{% url 'reportes:franjas_semestre' %}" class="btn btn-outline-success w-100 btn-sm">
+                        <i class="fas fa-calendar-check me-1"></i> Franjas por Semestre
+                    </a>
+                </div>
+                {% if user.puede_asignar %}
+                <div class="col-md-3 col-sm-6">
+                    <a href="{% url 'asignaciones:horario_espacios' %}" class="btn btn-outline-info w-100 btn-sm">
+                        <i class="fas fa-flask me-1"></i> Ocupación Aulas y Labs
+                    </a>
+                </div>
+                {% endif %}
+                {% if user.es_asistente %}
+                <div class="col-md-3 col-sm-6">
+                    <a href="{% url 'profesores:lista' %}" class="btn btn-outline-primary w-100 btn-sm">
+                        <i class="fas fa-user-edit me-1"></i> Editar Profesores
+                    </a>
+                </div>
+                <div class="col-md-3 col-sm-6">
+                    <a href="{% url 'reportes:profesores_excel' %}" class="btn btn-outline-success w-100 btn-sm">
+                        <i class="fas fa-file-excel me-1"></i> Consolidado Prof. (Excel)
+                    </a>
+                </div>
+                {% endif %}
+                {% if user.es_admin %}
+                <div class="col-md-3 col-sm-6">
+                    <a href="{% url 'profesores:crear' %}" class="btn btn-outline-secondary w-100 btn-sm">
+                        <i class="fas fa-user-plus me-1"></i> Registrar Profesor
+                    </a>
+                </div>
+                <div class="col-md-3 col-sm-6">
+                    <a href="{% url 'materias:crear' %}" class="btn btn-outline-secondary w-100 btn-sm">
+                        <i class="fas fa-book-medical me-1"></i> Registrar Curso
+                    </a>
+                </div>
+                <div class="col-md-3 col-sm-6">
+                    <a href="{% url 'auth_app:usuario_lista' %}" class="btn btn-outline-secondary w-100 btn-sm">
+                        <i class="fas fa-users-cog me-1"></i> Usuarios y Roles
+                    </a>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    <!-- Últimas asignaciones filtradas -->
+    <div class="card dash-chart-card">
+        <div class="card-header d-flex justify-content-between align-items-center">
+            <span><i class="fas fa-clock text-primary me-2"></i>Últimas Asignaciones Registradas</span>
+            {% if user.puede_asignar %}
+            <a href="{% url 'asignaciones:lista' %}" class="btn btn-sm btn-outline-primary">Ver todas</a>
+            {% else %}
+            <a href="{% url 'reportes:panel' %}" class="btn btn-sm btn-outline-primary">Ir a Reportes</a>
+            {% endif %}
+        </div>
+        <div class="card-body p-0">
+            <div class="table-responsive">
+                <table class="table table-hover mb-0">
+                    <thead>
+                        <tr>
+                            <th>Curso</th>
+                            <th>Coordinación</th>
+                            <th>Profesor</th>
+                            <th>Espacio Físico</th>
+                            <th>Horario</th>
+                            <th>Jornada y Particularidad</th>
+                            <th>Periodo</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tbody-ultimas-asignaciones">
+                        {% for asig in ultimas_asignaciones %}
+                        <tr>
+                            <td>
+                                <strong>{{ asig.materia.codigo }}</strong> — {{ asig.materia.nombre }} {% if asig.grupo %}<span class="badge bg-light text-dark border">{{ asig.grupo }}</span>{% endif %}
+                                {% if asig.materia.tipo_malla or asig.materia.programa %}
+                                <br><small class="text-muted">{% if asig.materia.programa %}{{ asig.materia.programa.nombre }}{% endif %}{% if asig.materia.tipo_malla %} · {{ asig.materia.tipo_malla }}{% endif %}</small>
+                                {% endif %}
+                                {% if asig.es_fusionado %}
+                                <div class="mt-1"><span class="badge" style="background:#f3e8ff; color:#581c87; border:1px solid #c084fc;"><i class="fas fa-code-branch me-1"></i>{{ asig.etiqueta_fusion }}</span></div>
+                                {% endif %}
+                            </td>
+                            <td><span class="badge {{ asig.area_badge_class }}">{{ asig.get_area_coordinacion_display }}</span></td>
+                            <td><a href="{% url 'asignaciones:horario_docente_detalle' asig.profesor_id %}">{{ asig.profesor.nombres }}</a></td>
+                            <td>
+                                {% if asig.espacio %}
+                                <span class="badge {% if asig.espacio.es_laboratorio %}bg-warning text-dark{% else %}bg-secondary{% endif %}">{{ asig.espacio.get_tipo_display }}</span>
+                                {{ asig.espacio.nombre }} <small class="text-muted">({{ asig.espacio.sede.nombre }})</small>
+                                {% else %}
+                                <span class="badge bg-warning-subtle text-warning-emphasis border border-warning">Por asignar</span>
+                                {% endif %}
+                            </td>
+                            <td><span class="badge bg-dark">{{ asig.horario_display }}</span></td>
+                            <td style="max-width:220px;">
+                                <span class="badge {{ asig.jornada_badge_class }}">{{ asig.jornada_nombre }}</span>
+                                <br><small class="text-muted">{{ asig.jornada_particularidad }}</small>
+                            </td>
+                            <td>{{ asig.periodo }}</td>
+                        </tr>
+                        {% empty %}
+                        <tr><td colspan="7" class="text-center text-muted py-4">No hay asignaciones que coincidan con los filtros seleccionados.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
         </div>
     </div>
 </div>
@@ -322,75 +645,747 @@
 {% block extra_js %}
 <script>
 document.addEventListener('DOMContentLoaded', function() {
-    const areasData = JSON.parse('{{ por_area_json|escapejs }}');
-    const diasData = JSON.parse('{{ por_dia_json|escapejs }}');
+    let estadoDatos = JSON.parse('{{ dashboard_payload_json|escapejs }}');
+    let areaMetric = 'total';
+    let diaMode = 'ambos';
+    let espType = 'doughnut';
+    let jorMetric = 'total';
+    let progMetric = 'horas';
+    let profMode = 'mayor';
 
-    const ctxAreas = document.getElementById('chartAreas');
-    if (ctxAreas && areasData.length > 0) {
-        new Chart(ctxAreas, {
+    const charts = {};
+    const apiDatosUrl = '{% url "dashboard:datos_api" %}';
+
+    function esOscuro() {
+        return document.documentElement.getAttribute('data-theme') === 'dark';
+    }
+
+    function coloresTema() {
+        const dark = esOscuro();
+        return {
+            text: dark ? '#e2e8f0' : '#334155',
+            muted: dark ? '#94a3b8' : '#64748b',
+            grid: dark ? 'rgba(148, 163, 184, 0.14)' : 'rgba(15, 23, 42, 0.07)',
+            border: dark ? '#1e293b' : '#ffffff',
+            tooltipBg: dark ? 'rgba(15, 23, 42, 0.96)' : 'rgba(15, 23, 42, 0.92)',
+        };
+    }
+
+    function fmtHoras(v) {
+        const num = Number(v || 0);
+        return (Math.round(num * 100) / 100).toFixed(2).replace(/\.00$/, '') + ' h';
+    }
+
+    function escapeHtml(str) {
+        return String(str || '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+    }
+
+    // Plugin reutilizable para texto central en gráficas tipo Dona
+    const centerTextPlugin = {
+        id: 'centerTextPlugin',
+        afterDraw(chart) {
+            const cfg = chart.config.options.plugins && chart.config.options.plugins.centerText;
+            if (!cfg || chart.config.type !== 'doughnut') return;
+            const { ctx, chartArea } = chart;
+            if (!chartArea) return;
+            const cx = (chartArea.left + chartArea.right) / 2;
+            const cy = (chartArea.top + chartArea.bottom) / 2;
+            const theme = coloresTema();
+            ctx.save();
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.font = '700 20px system-ui, -apple-system, sans-serif';
+            ctx.fillStyle = theme.text;
+            ctx.fillText(cfg.value || '', cx, cy - 8);
+            ctx.font = '500 11px system-ui, -apple-system, sans-serif';
+            ctx.fillStyle = theme.muted;
+            ctx.fillText(cfg.label || '', cx, cy + 12);
+            ctx.restore();
+        }
+    };
+
+    // Plugin para línea vertical de referencia 40h en gráfica de profesores
+    const limite40Plugin = {
+        id: 'limite40Plugin',
+        afterDatasetsDraw(chart) {
+            if (!chart.config.options.plugins || !chart.config.options.plugins.limite40) return;
+            const xScale = chart.scales.x;
+            const yScale = chart.scales.y;
+            if (!xScale || !yScale || xScale.max < 35) return;
+            const xPos = xScale.getPixelForValue(40);
+            if (xPos < xScale.left || xPos > xScale.right) return;
+            const { ctx } = chart;
+            ctx.save();
+            ctx.beginPath();
+            ctx.setLineDash([5, 4]);
+            ctx.lineWidth = 1.6;
+            ctx.strokeStyle = '#ef4444';
+            ctx.moveTo(xPos, yScale.top);
+            ctx.lineTo(xPos, yScale.bottom);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.fillStyle = '#ef4444';
+            ctx.font = '700 10px system-ui, sans-serif';
+            ctx.textAlign = 'right';
+            ctx.fillText('Máx. 40h', xPos - 4, yScale.top + 11);
+            ctx.restore();
+        }
+    };
+
+    function destruirChart(key) {
+        if (charts[key]) {
+            charts[key].destroy();
+            delete charts[key];
+        }
+    }
+
+    function toggleEmpty(id, isEmpty) {
+        const el = document.getElementById(id);
+        if (el) el.classList.toggle('d-none', !isEmpty);
+    }
+
+    // 1. Gráfica por Coordinación (Doughnut interactivo con centro dinámico)
+    function renderAreas() {
+        destruirChart('areas');
+        const datos = estadoDatos.por_area || [];
+        toggleEmpty('empty-areas', datos.length === 0);
+        if (!datos.length) return;
+
+        const theme = coloresTema();
+        const valores = datos.map(d => areaMetric === 'horas' ? d.horas : d.total);
+        const total = valores.reduce((a, b) => a + b, 0);
+        const palette = {
+            ciencias_exactas: '#09843B',
+            ciencias_naturales: '#0ea5e9',
+            laboratorios: '#f59e0b',
+            administrador: '#6366f1',
+        };
+        const bgColors = datos.map((d, i) => palette[d.key] || ['#09843B', '#0ea5e9', '#f59e0b', '#6366f1'][i % 4]);
+
+        charts.areas = new Chart(document.getElementById('chartAreas'), {
             type: 'doughnut',
+            plugins: [centerTextPlugin],
             data: {
-                labels: areasData.map(d => d.area),
+                labels: datos.map(d => d.area),
                 datasets: [{
-                    data: areasData.map(d => d.total),
-                    backgroundColor: ['#0d6efd', '#09843B', '#f59e0b', '#334155'],
-                    borderWidth: 2,
-                    borderColor: '#fff',
+                    data: valores,
+                    backgroundColor: bgColors,
+                    borderWidth: 3,
+                    borderColor: theme.border,
+                    hoverOffset: 10,
                 }]
             },
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
-                cutout: '60%',
-                plugins: { legend: { position: 'bottom' } }
+                cutout: '66%',
+                onClick: (_, elements) => {
+                    if (!elements.length) return;
+                    const item = datos[elements[0].index];
+                    if (item && item.key) aplicarFiltroDirecto('coordinacion', item.key);
+                },
+                onHover: (evt, els) => { evt.native.target.style.cursor = els.length ? 'pointer' : 'default'; },
+                plugins: {
+                    centerText: {
+                        value: areaMetric === 'horas' ? fmtHoras(total) : String(total),
+                        label: areaMetric === 'horas' ? 'Horas Aula' : 'Bloques',
+                    },
+                    legend: {
+                        position: 'bottom',
+                        labels: { color: theme.text, usePointStyle: true, padding: 14, font: { size: 11 } }
+                    },
+                    tooltip: {
+                        backgroundColor: theme.tooltipBg,
+                        padding: 10,
+                        cornerRadius: 8,
+                        callbacks: {
+                            label: ctx => {
+                                const d = datos[ctx.dataIndex];
+                                const pct = total ? ((valores[ctx.dataIndex] / total) * 100).toFixed(1) : '0';
+                                return ` ${d.area}: ${d.total} bloque(s) · ${fmtHoras(d.horas)} (${pct}%)`;
+                            }
+                        }
+                    }
+                }
             }
         });
     }
 
-    const ctxDias = document.getElementById('chartDias');
-    if (ctxDias) {
-        new Chart(ctxDias, {
+    // 2. Gráfica por Día de la Semana (Combo Barras + Línea de Horas)
+    function renderDias() {
+        destruirChart('dias');
+        const datos = estadoDatos.por_dia || [];
+        const tieneDatos = datos.some(d => d.total > 0 || d.horas > 0);
+        toggleEmpty('empty-dias', !tieneDatos);
+        if (!tieneDatos) return;
+
+        const canvas = document.getElementById('chartDias');
+        const ctx2d = canvas.getContext('2d');
+        const grad = ctx2d.createLinearGradient(0, 0, 0, 260);
+        grad.addColorStop(0, 'rgba(9, 132, 59, 0.92)');
+        grad.addColorStop(1, 'rgba(35, 152, 126, 0.35)');
+        const theme = coloresTema();
+
+        const datasets = [];
+        if (diaMode === 'ambos' || diaMode === 'bloques') {
+            datasets.push({
+                type: 'bar',
+                label: 'Bloques asignados',
+                data: datos.map(d => d.total),
+                backgroundColor: grad,
+                borderColor: '#09843B',
+                borderWidth: 1.5,
+                borderRadius: 8,
+                maxBarThickness: 42,
+                yAxisID: 'y',
+            });
+        }
+        if (diaMode === 'ambos' || diaMode === 'horas') {
+            datasets.push({
+                type: diaMode === 'horas' ? 'bar' : 'line',
+                label: 'Horas Aula',
+                data: datos.map(d => d.horas),
+                backgroundColor: diaMode === 'horas' ? 'rgba(14, 165, 233, 0.72)' : 'rgba(14, 165, 233, 0.16)',
+                borderColor: '#0ea5e9',
+                borderWidth: 2.5,
+                borderRadius: 8,
+                tension: 0.35,
+                fill: diaMode === 'ambos',
+                pointRadius: 4,
+                pointHoverRadius: 7,
+                pointBackgroundColor: '#0ea5e9',
+                yAxisID: diaMode === 'ambos' ? 'y1' : 'y',
+            });
+        }
+
+        const scales = {
+            x: { grid: { display: false }, ticks: { color: theme.text, font: { weight: '600' } } },
+            y: {
+                beginAtZero: true,
+                grid: { color: theme.grid },
+                ticks: { color: theme.muted, precision: 0 },
+                title: { display: true, text: diaMode === 'horas' ? 'Horas' : 'Bloques', color: theme.muted, font: { size: 11 } }
+            }
+        };
+        if (diaMode === 'ambos') {
+            scales.y1 = {
+                beginAtZero: true,
+                position: 'right',
+                grid: { drawOnChartArea: false },
+                ticks: { color: '#0ea5e9' },
+                title: { display: true, text: 'Horas Aula', color: '#0ea5e9', font: { size: 11 } }
+            };
+        }
+
+        charts.dias = new Chart(canvas, {
+            type: 'bar',
+            data: { labels: datos.map(d => d.dia), datasets },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                interaction: { mode: 'index', intersect: false },
+                onClick: (_, elements) => {
+                    if (!elements.length) return;
+                    const item = datos[elements[0].index];
+                    if (item && item.key) aplicarFiltroDirecto('dia', item.key);
+                },
+                onHover: (evt, els) => { evt.native.target.style.cursor = els.length ? 'pointer' : 'default'; },
+                scales,
+                plugins: {
+                    legend: { position: 'top', labels: { color: theme.text, usePointStyle: true, font: { size: 11 } } },
+                    tooltip: {
+                        backgroundColor: theme.tooltipBg,
+                        padding: 10,
+                        cornerRadius: 8,
+                    }
+                }
+            }
+        });
+    }
+
+    // 3. Espacios Físicos (Aulas vs Labs vs Por asignar)
+    function renderEspacios() {
+        destruirChart('espacios');
+        const datos = (estadoDatos.por_espacio || []).filter(d => d.total > 0);
+        toggleEmpty('empty-espacios', datos.length === 0);
+        if (!datos.length) return;
+
+        const theme = coloresTema();
+        const colorMap = { aula: '#10b981', laboratorio: '#f59e0b', por_asignar: '#f43f5e' };
+        const total = datos.reduce((a, b) => a + b.total, 0);
+        const pctAsig = estadoDatos.kpis ? estadoDatos.kpis.pct_con_espacio : 0;
+
+        charts.espacios = new Chart(document.getElementById('chartEspacios'), {
+            type: espType,
+            plugins: [centerTextPlugin],
+            data: {
+                labels: datos.map(d => d.label),
+                datasets: [{
+                    data: datos.map(d => d.total),
+                    backgroundColor: datos.map(d => colorMap[d.key] || '#64748b'),
+                    borderWidth: 3,
+                    borderColor: theme.border,
+                    hoverOffset: 8,
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                cutout: espType === 'doughnut' ? '64%' : undefined,
+                scales: espType === 'polarArea' ? {
+                    r: { grid: { color: theme.grid }, ticks: { color: theme.muted, backdropColor: 'transparent' } }
+                } : undefined,
+                onClick: (_, elements) => {
+                    if (!elements.length) return;
+                    const item = datos[elements[0].index];
+                    if (item && item.key) aplicarFiltroDirecto('tipo_espacio', item.key);
+                },
+                onHover: (evt, els) => { evt.native.target.style.cursor = els.length ? 'pointer' : 'default'; },
+                plugins: {
+                    centerText: {
+                        value: `${pctAsig}%`,
+                        label: 'Con salón',
+                    },
+                    legend: { position: 'bottom', labels: { color: theme.text, usePointStyle: true, padding: 12, font: { size: 11 } } },
+                    tooltip: {
+                        backgroundColor: theme.tooltipBg,
+                        padding: 10,
+                        cornerRadius: 8,
+                        callbacks: {
+                            label: ctx => {
+                                const d = datos[ctx.dataIndex];
+                                const pct = total ? ((d.total / total) * 100).toFixed(1) : '0';
+                                return ` ${d.label}: ${d.total} bloque(s) (${pct}%)`;
+                            }
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    // 4. Distribución por Jornada Horaria (Barras Horizontales)
+    function renderJornadas() {
+        destruirChart('jornadas');
+        const datos = estadoDatos.por_jornada || [];
+        toggleEmpty('empty-jornadas', datos.length === 0);
+        if (!datos.length) return;
+
+        const theme = coloresTema();
+        const colores = ['#f59e0b', '#0ea5e9', '#6366f1', '#10b981', '#ec4899', '#14b8a6'];
+        const vals = datos.map(d => jorMetric === 'horas' ? d.horas : d.total);
+
+        charts.jornadas = new Chart(document.getElementById('chartJornadas'), {
             type: 'bar',
             data: {
-                labels: diasData.map(d => d.dia),
+                labels: datos.map(d => d.jornada),
                 datasets: [{
-                    label: 'Bloques asignados',
-                    data: diasData.map(d => d.total),
-                    backgroundColor: 'rgba(9, 132, 59, 0.78)',
-                    borderColor: '#09843B',
-                    borderWidth: 1,
-                    borderRadius: 6,
+                    label: jorMetric === 'horas' ? 'Horas Aula' : 'Bloques',
+                    data: vals,
+                    backgroundColor: datos.map((_, i) => colores[i % colores.length] + 'cc'),
+                    borderColor: datos.map((_, i) => colores[i % colores.length]),
+                    borderWidth: 1.5,
+                    borderRadius: 8,
+                    maxBarThickness: 28,
                 }]
             },
             options: {
+                indexAxis: 'y',
                 responsive: true,
                 maintainAspectRatio: false,
-                scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } },
-                plugins: { legend: { display: false } }
+                onClick: (_, elements) => {
+                    if (!elements.length) return;
+                    const item = datos[elements[0].index];
+                    if (item && item.key) aplicarFiltroDirecto('jornada', item.key);
+                },
+                onHover: (evt, els) => { evt.native.target.style.cursor = els.length ? 'pointer' : 'default'; },
+                scales: {
+                    x: { beginAtZero: true, grid: { color: theme.grid }, ticks: { color: theme.muted } },
+                    y: { grid: { display: false }, ticks: { color: theme.text, font: { size: 11, weight: '600' } } }
+                },
+                plugins: {
+                    legend: { display: false },
+                    tooltip: {
+                        backgroundColor: theme.tooltipBg,
+                        padding: 10,
+                        cornerRadius: 8,
+                        callbacks: {
+                            label: ctx => {
+                                const d = datos[ctx.dataIndex];
+                                return ` ${d.total} bloque(s) · ${fmtHoras(d.horas)}`;
+                            }
+                        }
+                    }
+                }
             }
         });
     }
 
-    const ctxEsp = document.getElementById('chartEspacios');
-    if (ctxEsp) {
-        new Chart(ctxEsp, {
-            type: 'pie',
+    // 5. Top Programas Académicos (Barras Horizontales con click-to-filter)
+    function renderProgramas() {
+        destruirChart('programas');
+        const datos = estadoDatos.por_programa || [];
+        toggleEmpty('empty-programas', datos.length === 0);
+        if (!datos.length) return;
+
+        const theme = coloresTema();
+        const vals = datos.map(d => progMetric === 'bloques' ? d.bloques : d.horas);
+
+        charts.programas = new Chart(document.getElementById('chartProgramas'), {
+            type: 'bar',
             data: {
-                labels: ['Aulas', 'Laboratorios'],
+                labels: datos.map(d => d.programa.length > 28 ? d.programa.slice(0, 26) + '…' : d.programa),
                 datasets: [{
-                    data: [{{ asig_aulas }}, {{ asig_labs }}],
-                    backgroundColor: ['#23987E', '#f59e0b'],
-                    borderWidth: 2,
-                    borderColor: '#fff',
+                    label: progMetric === 'bloques' ? 'Bloques' : 'Horas Aula',
+                    data: vals,
+                    backgroundColor: 'rgba(99, 102, 241, 0.78)',
+                    borderColor: '#4f46e5',
+                    borderWidth: 1.5,
+                    borderRadius: 7,
+                    maxBarThickness: 24,
                 }]
             },
             options: {
+                indexAxis: 'y',
                 responsive: true,
                 maintainAspectRatio: false,
-                plugins: { legend: { position: 'bottom' } }
+                onClick: (_, elements) => {
+                    if (!elements.length) return;
+                    const item = datos[elements[0].index];
+                    if (item && item.id) aplicarFiltroDirecto('programa', String(item.id));
+                },
+                onHover: (evt, els) => { evt.native.target.style.cursor = els.length ? 'pointer' : 'default'; },
+                scales: {
+                    x: { beginAtZero: true, grid: { color: theme.grid }, ticks: { color: theme.muted } },
+                    y: { grid: { display: false }, ticks: { color: theme.text, font: { size: 11 } } }
+                },
+                plugins: {
+                    legend: { display: false },
+                    tooltip: {
+                        backgroundColor: theme.tooltipBg,
+                        padding: 10,
+                        cornerRadius: 8,
+                        callbacks: {
+                            title: items => datos[items[0].dataIndex].programa,
+                            label: ctx => {
+                                const d = datos[ctx.dataIndex];
+                                const fus = d.fusionados ? ` · ${d.fusionados} fusionado(s)` : '';
+                                return ` ${fmtHoras(d.horas)} · ${d.bloques} bloque(s)${fus}`;
+                            }
+                        }
+                    }
+                }
             }
         });
     }
+
+    // 6. Carga Horaria por Profesor (Barras Apiladas: Horas Aula + Otras Act. + Línea 40h)
+    function renderProfesores() {
+        destruirChart('profesores');
+        const datos = profMode === 'menor'
+            ? (estadoDatos.top_profesores_menor || [])
+            : (estadoDatos.top_profesores_mayor || []);
+        toggleEmpty('empty-profesores', datos.length === 0);
+        if (!datos.length) return;
+
+        const theme = coloresTema();
+        const maxVal = Math.max(42, ...datos.map(d => d.total_horas + 2));
+
+        charts.profesores = new Chart(document.getElementById('chartProfesores'), {
+            type: 'bar',
+            plugins: [limite40Plugin],
+            data: {
+                labels: datos.map(d => d.nombre.length > 26 ? d.nombre.slice(0, 24) + '…' : d.nombre),
+                datasets: [
+                    {
+                        label: 'Horas Aula',
+                        data: datos.map(d => d.horas_aula),
+                        backgroundColor: 'rgba(9, 132, 59, 0.85)',
+                        borderRadius: 4,
+                        maxBarThickness: 22,
+                    },
+                    {
+                        label: 'Otras Actividades',
+                        data: datos.map(d => d.horas_otras),
+                        backgroundColor: 'rgba(245, 158, 11, 0.85)',
+                        borderRadius: 4,
+                        maxBarThickness: 22,
+                    }
+                ]
+            },
+            options: {
+                indexAxis: 'y',
+                responsive: true,
+                maintainAspectRatio: false,
+                onClick: (_, elements) => {
+                    if (!elements.length) return;
+                    const item = datos[elements[0].index];
+                    if (item && item.id) {
+                        const per = document.getElementById('flt-periodo').value;
+                        const qs = per ? `?periodo=${encodeURIComponent(per)}` : '';
+                        window.location.href = `/asignaciones/horarios/${item.id}/${qs}`;
+                    }
+                },
+                onHover: (evt, els) => { evt.native.target.style.cursor = els.length ? 'pointer' : 'default'; },
+                scales: {
+                    x: {
+                        stacked: true,
+                        beginAtZero: true,
+                        suggestedMax: maxVal,
+                        grid: { color: theme.grid },
+                        ticks: { color: theme.muted }
+                    },
+                    y: {
+                        stacked: true,
+                        grid: { display: false },
+                        ticks: { color: theme.text, font: { size: 10.5 } }
+                    }
+                },
+                plugins: {
+                    limite40: true,
+                    legend: { position: 'top', labels: { color: theme.text, usePointStyle: true, font: { size: 11 } } },
+                    tooltip: {
+                        backgroundColor: theme.tooltipBg,
+                        padding: 10,
+                        cornerRadius: 8,
+                        callbacks: {
+                            title: items => datos[items[0].dataIndex].nombre,
+                            afterBody: items => {
+                                const d = datos[items[0].dataIndex];
+                                return `Total: ${fmtHoras(d.total_horas)} / 40 h (${d.bloques} bloques)`;
+                            }
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    function renderizarTodo() {
+        renderAreas();
+        renderDias();
+        renderEspacios();
+        renderJornadas();
+        renderProgramas();
+        renderProfesores();
+    }
+
+    function actualizarKPIsYTabla(data) {
+        const k = data.kpis;
+        document.getElementById('kpi-asignaciones').textContent = k.total_asignaciones;
+        document.getElementById('kpi-espacio-pct').textContent = `${k.pct_con_espacio}% con salón`;
+        document.getElementById('kpi-profesores').textContent = k.total_profesores;
+        document.getElementById('kpi-profesores-lbl').textContent = k.hay_filtros_especificos ? 'Prof. en filtro' : 'Profesores';
+        document.getElementById('kpi-materias').textContent = k.total_materias;
+        document.getElementById('kpi-materias-lbl').textContent = k.hay_filtros_especificos ? 'Cursos en filtro' : 'Cursos';
+        document.getElementById('kpi-aulas').textContent = k.total_aulas;
+        document.getElementById('kpi-labs').textContent = k.total_laboratorios;
+        document.getElementById('kpi-cruces').textContent = k.total_cruces;
+
+        const cardCruces = document.getElementById('card-kpi-cruces');
+        const icoCruces = document.getElementById('ico-kpi-cruces');
+        if (k.total_cruces > 0) {
+            cardCruces.classList.remove('kpi-success');
+            cardCruces.classList.add('kpi-danger');
+            icoCruces.className = 'fas fa-exclamation-triangle';
+        } else {
+            cardCruces.classList.remove('kpi-danger');
+            cardCruces.classList.add('kpi-success');
+            icoCruces.className = 'fas fa-shield-alt';
+        }
+
+        document.getElementById('kpi-horas-aula').textContent = `${Number(k.total_horas_aula).toFixed(2)} h`;
+        document.getElementById('kpi-horas-otras').textContent = `${Number(k.total_horas_otras).toFixed(2)} h`;
+        document.getElementById('kpi-horas-total').textContent = `${Number(k.total_horas_docentes).toFixed(2)} h`;
+        document.getElementById('kpi-estudiantes').textContent = k.total_estudiantes_proyectados;
+
+        // Actualizar chips de filtros activos
+        const chipsWrap = document.getElementById('dash-filtros-chips');
+        const chipsList = document.getElementById('dash-chips-list');
+        const activos = data.filtros_activos || [];
+        if (activos.length) {
+            chipsWrap.classList.remove('d-none');
+            chipsList.innerHTML = activos.map(f =>
+                `<span class="filter-chip" data-key="${escapeHtml(f.key)}">${escapeHtml(f.label)} <button type="button" class="btn-quitar-chip" data-key="${escapeHtml(f.key)}" title="Quitar filtro">&times;</button></span>`
+            ).join('');
+        } else {
+            chipsWrap.classList.add('d-none');
+            chipsList.innerHTML = '';
+        }
+
+        // Actualizar tabla de últimas asignaciones
+        const tbody = document.getElementById('tbody-ultimas-asignaciones');
+        const rows = data.ultimas_asignaciones || [];
+        if (!rows.length) {
+            tbody.innerHTML = '<tr><td colspan="7" class="text-center text-muted py-4">No hay asignaciones que coincidan con los filtros seleccionados.</td></tr>';
+        } else {
+            tbody.innerHTML = rows.map(a => {
+                const grpBadge = a.grupo ? ` <span class="badge bg-light text-dark border">${escapeHtml(a.grupo)}</span>` : '';
+                const subMeta = [a.programa, a.malla].filter(Boolean).join(' · ');
+                const subHtml = subMeta ? `<br><small class="text-muted">${escapeHtml(subMeta)}</small>` : '';
+                const fusHtml = a.es_fusionado
+                    ? `<div class="mt-1"><span class="badge" style="background:#f3e8ff; color:#581c87; border:1px solid #c084fc;"><i class="fas fa-code-branch me-1"></i>${escapeHtml(a.etiqueta_fusion)}</span></div>`
+                    : '';
+                const espHtml = a.espacio_nombre
+                    ? `<span class="badge ${a.espacio_es_lab ? 'bg-warning text-dark' : 'bg-secondary'}">${escapeHtml(a.espacio_tipo)}</span> ${escapeHtml(a.espacio_nombre)} <small class="text-muted">(${escapeHtml(a.espacio_sede)})</small>`
+                    : '<span class="badge bg-warning-subtle text-warning-emphasis border border-warning">Por asignar</span>';
+                return `<tr>
+                    <td><strong>${escapeHtml(a.codigo)}</strong> — ${escapeHtml(a.curso)}${grpBadge}${subHtml}${fusHtml}</td>
+                    <td><span class="badge ${escapeHtml(a.area_badge)}">${escapeHtml(a.area_label)}</span></td>
+                    <td><a href="/asignaciones/horarios/${a.profesor_id}/">${escapeHtml(a.profesor_nombre)}</a></td>
+                    <td>${espHtml}</td>
+                    <td><span class="badge bg-dark">${escapeHtml(a.horario)}</span></td>
+                    <td style="max-width:220px;"><span class="badge ${escapeHtml(a.jornada_badge)}">${escapeHtml(a.jornada_nombre)}</span><br><small class="text-muted">${escapeHtml(a.jornada_part)}</small></td>
+                    <td>${escapeHtml(a.periodo)}</td>
+                </tr>`;
+            }).join('');
+        }
+    }
+
+    async function recargarDashboardAJAX() {
+        const form = document.getElementById('form-filtros-dashboard');
+        const params = new URLSearchParams();
+        form.querySelectorAll('.dash-flt').forEach(sel => {
+            if (sel.value) params.set(sel.name, sel.value);
+        });
+        const qs = params.toString();
+        const nuevaUrl = qs ? `${window.location.pathname}?${qs}` : window.location.pathname;
+        window.history.replaceState({}, '', nuevaUrl);
+
+        const area = document.getElementById('dash-content-area');
+        const spinner = document.getElementById('dash-status-spinner');
+        area.classList.add('cargando');
+        spinner.classList.remove('d-none');
+
+        try {
+            const resp = await fetch(qs ? `${apiDatosUrl}?${qs}` : apiDatosUrl, {
+                headers: { 'X-Requested-With': 'XMLHttpRequest' },
+            });
+            if (!resp.ok) throw new Error('Error de red');
+            const data = await resp.json();
+            if (data.ok) {
+                estadoDatos = data;
+                actualizarKPIsYTabla(data);
+                renderizarTodo();
+            }
+        } catch (err) {
+            form.submit();
+        } finally {
+            area.classList.remove('cargando');
+            spinner.classList.add('d-none');
+        }
+    }
+
+    function aplicarFiltroDirecto(nombre, valor) {
+        const sel = document.querySelector(`#form-filtros-dashboard select[name="${nombre}"]`);
+        if (!sel) return;
+        sel.value = (sel.value === valor) ? '' : valor;
+        recargarDashboardAJAX();
+    }
+
+    // Listeners de filtros
+    document.querySelectorAll('#form-filtros-dashboard .dash-flt').forEach(sel => {
+        sel.addEventListener('change', recargarDashboardAJAX);
+    });
+
+    document.getElementById('btn-limpiar-filtros-dash').addEventListener('click', () => {
+        document.querySelectorAll('#form-filtros-dashboard .dash-flt').forEach(sel => sel.value = '');
+        recargarDashboardAJAX();
+    });
+
+    document.addEventListener('click', e => {
+        const btnChip = e.target.closest('.btn-quitar-chip');
+        if (btnChip) {
+            const key = btnChip.dataset.key;
+            const sel = document.querySelector(`#form-filtros-dashboard select[name="${key}"]`);
+            if (sel) {
+                sel.value = '';
+                recargarDashboardAJAX();
+            }
+        }
+    });
+
+    // Toggles de métricas por gráfica
+    document.querySelectorAll('[data-area-metric]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            areaMetric = btn.dataset.areaMetric;
+            document.querySelectorAll('[data-area-metric]').forEach(b => {
+                b.classList.toggle('active', b === btn);
+                b.classList.toggle('btn-success', b === btn);
+                b.classList.toggle('btn-outline-success', b !== btn);
+            });
+            renderAreas();
+        });
+    });
+
+    document.querySelectorAll('[data-dia-mode]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            diaMode = btn.dataset.diaMode;
+            document.querySelectorAll('[data-dia-mode]').forEach(b => {
+                b.classList.toggle('active', b === btn);
+                b.classList.toggle('btn-primary', b === btn);
+                b.classList.toggle('btn-outline-primary', b !== btn);
+            });
+            renderDias();
+        });
+    });
+
+    document.querySelectorAll('[data-esp-type]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            espType = btn.dataset.espType;
+            document.querySelectorAll('[data-esp-type]').forEach(b => {
+                b.classList.toggle('active', b === btn);
+                b.classList.toggle('btn-info', b === btn);
+                b.classList.toggle('text-white', b === btn);
+                b.classList.toggle('btn-outline-info', b !== btn);
+            });
+            renderEspacios();
+        });
+    });
+
+    document.querySelectorAll('[data-jor-metric]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            jorMetric = btn.dataset.jorMetric;
+            document.querySelectorAll('[data-jor-metric]').forEach(b => {
+                b.classList.toggle('active', b === btn);
+                b.classList.toggle('btn-warning', b === btn);
+                b.classList.toggle('btn-outline-warning', b !== btn);
+            });
+            renderJornadas();
+        });
+    });
+
+    document.querySelectorAll('[data-prog-metric]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            progMetric = btn.dataset.progMetric;
+            document.querySelectorAll('[data-prog-metric]').forEach(b => {
+                b.classList.toggle('active', b === btn);
+                b.classList.toggle('btn-primary', b === btn);
+                b.classList.toggle('btn-outline-primary', b !== btn);
+            });
+            renderProgramas();
+        });
+    });
+
+    document.querySelectorAll('[data-prof-mode]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            profMode = btn.dataset.profMode;
+            document.querySelectorAll('[data-prof-mode]').forEach(b => {
+                b.classList.toggle('active', b === btn);
+                b.classList.toggle('btn-success', b === btn);
+                b.classList.toggle('btn-outline-success', b !== btn);
+            });
+            renderProfesores();
+        });
+    });
+
+    // Re-render automático si el usuario cambia entre Modo Claro y Modo Oscuro
+    new MutationObserver(() => renderizarTodo()).observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ['data-theme'],
+    });
+
+    renderizarTodo();
 });
 </script>
 {% endblock %}
