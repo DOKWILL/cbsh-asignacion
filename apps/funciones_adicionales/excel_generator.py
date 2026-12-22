@@ -113,7 +113,7 @@ def _construir_hoja_formato_proyeccion(ws, resumen, totales, periodo_texto, filt
     ws['A3'].font = est['dep_label']
     ws['A3'].alignment = est['center']
 
-    dep_texto = f'CBSH — {filtros_texto}' if filtros_texto else 'CBSH — Ciencias Básicas, Sociales y Humanas'
+    dep_texto = f'Departamento de Ciencias Básicas Sociales y Humanas — {filtros_texto}' if filtros_texto else 'Departamento de Ciencias Básicas Sociales y Humanas'
     ws.merge_cells('F3:O3')
     ws['F3'] = dep_texto
     ws['F3'].font = est['dep_val']

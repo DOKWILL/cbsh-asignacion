@@ -69,7 +69,7 @@ def generar_excel_general(asignaciones, filtros_texto='Todas las asignaciones ac
     ws['A1'].alignment = est['center']
 
     ws.merge_cells('A2:R2')
-    ws['A2'] = 'ASIGNACIÓN ACADÉMICA — CBSH'
+    ws['A2'] = 'ASIGNACIÓN ACADÉMICA — DEPARTAMENTO DE CIENCIAS BÁSICAS SOCIALES Y HUMANAS'
     ws['A2'].font = est['subtitulo']
     ws['A2'].alignment = est['center']
 
@@ -238,7 +238,7 @@ def generar_excel_horario_profesor(profesor, asignaciones, periodo_texto='Todos 
     ws['A1'].alignment = est['center']
 
     ws.merge_cells(f'A2:{last_col_letter}2')
-    ws['A2'] = f'HORARIO SEMANAL DEL PROFESOR (DÍAS × HORAS) — CBSH | Periodo: {periodo_texto}'
+    ws['A2'] = f'HORARIO SEMANAL DEL PROFESOR (DÍAS × HORAS) — DEPARTAMENTO DE CIENCIAS BÁSICAS SOCIALES Y HUMANAS | Periodo: {periodo_texto}'
     ws['A2'].font = est['subtitulo']
     ws['A2'].alignment = est['center']
 
@@ -441,7 +441,7 @@ def _poblar_hoja_horario_matriz(
     ws['A1'].alignment = est['center']
 
     ws.merge_cells(f'A2:{last_col_letter}2')
-    ws['A2'] = f'HORARIO SEMANAL DEL PROFESOR (DÍAS × HORAS) — CBSH | Periodo: {periodo_texto}'
+    ws['A2'] = f'HORARIO SEMANAL DEL PROFESOR (DÍAS × HORAS) — DEPARTAMENTO DE CIENCIAS BÁSICAS SOCIALES Y HUMANAS | Periodo: {periodo_texto}'
     ws['A2'].font = est['subtitulo']
     ws['A2'].alignment = est['center']
 
@@ -743,7 +743,7 @@ def generar_excel_consolidado_profesores(profesores_info, filtros_texto='Todos l
     ws['A1'].alignment = est['center']
 
     ws.merge_cells('A2:O2')
-    ws['A2'] = 'CONSOLIDADO DE PROFESORES — CBSH'
+    ws['A2'] = 'CONSOLIDADO DE PROFESORES — DEPARTAMENTO DE CIENCIAS BÁSICAS SOCIALES Y HUMANAS'
     ws['A2'].font = est['subtitulo']
     ws['A2'].alignment = est['center']
 
@@ -865,7 +865,7 @@ def generar_excel_horario_programa(programa, asignaciones, periodo_texto='Todos 
     ws_res['A1'].alignment = est['center']
 
     ws_res.merge_cells('A2:F2')
-    ws_res['A2'] = f'HORARIOS POR PROGRAMA ACADÉMICO (1 HOJA POR SEMESTRE) — CBSH | Periodo: {periodo_texto}'
+    ws_res['A2'] = f'HORARIOS POR PROGRAMA ACADÉMICO (1 HOJA POR SEMESTRE) — DEPARTAMENTO DE CIENCIAS BÁSICAS SOCIALES Y HUMANAS | Periodo: {periodo_texto}'
     ws_res['A2'].font = est['subtitulo']
     ws_res['A2'].alignment = est['center']
 
@@ -1132,7 +1132,7 @@ def generar_excel_franjas_por_semestre(filas_franjas, filtros_texto='Todos los s
     ws['A1'].alignment = est['center']
 
     ws.merge_cells('A2:K2')
-    ws['A2'] = 'REPORTE DE CURSOS, GRUPOS, HORARIOS Y FUSIONES POR SEMESTRE (CREACIÓN DE FRANJAS)'
+    ws['A2'] = 'DEPARTAMENTO DE CIENCIAS BÁSICAS SOCIALES Y HUMANAS — REPORTE DE CURSOS, GRUPOS, HORARIOS Y FUSIONES POR SEMESTRE'
     ws['A2'].font = est['subtitulo']
     ws['A2'].alignment = est['center']
 

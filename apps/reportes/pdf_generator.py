@@ -44,14 +44,14 @@ def _encabezado_institucional(elements, styles, subtitulo_doc):
     )
 
     elements.append(Paragraph('UNIVERSIDAD SIMÓN BOLÍVAR', title_style))
-    elements.append(Paragraph('CBSH', subtitle_style))
+    elements.append(Paragraph('Departamento de Ciencias Básicas Sociales y Humanas', subtitle_style))
     elements.append(Paragraph(subtitulo_doc, doc_style))
 
 
 def _pie_pagina(elements, styles):
     elements.append(Spacer(1, 16))
     elements.append(Paragraph(
-        f'Universidad Simón Bolívar — Sistema de Asignación Académica (CBSH) — Generado el {date.today().strftime("%d/%m/%Y")}',
+        f'Universidad Simón Bolívar — Departamento de Ciencias Básicas Sociales y Humanas — Generado el {date.today().strftime("%d/%m/%Y")}',
         ParagraphStyle('Footer', parent=styles['Normal'], fontSize=7.5,
                        alignment=TA_CENTER, textColor=colors.HexColor('#888888'))
     ))

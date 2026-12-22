@@ -58,7 +58,7 @@ def _construir_pdf_formato_proyeccion(resumen, totales, periodo_texto, filtros_t
 
     # 2. Bloque de metadatos institucionales (Dependencia, Periodo, Fecha Inicio, Fecha Fin)
     f_ini, f_fin = _fechas_por_periodo(periodo_texto)
-    dep_texto = f'CBSH — {filtros_texto}' if filtros_texto else 'CBSH — Ciencias Básicas, Sociales y Humanas'
+    dep_texto = f'Departamento de Ciencias Básicas Sociales y Humanas — {filtros_texto}' if filtros_texto else 'Departamento de Ciencias Básicas Sociales y Humanas'
     st_meta_b = ParagraphStyle('MB', parent=styles['Normal'], fontSize=7, leading=8.5, alignment=TA_CENTER, textColor=colors.black)
     st_meta_l = ParagraphStyle('ML', parent=styles['Normal'], fontSize=7, leading=8.5, alignment=TA_LEFT, textColor=colors.black)
 
@@ -222,7 +222,7 @@ def _construir_pdf_formato_proyeccion(resumen, totales, periodo_texto, filtros_t
 
     elements.append(Spacer(1, 8))
     elements.append(Paragraph(
-        f'Universidad Simón Bolívar — Ing. Wilson Castellanos — CBSH — Generado el {date.today().strftime("%d/%m/%Y")}',
+        f'Universidad Simón Bolívar — Ing. Wilson Castellanos — Departamento de Ciencias Básicas Sociales y Humanas — Generado el {date.today().strftime("%d/%m/%Y")}',
         ParagraphStyle('Ft', parent=styles['Normal'], fontSize=7, alignment=TA_CENTER, textColor=colors.HexColor('#666666')),
     ))
 
