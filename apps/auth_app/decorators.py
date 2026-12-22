@@ -103,3 +103,23 @@ def funciones_adicionales_required(view_func):
             return redirect('dashboard:index')
         return view_func(request, *args, **kwargs)
     return wrapper
+
+
+def disponibilidad_espacios_required(view_func):
+    """Permite gestionar la disponibilidad de aulas y laboratorios a Admin y Coordinador de Laboratorios."""
+    @wraps(view_func)
+    def wrapper(request, *args, **kwargs):
+        if not request.user.is_authenticated:
+            messages.warning(request, 'Debe iniciar sesión para acceder.')
+            return redirect('auth_app:login')
+        if request.user.bloqueado:
+            messages.error(request, 'Su cuenta ha sido bloqueada.')
+            return redirect('auth_app:login')
+        if request.user.debe_cambiar_password and request.resolver_match.url_name != 'mi_password':
+            messages.warning(request, 'Debe cambiar su contraseña antes de continuar.')
+            return redirect('auth_app:mi_password')
+        if not request.user.puede_gestionar_disponibilidad_espacios:
+            messages.error(request, 'Solo el Administrador o el Coordinador de Laboratorios pueden configurar la disponibilidad de espacios.')
+            return redirect('asignaciones:horario_espacios')
+        return view_func(request, *args, **kwargs)
+    return wrapper

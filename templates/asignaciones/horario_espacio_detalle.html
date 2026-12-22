@@ -1,6 +1,6 @@
 {% extends "base.html" %}
-{% block title %}Ocupación — {{ espacio.nombre }}{% endblock %}
-{% block page_title %}Ocupación — {{ espacio.nombre }}{% endblock %}
+{% block title %}Disponibilidad y Ocupación — {{ espacio.nombre }}{% endblock %}
+{% block page_title %}Disponibilidad — {{ espacio.nombre }}{% endblock %}
 
 {% block content %}
 <style>
@@ -47,8 +47,21 @@
         background-color: #ffffff;
         height: 100%;
     }
-    .matriz-horario td.celda-slot.celda-ocupada {
-        background-color: #ffffff;
+    .matriz-horario td.celda-disponible {
+        background-color: #f0fdf4;
+        vertical-align: middle;
+        text-align: center;
+    }
+    .matriz-horario td.celda-inhabilitada {
+        background: repeating-linear-gradient(
+            -45deg,
+            #f1f5f9,
+            #f1f5f9 6px,
+            #e2e8f0 6px,
+            #e2e8f0 12px
+        );
+        vertical-align: middle;
+        text-align: center;
     }
     .slot-fill {
         height: 100%;
@@ -93,29 +106,69 @@
 </style>
 
 <div class="page-header no-print">
-    <h2>
-        <i class="fas {% if espacio.es_laboratorio %}fa-flask{% else %}fa-door-open{% endif %}"></i>
-        {{ espacio.nombre }} <small class="text-muted fs-6">({{ espacio.get_tipo_display }} — {{ espacio.sede.nombre }})</small>
-    </h2>
-    <div class="d-flex gap-2">
+    <div>
+        <h2>
+            <i class="fas {% if espacio.es_laboratorio %}fa-flask text-warning{% else %}fa-door-open text-success{% endif %}"></i>
+            {{ espacio.nombre }} <small class="text-muted fs-6">({{ espacio.get_tipo_display }} — {{ espacio.sede.nombre }})</small>
+        </h2>
+        {% if espacio.nota_disponibilidad %}
+        <div class="small text-muted"><i class="fas fa-info-circle me-1"></i>{{ espacio.nota_disponibilidad }}</div>
+        {% endif %}
+    </div>
+    <div class="d-flex flex-wrap gap-2">
         <form method="get">
             <select name="periodo" class="form-select form-select-sm" onchange="this.form.submit()">
                 <option value="">Todos los periodos</option>
                 {% for p in periodos %}<option value="{{ p }}" {% if periodo_filtro == p %}selected{% endif %}>Periodo {{ p }}</option>{% endfor %}
             </select>
         </form>
+        {% if user.puede_gestionar_disponibilidad_espacios %}
+        <a href="{% url 'espacios:espacio_disponibilidad' espacio.pk %}" class="btn btn-success btn-sm fw-semibold">
+            <i class="fas fa-sliders-h me-1"></i> Configurar Disponibilidad
+        </a>
+        {% endif %}
         <button onclick="window.print()" class="btn btn-outline-primary btn-sm"><i class="fas fa-print me-1"></i> Imprimir</button>
-        <a href="{% url 'asignaciones:horario_espacios' %}" class="btn btn-outline-secondary btn-sm"><i class="fas fa-arrow-left me-1"></i> Volver</a>
+        <a href="{% url 'asignaciones:horario_espacios' %}{% if periodo_filtro %}?periodo={{ periodo_filtro|urlencode }}{% endif %}" class="btn btn-outline-secondary btn-sm"><i class="fas fa-arrow-left me-1"></i> Volver</a>
     </div>
 </div>
 
-<div class="card border-0 shadow-sm">
+<!-- Resumen en tiempo real -->
+<div class="card border-0 shadow-sm mb-3">
     <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
-        <span>
-            <strong>Capacidad:</strong> {{ espacio.capacidad }} personas |
-            <strong>Total ocupación:</strong> {{ total_horas_acad_txt }}h ({{ total_asignaciones }} bloque(s))
-        </span>
-        <a href="{% url 'asignaciones:crear' %}" class="btn btn-primary btn-sm no-print"><i class="fas fa-plus me-1"></i> Asignar aquí</a>
+        <div class="d-flex flex-wrap align-items-center gap-2 small">
+            <span><strong>Capacidad:</strong> {{ espacio.capacidad }} personas</span>
+            <span>|</span>
+            <span>
+                <strong>Estado:</strong>
+                {% if not espacio.disponible_para_asignacion %}
+                <span class="badge bg-danger">No disponible</span>
+                {% elif espacio.controlar_disponibilidad %}
+                <span class="badge bg-primary">Disponible por franjas</span>
+                {% else %}
+                <span class="badge bg-success">Disponible total</span>
+                {% endif %}
+            </span>
+            <span>|</span>
+            <span class="badge bg-success-subtle text-success-emphasis border border-success-subtle">
+                <i class="fas fa-check-circle me-1"></i>{{ matriz_horario.bloques_libres }} franja(s) libres
+            </span>
+            <span class="badge bg-primary-subtle text-primary-emphasis border border-primary-subtle">
+                <i class="fas fa-calendar-check me-1"></i>{{ total_horas_acad_txt }}h ocupadas ({{ total_asignaciones }} blq.)
+            </span>
+            <span class="badge bg-secondary-subtle text-secondary-emphasis border">
+                Ocupación: {{ matriz_horario.pct_ocupacion }}%
+            </span>
+        </div>
+        {% if user.puede_asignar and espacio.disponible_para_asignacion %}
+        <a href="{% url 'asignaciones:crear' %}?espacio={{ espacio.pk }}&periodo={{ periodo_filtro|urlencode }}" class="btn btn-primary btn-sm no-print">
+            <i class="fas fa-plus me-1"></i> Asignar aquí
+        </a>
+        {% endif %}
+    </div>
+    <div class="px-3 py-2 bg-light border-bottom small d-flex flex-wrap gap-3">
+        <span><span class="badge bg-success-subtle text-success-emphasis border border-success-subtle">✓ Disponible</span> Franja libre lista para asignar</span>
+        <span><span class="badge bg-primary-subtle text-primary-emphasis border border-primary-subtle">Ocupado</span> Clase asignada en el periodo</span>
+        <span><span class="badge bg-secondary">⛔ No habilitado</span> Fuera de la disponibilidad configurada</span>
     </div>
     <div class="card-body p-0">
         <div class="table-responsive">
@@ -126,7 +179,7 @@
                         {% for dia in matriz_horario.dias_columnas %}
                         <th class="text-center col-dia">
                             <div>{{ dia.nombre|upper }}</div>
-                            <small class="fw-normal opacity-75">{% if dia.tiene_clases %}{{ dia.horas_texto }}{% else %}Disponible{% endif %}</small>
+                            <small class="fw-normal opacity-75">{% if dia.tiene_clases %}{{ dia.horas_texto }} ocupado{% else %}Sin clases{% endif %}</small>
                         </th>
                         {% endfor %}
                     </tr>
@@ -144,41 +197,48 @@
                         {% for celda in fila.celdas %}
                             {% if not celda.skip %}
                             <td {% if celda.rowspan > 1 %}rowspan="{{ celda.rowspan }}"{% endif %}
-                                class="celda-slot {% if celda.asignaciones %}celda-ocupada{% endif %}">
+                                class="celda-slot {% if celda.asignaciones %}celda-ocupada{% elif celda.habilitada %}celda-disponible{% else %}celda-inhabilitada{% endif %}">
                                 {% if celda.asignaciones %}
                                 <div class="slot-fill">
                                 {% for asig in celda.asignaciones %}
                                 <div class="bloque-clase-card {% if asig.area_coordinacion == 'ciencias_exactas' %}area-exactas{% elif asig.area_coordinacion == 'laboratorios' %}area-laboratorios{% else %}area-naturales{% endif %}">
                                     <div class="d-flex justify-content-between align-items-start gap-1">
                                         <span class="fw-bold text-dark">{{ asig.materia.nombre }}</span>
+                                        {% if user.puede_asignar %}
                                         <a href="{% url 'asignaciones:editar' asig.pk %}" class="text-primary no-print" title="Editar asignación">
                                             <i class="fas fa-edit"></i>
                                         </a>
+                                        {% endif %}
                                     </div>
                                     <div class="mt-1 d-flex flex-wrap gap-1 align-items-center">
                                         <span class="badge bg-dark" style="font-size:0.65rem;">{{ asig.materia.codigo }}</span>
                                         {% if asig.grupo %}<span class="badge bg-light text-dark border" style="font-size:0.65rem;">Grp {{ asig.grupo }}</span>{% endif %}
-                                        <span class="badge bg-secondary" style="font-size:0.65rem;">{{ asig.hora_inicio|time:"H:i" }}-{{ asig.hora_fin|time:"H:i" }}</span>
+                                        <span class="badge {{ asig.area_badge_class }}" style="font-size:0.63rem;">{{ asig.get_area_coordinacion_display }}</span>
                                     </div>
-                                    <div class="mt-1">
-                                        <a href="{% url 'asignaciones:horario_docente_detalle' asig.profesor_id %}" class="fw-semibold text-decoration-none" style="font-size:0.72rem;">
-                                            <i class="fas fa-user-tie me-1"></i>{{ asig.profesor.nombres }}
-                                        </a>
+                                    <div class="mt-1 small fw-semibold text-primary">
+                                        <i class="fas fa-chalkboard-teacher me-1"></i>{{ asig.profesor.nombres }}
                                     </div>
-                                    {% if asig.materia.programa %}
-                                    <div class="text-muted mt-auto pt-1" style="font-size:0.68rem;">
-                                        {{ asig.materia.programa.nombre }} · Sem. {{ asig.materia.semestre }}
+                                    <div class="text-muted" style="font-size:0.7rem;">
+                                        <i class="fas fa-clock me-1"></i>{{ asig.hora_inicio|time:"H:i" }}–{{ asig.hora_fin|time:"H:i" }} ({{ asig.periodo }})
                                     </div>
-                                    {% endif %}
-                                    {% if asig.es_fusionado %}
-                                    <div class="mt-1">
-                                        <span class="badge text-white w-100" style="background:#6d28d9; font-size:0.64rem; white-space:normal; text-align:left;">
-                                            <i class="fas fa-code-branch me-1"></i>{{ asig.etiqueta_fusion }}
-                                        </span>
-                                    </div>
-                                    {% endif %}
                                 </div>
                                 {% endfor %}
+                                </div>
+                                {% elif celda.habilitada %}
+                                <div class="py-1">
+                                    <div class="text-success fw-semibold" style="font-size:0.74rem;">
+                                        <i class="fas fa-check-circle me-1"></i>Disponible
+                                    </div>
+                                    {% if user.puede_asignar %}
+                                    <a href="{% url 'asignaciones:crear' %}?espacio={{ espacio.pk }}&dia_semana={{ celda.dia_key }}&hora_inicio={{ celda.hora_inicio_str }}&hora_fin={{ celda.hora_fin_str }}&periodo={{ periodo_filtro|urlencode }}"
+                                       class="btn btn-outline-success py-0 px-2 mt-1 no-print" style="font-size:0.68rem;">
+                                        <i class="fas fa-plus me-1"></i>Asignar
+                                    </a>
+                                    {% endif %}
+                                </div>
+                                {% else %}
+                                <div class="text-muted small py-1" style="font-size:0.72rem;">
+                                    <i class="fas fa-ban me-1"></i>No habilitado
                                 </div>
                                 {% endif %}
                             </td>

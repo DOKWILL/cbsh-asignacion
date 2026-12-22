@@ -102,6 +102,11 @@ class AsignacionForm(forms.ModelForm):
             if info_jornada['error_regla']:
                 raise forms.ValidationError(info_jornada['error_regla'])
 
+        if activa and espacio and dia_semana and hora_inicio and hora_fin:
+            hab_esp, msg_disp = espacio.esta_habilitado_en_franja(dia_semana, hora_inicio, hora_fin)
+            if not hab_esp:
+                raise forms.ValidationError(f'ESPACIO NO DISPONIBLE: {msg_disp}')
+
         if activa and dia_semana and hora_inicio and hora_fin and periodo:
             fusion_ids = [mf.pk for mf in (materias_fusionadas or [])]
             cruces = Asignacion.buscar_cruces_globales(

@@ -112,6 +112,10 @@ class Usuario(AbstractUser):
         return self.es_admin or self.es_coordinador or self.es_funciones_adicionales
 
     @property
+    def puede_gestionar_disponibilidad_espacios(self):
+        return self.es_admin or self.es_laboratorios
+
+    @property
     def area_coordinacion_default(self):
         if self.rol and self.rol.nombre in Rol.COORDINADOR_ROLES:
             return self.rol.nombre

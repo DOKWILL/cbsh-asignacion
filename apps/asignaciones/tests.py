@@ -510,11 +510,11 @@ class AsignacionAcademicaTests(TestCase):
         self.assertEqual(r_pdf.status_code, 200)
         self.assertTrue(r_pdf.content.startswith(b'%PDF'))
 
-        # Bloqueado para Asistente: asignaciones, crear/eliminar/importar profesores, cursos, programas, espacios, usuarios
+        # Bloqueado para Asistente: asignaciones, crear/eliminar/importar profesores, cursos, programas, catálogo espacios, usuarios
+        self.assertEqual(self.client.get(reverse('asignaciones:horario_espacios')).status_code, 200)
         bloqueadas = [
             reverse('asignaciones:lista'),
             reverse('asignaciones:crear'),
-            reverse('asignaciones:horario_espacios'),
             reverse('profesores:crear'),
             reverse('profesores:importar'),
             reverse('profesores:eliminar', args=[self.prof1.pk]),
@@ -2074,11 +2074,11 @@ class AsignacionAcademicaTests(TestCase):
         self.assertEqual(r_all.status_code, 200)
         self.assertTrue(r_all.content.startswith(b'PK'))
 
-        # 4. BLOQUEADO: No puede gestionar asignaciones, editar profesores, ni acceder a catálogos/usuarios
+        # 4. BLOQUEADO: No puede gestionar asignaciones, editar profesores, ni acceder a catálogos/usuarios (sí puede ver disponibilidad de espacios)
+        self.assertEqual(self.client.get(reverse('asignaciones:horario_espacios')).status_code, 200)
         bloqueadas = [
             reverse('asignaciones:lista'),
             reverse('asignaciones:crear'),
-            reverse('asignaciones:horario_espacios'),
             reverse('profesores:crear'),
             reverse('profesores:editar', args=[self.prof1.pk]),
             reverse('profesores:eliminar', args=[self.prof1.pk]),
@@ -2536,6 +2536,110 @@ class AsignacionAcademicaTests(TestCase):
         self.assertEqual(d2['kpis']['asig_por_asignar'], 1)
         self.assertEqual(d2['ultimas_asignaciones'][0]['codigo'], self.mat_bio.codigo)
         self.assertTrue(len(d2['filtros_activos']) >= 3)
+
+    def test_disponibilidad_aulas_y_laboratorios_tiempo_real_y_permisos(self):
+        from apps.espacios.models import DisponibilidadEspacio
+
+        rol_lab, _ = Rol.objects.get_or_create(nombre=Rol.LABORATORIOS)
+        u_lab = Usuario.objects.create_user(username='coord_lab_disp', password='Password123!', rol=rol_lab)
+        rol_fa, _ = Rol.objects.get_or_create(nombre=Rol.FUNCIONES_ADICIONALES)
+        u_fa = Usuario.objects.create_user(username='fa_disp', password='Password123!', rol=rol_fa)
+
+        url_disp_lab = reverse('espacios:espacio_disponibilidad', args=[self.lab1.pk])
+        url_disp_aula = reverse('espacios:espacio_disponibilidad', args=[self.aula1.pk])
+
+        # 1. Solo Admin y Coordinador de Laboratorios pueden configurar disponibilidad (Exactas y Asistente bloqueados)
+        self.client.force_login(self.coord_exactas)
+        self.assertEqual(self.client.get(url_disp_lab).status_code, 302)
+        self.client.force_login(self.asistente)
+        self.assertEqual(self.client.get(url_disp_lab).status_code, 302)
+
+        # 2. Coordinador de Laboratorios configura lab1 disponible SOLO Lunes 08:00-10:00 (2 franjas de 1h)
+        self.client.force_login(u_lab)
+        self.assertEqual(self.client.get(url_disp_lab).status_code, 200)
+        r_cfg = self.client.post(url_disp_lab, {
+            'modo_disponibilidad': 'parcial',
+            'nota_disponibilidad': 'Solo lunes en la mañana por mantenimiento',
+            'franjas': ['lunes|08:00|09:00', 'lunes|09:00|10:00'],
+        })
+        self.assertEqual(r_cfg.status_code, 302)
+        self.lab1.refresh_from_db()
+        self.assertTrue(self.lab1.disponible_para_asignacion)
+        self.assertTrue(self.lab1.controlar_disponibilidad)
+        self.assertEqual(DisponibilidadEspacio.objects.filter(espacio=self.lab1).count(), 2)
+
+        # 3. API en tiempo real: Lunes 08:00-10:00 -> lab1 LIBRE; Lunes 14:00-16:00 -> lab1 NO HABILITADO
+        self.client.force_login(self.coord_exactas)
+        r_api_ok = self.client.get(reverse('asignaciones:espacios_disponibles_api'), {
+            'dia_semana': 'lunes', 'hora_inicio': '08:00', 'hora_fin': '10:00', 'periodo': '2027-1'
+        })
+        d_ok = {e['id']: e for e in r_api_ok.json()['espacios']}
+        self.assertEqual(d_ok[str(self.lab1.pk)]['estado'], 'libre')
+
+        r_api_nh = self.client.get(reverse('asignaciones:espacios_disponibles_api'), {
+            'dia_semana': 'lunes', 'hora_inicio': '14:00', 'hora_fin': '16:00', 'periodo': '2027-1'
+        })
+        d_nh = {e['id']: e for e in r_api_nh.json()['espacios']}
+        self.assertEqual(d_nh[str(self.lab1.pk)]['estado'], 'no_habilitado')
+
+        # 4. Intentar asignar lab1 fuera de franja habilitada (Lunes 14:00-16:00) -> BLOQUEADO
+        r_chk_nh = self.client.get(reverse('asignaciones:verificar_cruce_api'), {
+            'profesor_id': self.prof1.pk, 'espacio_id': self.lab1.pk,
+            'dia_semana': 'lunes', 'hora_inicio': '14:00', 'hora_fin': '16:00', 'periodo': '2027-1'
+        })
+        self.assertFalse(r_chk_nh.json()['valido'])
+        self.assertTrue(bool(r_chk_nh.json()['error_disponibilidad_espacio']))
+
+        r_post_nh = self.client.post(reverse('asignaciones:crear'), {
+            'materia': self.mat_calc.pk, 'grupo': 'T01', 'profesor': self.prof1.pk,
+            'espacio': self.lab1.pk, 'area_coordinacion': Asignacion.AREA_EXACTAS,
+            'periodo': '2027-1', 'dia_semana': 'lunes', 'hora_inicio': '14:00', 'hora_fin': '16:00', 'activa': True,
+        })
+        self.assertEqual(r_post_nh.status_code, 200)
+        self.assertContains(r_post_nh, 'ESPACIO NO DISPONIBLE')
+
+        # 5. Asignar lab1 en franja habilitada (Lunes 08:00-10:00) -> PERMITIDO y cambia en vivo a OCUPADO
+        r_post_ok = self.client.post(reverse('asignaciones:crear'), {
+            'materia': self.mat_calc.pk, 'grupo': 'T01', 'profesor': self.prof1.pk,
+            'espacio': self.lab1.pk, 'area_coordinacion': Asignacion.AREA_EXACTAS,
+            'periodo': '2027-1', 'dia_semana': 'lunes', 'hora_inicio': '08:00', 'hora_fin': '10:00', 'activa': True,
+        })
+        self.assertEqual(r_post_ok.status_code, 302)
+
+        r_api_occ = self.client.get(reverse('asignaciones:espacios_disponibles_api'), {
+            'dia_semana': 'lunes', 'hora_inicio': '08:00', 'hora_fin': '10:00', 'periodo': '2027-1'
+        })
+        d_occ = {e['id']: e for e in r_api_occ.json()['espacios']}
+        self.assertEqual(d_occ[str(self.lab1.pk)]['estado'], 'ocupado')
+
+        # 6. Marcar aula1 como NO DISPONIBLE -> bloquea asignación también desde el reporte (409)
+        self.client.force_login(u_lab)
+        self.client.post(url_disp_aula, {
+            'modo_disponibilidad': 'no_disponible',
+            'nota_disponibilidad': 'En mantenimiento eléctrico',
+        })
+        asig_sin_sal = Asignacion.objects.create(
+            materia=self.mat_bio, profesor=self.prof2, espacio=None,
+            area_coordinacion=Asignacion.AREA_NATURALES, periodo='2027-1',
+            grupo='T01', dia_semana='martes', hora_inicio=time(10, 0), hora_fin=time(12, 0), activa=True,
+        )
+        r_rep_nh = self.client.post(reverse('reportes:asignar_espacio', args=[asig_sin_sal.pk]), {
+            'espacio_id': str(self.aula1.pk),
+        })
+        self.assertEqual(r_rep_nh.status_code, 409)
+        self.assertIn('ESPACIO NO DISPONIBLE', r_rep_nh.json()['error'])
+
+        # 7. TODOS los roles pueden ver la disponibilidad en tiempo real (lista con filtro de franja y matriz detalle)
+        for usr in (self.coord_exactas, u_lab, self.asistente, u_fa):
+            self.client.force_login(usr)
+            r_list = self.client.get(
+                reverse('asignaciones:horario_espacios') + '?periodo=2027-1&dia=lunes&hora_inicio=08:00&hora_fin=10:00'
+            )
+            self.assertEqual(r_list.status_code, 200)
+            self.assertContains(r_list, 'OCUPADO')
+            r_det = self.client.get(reverse('asignaciones:horario_espacio_detalle', args=[self.lab1.pk]) + '?periodo=2027-1')
+            self.assertEqual(r_det.status_code, 200)
+            self.assertContains(r_det, 'No habilitado')
 
 
 

@@ -1,48 +1,95 @@
 {% extends "base.html" %}
-{% block title %}Ocupación de Aulas y Laboratorios{% endblock %}
-{% block page_title %}Ocupación de Aulas y Laboratorios{% endblock %}
+{% block title %}Disponibilidad y Ocupación de Aulas y Laboratorios{% endblock %}
+{% block page_title %}Disponibilidad en Tiempo Real — Aulas y Laboratorios{% endblock %}
 
 {% block content %}
 <div class="page-header">
-    <h2><i class="fas fa-flask"></i> Ocupación de Aulas y Laboratorios</h2>
+    <div>
+        <h2><i class="fas fa-flask text-success"></i> Disponibilidad y Ocupación de Aulas y Laboratorios</h2>
+        <small class="text-muted">Consulte en tiempo real qué espacios están libres, ocupados o habilitados por el encargado de aulas y laboratorios.</small>
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+        <button type="button" class="btn btn-outline-success btn-sm" onclick="window.location.reload()">
+            <i class="fas fa-sync-alt me-1"></i> Actualizar ahora
+        </button>
+        {% if user.puede_asignar %}
+        <a href="{% url 'asignaciones:crear' %}" class="btn btn-primary btn-sm">
+            <i class="fas fa-plus me-1"></i> Nueva Asignación
+        </a>
+        {% endif %}
+    </div>
 </div>
 
-<!-- Filtros -->
-<div class="card mb-3">
+<!-- Filtros generales + Consulta de disponibilidad por Día y Franja Horaria -->
+<div class="card mb-3 border-success">
     <div class="card-body py-3">
         <form method="get" class="row g-2 align-items-end">
-            <div class="col-md-2">
+            <div class="col-6 col-md-2">
                 <label class="form-label small fw-semibold mb-1">Periodo</label>
-                <select name="periodo" class="form-select form-select-sm" onchange="this.form.submit()">
-                    <option value="">Todos los periodos</option>
+                <select name="periodo" class="form-select form-select-sm">
+                    <option value="">Todos</option>
                     {% for p in periodos %}<option value="{{ p }}" {% if periodo_filtro == p %}selected{% endif %}>Periodo {{ p }}</option>{% endfor %}
                 </select>
             </div>
-            <div class="col-md-3">
+            <div class="col-6 col-md-2">
                 <label class="form-label small fw-semibold mb-1">Sede</label>
-                <select name="sede" class="form-select form-select-sm" onchange="this.form.submit()">
-                    <option value="">Todas las sedes</option>
+                <select name="sede" class="form-select form-select-sm">
+                    <option value="">Todas</option>
                     {% for s in sedes %}<option value="{{ s.pk }}" {% if sede_filtro == s.pk|stringformat:"s" %}selected{% endif %}>{{ s.nombre }}</option>{% endfor %}
                 </select>
             </div>
-            <div class="col-md-2">
+            <div class="col-6 col-md-2">
                 <label class="form-label small fw-semibold mb-1">Tipo</label>
-                <select name="tipo" class="form-select form-select-sm" onchange="this.form.submit()">
+                <select name="tipo" class="form-select form-select-sm">
                     <option value="">Aulas y Labs</option>
                     {% for val, lbl in tipos %}<option value="{{ val }}" {% if tipo_filtro == val %}selected{% endif %}>{{ lbl }}</option>{% endfor %}
                 </select>
             </div>
             <div class="col-6 col-md-2">
-                <label class="form-label small fw-semibold mb-1"><i class="fas fa-users text-primary me-1"></i>Capacidad mín.</label>
-                <input type="number" min="0" step="1" name="cap_min" value="{{ cap_min_filtro }}" class="form-control form-control-sm" placeholder="Ej: 30">
+                <label class="form-label small fw-semibold mb-1"><i class="fas fa-users text-primary me-1"></i>Cap. mín. / máx.</label>
+                <div class="input-group input-group-sm">
+                    <input type="number" min="0" name="cap_min" value="{{ cap_min_filtro }}" class="form-control" placeholder="Mín">
+                    <input type="number" min="0" name="cap_max" value="{{ cap_max_filtro }}" class="form-control" placeholder="Máx">
+                </div>
             </div>
             <div class="col-6 col-md-2">
-                <label class="form-label small fw-semibold mb-1">Capacidad máx.</label>
-                <input type="number" min="0" step="1" name="cap_max" value="{{ cap_max_filtro }}" class="form-control form-control-sm" placeholder="Ej: 60">
+                <label class="form-label small fw-semibold mb-1"><i class="fas fa-calendar-day text-success me-1"></i>Consultar Día</label>
+                <select name="dia" class="form-select form-select-sm">
+                    <option value="">-- Cualquier día --</option>
+                    {% for val, lbl in dias_choices %}<option value="{{ val }}" {% if dia_filtro == val %}selected{% endif %}>{{ lbl }}</option>{% endfor %}
+                </select>
             </div>
-            <div class="col-md-1 d-flex gap-1">
-                <button type="submit" class="btn btn-primary btn-sm flex-grow-1" title="Filtrar"><i class="fas fa-filter"></i></button>
-                <a href="{% url 'asignaciones:horario_espacios' %}" class="btn btn-outline-secondary btn-sm" title="Limpiar filtros"><i class="fas fa-undo"></i></a>
+            <div class="col-6 col-md-2">
+                <label class="form-label small fw-semibold mb-1"><i class="fas fa-clock text-success me-1"></i>Franja (Inicio–Fin)</label>
+                <div class="input-group input-group-sm">
+                    <input type="time" name="hora_inicio" value="{{ hora_inicio_filtro }}" class="form-control" title="Hora inicio">
+                    <input type="time" name="hora_fin" value="{{ hora_fin_filtro }}" class="form-control" title="Hora fin">
+                </div>
+            </div>
+            <div class="col-12 d-flex flex-wrap justify-content-between align-items-center gap-2 mt-2">
+                <div class="d-flex flex-wrap align-items-center gap-3">
+                    <div class="form-check mb-0">
+                        <input class="form-check-input" type="checkbox" name="solo_libres" value="1" id="chk-solo-libres" {% if solo_libres_filtro %}checked{% endif %}>
+                        <label class="form-check-label small fw-semibold text-success" for="chk-solo-libres">
+                            <i class="fas fa-check-circle me-1"></i>Mostrar solo espacios libres
+                        </label>
+                    </div>
+                    {% if franja_valida %}
+                    <div class="d-flex flex-wrap gap-1 small">
+                        <span class="badge bg-success"><i class="fas fa-check me-1"></i>{{ tot_libres_franja }} Libre(s)</span>
+                        <span class="badge bg-danger"><i class="fas fa-times me-1"></i>{{ tot_ocupados_franja }} Ocupado(s)</span>
+                        <span class="badge bg-secondary"><i class="fas fa-ban me-1"></i>{{ tot_inhabilitados }} No habilitado(s)</span>
+                    </div>
+                    {% endif %}
+                </div>
+                <div class="d-flex gap-2">
+                    <a href="{% url 'asignaciones:horario_espacios' %}" class="btn btn-outline-secondary btn-sm">
+                        <i class="fas fa-undo me-1"></i> Limpiar
+                    </a>
+                    <button type="submit" class="btn btn-success btn-sm fw-semibold">
+                        <i class="fas fa-search me-1"></i> Consultar Disponibilidad
+                    </button>
+                </div>
             </div>
         </form>
     </div>
@@ -51,7 +98,7 @@
 <div class="card">
     <div class="card-body p-0">
         <div class="table-responsive">
-            <table class="table table-hover mb-0" id="tabla-ocupacion">
+            <table class="table table-hover align-middle mb-0" id="tabla-ocupacion">
                 <thead>
                     <tr>
                         <th>#</th>
@@ -59,17 +106,25 @@
                         <th>Tipo</th>
                         <th>Sede</th>
                         <th class="text-center">Capacidad</th>
-                        <th class="text-center">Bloques Asignados</th>
-                        <th class="text-center">Horas Ocupadas/Sem</th>
-                        <th class="text-center">Días en Uso</th>
-                        <th class="text-center">Horario</th>
+                        <th class="text-center">Config. Disponibilidad</th>
+                        {% if franja_valida %}
+                        <th class="text-center">Estado en Franja</th>
+                        {% endif %}
+                        <th style="min-width:170px;">Disponibilidad Semanal</th>
+                        <th class="text-center">Ocupado / Sem</th>
+                        <th class="text-center">Acciones</th>
                     </tr>
                 </thead>
                 <tbody>
                     {% for item in resumen %}
                     <tr>
                         <td>{{ forloop.counter }}</td>
-                        <td><strong>{{ item.espacio.nombre }}</strong></td>
+                        <td>
+                            <strong>{{ item.espacio.nombre }}</strong>
+                            {% if item.espacio.nota_disponibilidad %}
+                            <br><small class="text-muted"><i class="fas fa-info-circle me-1"></i>{{ item.espacio.nota_disponibilidad }}</small>
+                            {% endif %}
+                        </td>
                         <td>
                             {% if item.espacio.es_laboratorio %}
                             <span class="badge bg-warning text-dark"><i class="fas fa-flask me-1"></i>Laboratorio</span>
@@ -79,17 +134,67 @@
                         </td>
                         <td>{{ item.espacio.sede.nombre }}</td>
                         <td class="text-center fw-semibold">{{ item.espacio.capacidad }}</td>
-                        <td class="text-center"><span class="badge bg-primary">{{ item.total_asignaciones }}</span></td>
-                        <td class="text-center fw-bold text-success">{{ item.total_horas_acad_txt }}h</td>
-                        <td class="text-center">{{ item.dias_ocupados }}</td>
                         <td class="text-center">
-                            <a href="{% url 'asignaciones:horario_espacio_detalle' item.espacio.pk %}{% if periodo_filtro %}?periodo={{ periodo_filtro }}{% endif %}" class="btn btn-sm btn-outline-primary">
-                                <i class="fas fa-calendar-alt me-1"></i> Ver ocupación
+                            {% if not item.espacio.disponible_para_asignacion %}
+                            <span class="badge bg-danger"><i class="fas fa-ban me-1"></i>No disponible</span>
+                            {% elif item.espacio.controlar_disponibilidad %}
+                            <span class="badge bg-primary"><i class="fas fa-calendar-check me-1"></i>Por franjas</span>
+                            {% else %}
+                            <span class="badge bg-success-subtle text-success-emphasis border border-success-subtle"><i class="fas fa-check-circle me-1"></i>Total</span>
+                            {% endif %}
+                        </td>
+                        {% if franja_valida %}
+                        <td class="text-center">
+                            {% if item.estado_franja == 'libre' %}
+                            <span class="badge bg-success mb-1"><i class="fas fa-check-circle me-1"></i>LIBRE</span>
+                            {% if user.puede_asignar %}
+                            <br>
+                            <a href="{% url 'asignaciones:crear' %}?espacio={{ item.espacio.pk }}&dia_semana={{ dia_filtro }}&hora_inicio={{ hora_inicio_filtro }}&hora_fin={{ hora_fin_filtro }}&periodo={{ periodo_filtro|urlencode }}"
+                               class="btn btn-xs btn-outline-success py-0 px-2" style="font-size:0.72rem;">
+                                <i class="fas fa-plus me-1"></i>Asignar aquí
                             </a>
+                            {% endif %}
+                            {% elif item.estado_franja == 'ocupado' %}
+                            <span class="badge bg-danger"><i class="fas fa-times-circle me-1"></i>OCUPADO</span>
+                            <br><small class="text-muted" style="font-size:0.72rem;">{{ item.detalle_franja }}</small>
+                            {% else %}
+                            <span class="badge bg-secondary"><i class="fas fa-ban me-1"></i>NO HABILITADO</span>
+                            {% endif %}
+                        </td>
+                        {% endif %}
+                        <td>
+                            <div class="d-flex justify-content-between small mb-1">
+                                <span class="text-success fw-semibold">{{ item.bloques_libres }} libres</span>
+                                <span class="text-muted">{{ item.bloques_ocupados }}/{{ item.bloques_habilitados }} ({{ item.pct_ocupacion }}%)</span>
+                            </div>
+                            <div class="progress" style="height:7px;">
+                                <div class="progress-bar {% if item.pct_ocupacion >= 80 %}bg-danger{% elif item.pct_ocupacion >= 50 %}bg-warning{% else %}bg-success{% endif %}"
+                                     style="width: {{ item.pct_ocupacion }}%;"></div>
+                            </div>
+                        </td>
+                        <td class="text-center">
+                            <span class="badge bg-primary">{{ item.total_asignaciones }} blq</span>
+                            <div class="small fw-bold text-success">{{ item.total_horas_acad_txt }}h</div>
+                        </td>
+                        <td class="text-center text-nowrap">
+                            <a href="{% url 'asignaciones:horario_espacio_detalle' item.espacio.pk %}{% if periodo_filtro %}?periodo={{ periodo_filtro|urlencode }}{% endif %}"
+                               class="btn btn-sm btn-outline-primary" title="Ver matriz semanal de disponibilidad y ocupación">
+                                <i class="fas fa-calendar-alt me-1"></i> Ver matriz
+                            </a>
+                            {% if user.puede_gestionar_disponibilidad_espacios %}
+                            <a href="{% url 'espacios:espacio_disponibilidad' item.espacio.pk %}?next={% url 'asignaciones:horario_espacios' %}"
+                               class="btn btn-sm btn-outline-success" title="Configurar disponibilidad del espacio">
+                                <i class="fas fa-sliders-h"></i>
+                            </a>
+                            {% endif %}
                         </td>
                     </tr>
                     {% empty %}
-                    <tr><td colspan="9" class="text-center text-muted py-4">No hay espacios físicos activos que coincidan con los filtros seleccionados.</td></tr>
+                    <tr>
+                        <td colspan="{% if franja_valida %}10{% else %}9{% endif %}" class="text-center text-muted py-4">
+                            No hay espacios físicos activos que coincidan con los filtros seleccionados.
+                        </td>
+                    </tr>
                     {% endfor %}
                 </tbody>
             </table>
@@ -97,13 +202,14 @@
     </div>
 </div>
 {% endblock %}
+
 {% block extra_js %}
 <script>
 $(document).ready(function(){
     if ($('#tabla-ocupacion tbody tr').length > 0 && !$('#tabla-ocupacion tbody td[colspan]').length) {
         $('#tabla-ocupacion').DataTable({
             language: { url: 'https://cdn.datatables.net/plug-ins/1.13.8/i18n/es-CO.json' },
-            pageLength: 15
+            pageLength: 20
         });
     }
 });

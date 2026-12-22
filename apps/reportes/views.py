@@ -622,11 +622,20 @@ def asignar_espacio_reporte(request, asignacion_id):
     if espacio_id_raw:
         if not espacio_id_raw.isdigit():
             return JsonResponse({'ok': False, 'error': 'Identificador de aula/laboratorio inválido.'}, status=400)
-        espacio_obj = EspacioFisico.objects.select_related('sede').filter(pk=int(espacio_id_raw), activo=True).first()
+        espacio_obj = EspacioFisico.objects.select_related('sede').prefetch_related('disponibilidades').filter(pk=int(espacio_id_raw), activo=True).first()
         if not espacio_obj:
             return JsonResponse({'ok': False, 'error': 'El aula o laboratorio seleccionado no existe o está inactivo.'}, status=404)
 
         if asignacion.activa:
+            hab_esp, msg_disp = espacio_obj.esta_habilitado_en_franja(
+                asignacion.dia_semana, asignacion.hora_inicio, asignacion.hora_fin
+            )
+            if not hab_esp:
+                return JsonResponse({
+                    'ok': False,
+                    'error': f'ESPACIO NO DISPONIBLE: {msg_disp}',
+                }, status=409)
+
             cruces = Asignacion.buscar_cruces_globales(
                 profesor_id=None,
                 espacio_id=espacio_obj.pk,

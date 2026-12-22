@@ -192,6 +192,7 @@
                     <div class="col-md-5">
                         <label class="form-label">{{ form.espacio.label }}</label>
                         {{ form.espacio }}
+                        <div id="espacio-disp-resumen" class="small mt-1 d-none"></div>
                         {% if form.espacio.errors %}<div class="text-danger small">{{ form.espacio.errors.0 }}</div>{% endif %}
                     </div>
 
@@ -345,10 +346,16 @@ document.addEventListener('DOMContentLoaded', function() {
         const cc = data.cruces_curso || [];
         const errorJornada = data.jornada && data.jornada.error_regla;
         const errorDoctor = data.error_doctor_noche || '';
-        if (cp.length === 0 && ce.length === 0 && cc.length === 0 && !errorJornada && !errorDoctor) {
+        const errorDispEsp = data.error_disponibilidad_espacio || '';
+        if (cp.length === 0 && ce.length === 0 && cc.length === 0 && !errorJornada && !errorDoctor && !errorDispEsp) {
             return null;
         }
         let html = `<div class="fw-bold mb-2"><i class="fas fa-exclamation-triangle me-2"></i>${prefijoBloque}¡RESTRICCIÓN O CRUCE DETECTADO EN TIEMPO REAL!</div>`;
+        if (errorDispEsp) {
+            html += `<div class="p-2 mb-2 bg-white text-dark rounded border border-danger">
+                <span class="badge bg-danger me-1"><i class="fas fa-ban me-1"></i>ESPACIO NO DISPONIBLE</span> ${errorDispEsp}
+            </div>`;
+        }
         if (errorDoctor) {
             html += `<div class="p-2 mb-2 bg-white text-dark rounded border border-danger">
                 <span class="badge bg-danger me-1"><i class="fas fa-user-graduate me-1"></i>PROFESOR CON TÍTULO DE DOCTOR</span> ${errorDoctor}
@@ -465,7 +472,62 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     }
 
+    function actualizarDisponibilidadEspaciosBloque1() {
+        const selEsp = document.getElementById('asig-espacio');
+        const resBox = document.getElementById('espacio-disp-resumen');
+        const dia = document.getElementById('asig-dia')?.value || '';
+        const inicio = document.getElementById('asig-hora-inicio')?.value || '';
+        const fin = document.getElementById('asig-hora-fin')?.value || '';
+        const periodo = document.getElementById('asig-periodo')?.value || '';
+        const fusionBaseIds = document.getElementById('fusion-base-ids')?.value || '';
+        if (!selEsp) return;
+
+        const params = new URLSearchParams({
+            dia_semana: dia,
+            hora_inicio: inicio,
+            hora_fin: fin,
+            periodo: periodo,
+            exclude_pk: excludePk,
+            exclude_pks: fusionBaseIds,
+        });
+        fetch(`{% url "asignaciones:espacios_disponibles_api" %}?${params.toString()}`)
+            .then(r => r.json())
+            .then(data => {
+                if (!data || !data.ok) return;
+                const mapInfo = {};
+                (data.espacios || []).forEach(e => { mapInfo[String(e.id)] = e; });
+                Array.from(selEsp.options).forEach(opt => {
+                    if (!opt.value) return;
+                    const info = mapInfo[String(opt.value)];
+                    if (!info) return;
+                    if (!opt.dataset.baseLabel) opt.dataset.baseLabel = info.label_base;
+                    if (!data.franja_evaluada) {
+                        opt.textContent = info.estado === 'no_habilitado'
+                            ? `⛔ [No disp.] ${opt.dataset.baseLabel}`
+                            : opt.dataset.baseLabel;
+                    } else if (info.estado === 'libre') {
+                        opt.textContent = `✅ [Libre] ${opt.dataset.baseLabel}`;
+                    } else if (info.estado === 'ocupado') {
+                        opt.textContent = `🔴 [Ocupado] ${opt.dataset.baseLabel}`;
+                    } else {
+                        opt.textContent = `⛔ [No habilitado] ${opt.dataset.baseLabel}`;
+                    }
+                });
+                if (resBox) {
+                    if (data.franja_evaluada) {
+                        resBox.className = 'small mt-1 text-success fw-semibold';
+                        resBox.innerHTML = `<i class="fas fa-check-circle me-1"></i>En tiempo real: <strong>${data.libres_aulas}</strong> aula(s) y <strong>${data.libres_labs}</strong> lab(s) libres en esta franja.`;
+                    } else {
+                        resBox.className = 'small mt-1 text-muted';
+                        resBox.innerHTML = `<i class="fas fa-info-circle me-1"></i>Seleccione día y horario para ver en vivo qué aulas y laboratorios están libres.`;
+                    }
+                }
+            })
+            .catch(() => {});
+    }
+
     function verificarBloque1() {
+        actualizarDisponibilidadEspaciosBloque1();
         const activa = document.getElementById('asig-activa')?.checked;
         const materia = document.getElementById('asig-materia')?.value || '';
         const grupo = document.getElementById('asig-grupo')?.value || '';

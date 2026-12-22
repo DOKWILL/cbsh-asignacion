@@ -354,6 +354,11 @@ class Asignacion(models.Model):
             if error_doctor:
                 raise ValidationError(error_doctor)
 
+        if self.activa and self.espacio_id and self.dia_semana and self.hora_inicio and self.hora_fin:
+            hab_esp, msg_disp = self.espacio.esta_habilitado_en_franja(self.dia_semana, self.hora_inicio, self.hora_fin)
+            if not hab_esp:
+                raise ValidationError(f'ESPACIO NO DISPONIBLE: {msg_disp}')
+
         if self.activa and self.dia_semana and self.hora_inicio and self.hora_fin and self.periodo:
             cruces = self.buscar_cruces_globales(
                 profesor_id=self.profesor_id,

@@ -12,6 +12,7 @@ urlpatterns = [
     path('crear/', views.espacio_crear, name='espacio_crear'),
     path('importar/', views.espacio_importar, name='espacio_importar'),
     path('plantilla-excel/', views.espacio_plantilla_excel, name='espacio_plantilla_excel'),
+    path('<int:pk>/disponibilidad/', views.espacio_disponibilidad, name='espacio_disponibilidad'),
     path('<int:pk>/editar/', views.espacio_editar, name='espacio_editar'),
     path('<int:pk>/eliminar/', views.espacio_eliminar, name='espacio_eliminar'),
 ]

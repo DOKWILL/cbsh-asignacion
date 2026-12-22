@@ -11,6 +11,7 @@ urlpatterns = [
     path('<int:pk>/editar/', views.asignacion_editar, name='editar'),
     path('<int:pk>/eliminar/', views.asignacion_eliminar, name='eliminar'),
     path('api/verificar-cruce/', views.verificar_cruce_api, name='verificar_cruce_api'),
+    path('api/espacios-disponibles/', views.espacios_disponibles_api, name='espacios_disponibles_api'),
     path('horarios/', views.horario_docentes, name='horario_docentes'),
     path('horarios/<int:profesor_id>/', views.horario_docente_detalle, name='horario_docente_detalle'),
     path('programas-horarios/', views.horario_programas, name='horario_programas'),

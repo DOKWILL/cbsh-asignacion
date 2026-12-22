@@ -65,10 +65,11 @@ SECCIONES_HORARIO = [
 ]
 
 
-def construir_matriz_horario(asignaciones):
+def construir_matriz_horario(asignaciones, espacio=None):
     """
     Construye una matriz semanal con días en HORIZONTAL y franjas horarias en VERTICAL,
     combinando verticalmente (rowspan) bloques consecutivos de una misma clase dentro de cada jornada.
+    Si se pasa `espacio`, también evalúa en tiempo real qué celdas vacías están habilitadas o bloqueadas.
     """
     tiene_domingo = any(a.dia_semana == 'domingo' for a in asignaciones)
     dias_base = list(DIAS_SEMANA_ORDEN if tiene_domingo else DIAS_SEMANA_ORDEN[:6])
@@ -89,6 +90,9 @@ def construir_matriz_horario(asignaciones):
 
     asigs_ubicadas = set()
     secciones = []
+    bloques_habilitados = 0
+    bloques_ocupados = 0
+    bloques_libres = 0
 
     for sec_titulo, franjas in SECCIONES_HORARIO:
         num_filas = len(franjas)
@@ -106,6 +110,16 @@ def construir_matriz_horario(asignaciones):
                 for m in matches:
                     asigs_ubicadas.add(m.pk)
                 fila_map[dk] = matches
+                if espacio is not None:
+                    hab_slot, _ = espacio.esta_habilitado_en_franja(dk, slot_ini, slot_fin)
+                    if hab_slot:
+                        bloques_habilitados += 1
+                        if matches:
+                            bloques_ocupados += 1
+                        else:
+                            bloques_libres += 1
+                    elif matches:
+                        bloques_ocupados += 1
             coincidencias.append(fila_map)
 
         skip_set = set()
@@ -113,6 +127,8 @@ def construir_matriz_horario(asignaciones):
 
         for r_idx, (slot_ini, slot_fin, etiqueta) in enumerate(franjas):
             celdas = []
+            hi_str = slot_ini.strftime('%H:%M')
+            hf_str = slot_fin.strftime('%H:%M')
             for d in dias_columnas:
                 dk = d['key']
                 if (r_idx, dk) in skip_set:
@@ -137,6 +153,10 @@ def construir_matriz_horario(asignaciones):
                         'rowspan': span,
                         'asignaciones': matches,
                         'es_cruce': bool(getattr(asig_unico, 'tiene_cruce', False)),
+                        'dia_key': dk,
+                        'hora_inicio_str': hi_str,
+                        'hora_fin_str': hf_str,
+                        'habilitada': True,
                     })
                 elif len(matches) > 1:
                     celdas.append({
@@ -144,13 +164,24 @@ def construir_matriz_horario(asignaciones):
                         'rowspan': 1,
                         'asignaciones': matches,
                         'es_cruce': True,
+                        'dia_key': dk,
+                        'hora_inicio_str': hi_str,
+                        'hora_fin_str': hf_str,
+                        'habilitada': True,
                     })
                 else:
+                    hab_vacia = True
+                    if espacio is not None:
+                        hab_vacia, _ = espacio.esta_habilitado_en_franja(dk, slot_ini, slot_fin)
                     celdas.append({
                         'skip': False,
                         'rowspan': 1,
                         'asignaciones': [],
                         'es_cruce': False,
+                        'dia_key': dk,
+                        'hora_inicio_str': hi_str,
+                        'hora_fin_str': hf_str,
+                        'habilitada': hab_vacia,
                     })
 
             filas_render.append({
@@ -168,6 +199,7 @@ def construir_matriz_horario(asignaciones):
     fuera_rango = [a for a in asignaciones if a.pk not in asigs_ubicadas]
     total_horas_acad = sum((a.horas_academicas() for a in asignaciones), Decimal('0.00')).quantize(Decimal('0.01'))
     total_horas_acad_txt = f"{int(total_horas_acad)}" if total_horas_acad == int(total_horas_acad) else f"{total_horas_acad}"
+    pct_ocupacion = round((bloques_ocupados / bloques_habilitados) * 100, 1) if bloques_habilitados else 0
 
     return {
         'dias_columnas': dias_columnas,
@@ -176,6 +208,10 @@ def construir_matriz_horario(asignaciones):
         'fuera_rango': fuera_rango,
         'total_horas_acad': total_horas_acad,
         'total_horas_acad_txt': total_horas_acad_txt,
+        'bloques_habilitados': bloques_habilitados,
+        'bloques_ocupados': bloques_ocupados,
+        'bloques_libres': bloques_libres,
+        'pct_ocupacion': pct_ocupacion,
     }
 
 
@@ -503,6 +539,14 @@ def asignacion_crear(request):
         initial['materia'] = int(request.GET.get('materia'))
     if request.GET.get('profesor', '').isdigit():
         initial['profesor'] = int(request.GET.get('profesor'))
+    if request.GET.get('espacio', '').isdigit():
+        initial['espacio'] = int(request.GET.get('espacio'))
+    if request.GET.get('dia_semana', '').strip() in dict(Asignacion.DIA_CHOICES):
+        initial['dia_semana'] = request.GET.get('dia_semana').strip()
+    if request.GET.get('hora_inicio', '').strip():
+        initial['hora_inicio'] = request.GET.get('hora_inicio').strip()
+    if request.GET.get('hora_fin', '').strip():
+        initial['hora_fin'] = request.GET.get('hora_fin').strip()
 
     errores_bloques = []
     extra_bloques_post = []
@@ -591,9 +635,13 @@ def asignacion_crear(request):
 
                 esp_obj = None
                 if b_esp_id:
-                    esp_obj = EspacioFisico.objects.select_related('sede').filter(pk=b_esp_id).first() if b_esp_id.isdigit() else None
+                    esp_obj = EspacioFisico.objects.select_related('sede').prefetch_related('disponibilidades').filter(pk=b_esp_id).first() if b_esp_id.isdigit() else None
                     if not esp_obj:
                         errores_bloques.append(f'Bloque {idx}: seleccione un Aula o Laboratorio válido.')
+                        continue
+                    hab_esp, msg_disp = esp_obj.esta_habilitado_en_franja(b_dia, b_hi, b_hf)
+                    if not hab_esp:
+                        errores_bloques.append(f'Bloque {idx}: ESPACIO NO DISPONIBLE — {msg_disp}')
                         continue
 
                 # 1. Validar cruce interno contra bloques anteriores de este mismo formulario
@@ -1120,14 +1168,121 @@ def verificar_cruce_api(request):
     ce = [serializar(c) for c in cruces['cruces_espacio']]
     cc = [serializar(c) for c in cruces['cruces_curso']]
 
+    error_disponibilidad_espacio = ''
+    if espacio_id and espacio_id.isdigit():
+        esp_chk = EspacioFisico.objects.prefetch_related('disponibilidades').filter(pk=int(espacio_id)).first()
+        if esp_chk:
+            hab_e, msg_e = esp_chk.esta_habilitado_en_franja(dia_semana, hora_inicio, hora_fin)
+            if not hab_e:
+                error_disponibilidad_espacio = msg_e
+
     return JsonResponse({
-        'valido': len(cp) == 0 and len(ce) == 0 and len(cc) == 0 and info_jornada['es_valida'] and not bool(error_doctor_noche),
+        'valido': (
+            len(cp) == 0 and len(ce) == 0 and len(cc) == 0
+            and info_jornada['es_valida']
+            and not bool(error_doctor_noche)
+            and not bool(error_disponibilidad_espacio)
+        ),
         'incompleto': False,
         'cruces_profesor': cp,
         'cruces_espacio': ce,
         'cruces_curso': cc,
         'jornada': info_jornada,
         'error_doctor_noche': error_doctor_noche,
+        'error_disponibilidad_espacio': error_disponibilidad_espacio,
+    })
+
+
+@login_required_custom
+def espacios_disponibles_api(request):
+    """
+    Retorna en tiempo real el estado de disponibilidad de todos los espacios físicos activos
+    para un día, rango horario y periodo determinados: 'libre', 'ocupado' o 'no_habilitado'.
+    """
+    dia_semana = request.GET.get('dia_semana', '').strip()
+    hora_inicio_str = request.GET.get('hora_inicio', '').strip()
+    hora_fin_str = request.GET.get('hora_fin', '').strip()
+    periodo = request.GET.get('periodo', '').strip() or ConfiguracionSistema.get_periodo_activo()
+    exclude_pk = request.GET.get('exclude_pk', '').strip()
+    exclude_pks_raw = request.GET.get('exclude_pks', '').strip()
+    exclude_pks = [int(x) for x in exclude_pks_raw.split(',') if x.strip().isdigit()]
+    if exclude_pk.isdigit():
+        exclude_pks.append(int(exclude_pk))
+
+    hora_inicio = hora_fin = None
+    if hora_inicio_str and hora_fin_str:
+        try:
+            hora_inicio = datetime.strptime(hora_inicio_str, '%H:%M').time()
+            hora_fin = datetime.strptime(hora_fin_str, '%H:%M').time()
+        except ValueError:
+            hora_inicio = hora_fin = None
+
+    espacios_qs = EspacioFisico.objects.filter(activo=True).select_related('sede').prefetch_related('disponibilidades').order_by('sede__nombre', 'tipo', 'nombre')
+
+    ocupados_map = {}
+    if dia_semana and hora_inicio and hora_fin and hora_inicio < hora_fin:
+        asigs_occ = Asignacion.objects.filter(
+            activa=True,
+            periodo=periodo,
+            dia_semana=dia_semana,
+            espacio__isnull=False,
+            hora_inicio__lt=hora_fin,
+            hora_fin__gt=hora_inicio,
+        ).select_related('profesor', 'materia')
+        if exclude_pks:
+            asigs_occ = asigs_occ.exclude(pk__in=exclude_pks)
+        for a in asigs_occ:
+            ocupados_map.setdefault(a.espacio_id, []).append(
+                f"{a.materia.codigo} {a.materia.nombre} — {a.profesor.nombres} ({a.hora_inicio.strftime('%H:%M')}-{a.hora_fin.strftime('%H:%M')})"
+            )
+
+    lista = []
+    libres_aulas = 0
+    libres_labs = 0
+    for e in espacios_qs:
+        etq_tipo = 'Lab.' if e.es_laboratorio else 'Aula'
+        base_lbl = f"[{etq_tipo}] {e.nombre} — {e.sede.nombre} (Cap. {e.capacidad})"
+        if not (dia_semana and hora_inicio and hora_fin and hora_inicio < hora_fin):
+            if not e.disponible_para_asignacion:
+                estado = 'no_habilitado'
+                detalle = e.nota_disponibilidad or 'Marcado como no disponible'
+            else:
+                estado = 'libre'
+                detalle = e.estado_disponibilidad_label
+        else:
+            hab, motivo_nh = e.esta_habilitado_en_franja(dia_semana, hora_inicio, hora_fin)
+            if not hab:
+                estado = 'no_habilitado'
+                detalle = motivo_nh
+            elif e.pk in ocupados_map:
+                estado = 'ocupado'
+                detalle = 'Ocupado: ' + '; '.join(ocupados_map[e.pk])
+            else:
+                estado = 'libre'
+                detalle = 'Disponible en esta franja'
+                if e.es_laboratorio:
+                    libres_labs += 1
+                else:
+                    libres_aulas += 1
+
+        lista.append({
+            'id': str(e.pk),
+            'nombre': e.nombre,
+            'tipo': e.tipo,
+            'sede': e.sede.nombre,
+            'capacidad': e.capacidad,
+            'label_base': base_lbl,
+            'estado': estado,
+            'detalle': detalle,
+        })
+
+    return JsonResponse({
+        'ok': True,
+        'periodo': periodo,
+        'franja_evaluada': bool(dia_semana and hora_inicio and hora_fin and hora_inicio < hora_fin),
+        'libres_aulas': libres_aulas,
+        'libres_labs': libres_labs,
+        'espacios': lista,
     })
 
 
@@ -1244,16 +1399,34 @@ def horario_docente_detalle(request, profesor_id):
     })
 
 
-@asignacion_required
+@login_required_custom
 def horario_espacios(request):
-    """Vista de ocupación semanal de Aulas y Laboratorios."""
+    """Vista en tiempo real de ocupación y disponibilidad de Aulas y Laboratorios para todos los roles."""
+    periodo_activo = ConfiguracionSistema.get_periodo_activo()
     periodo = request.GET.get('periodo', '').strip()
+    if 'periodo' not in request.GET and periodo_activo:
+        periodo = periodo_activo
     tipo = request.GET.get('tipo', '').strip()
     sede_id = request.GET.get('sede', '').strip()
     cap_min = request.GET.get('cap_min', '').strip()
     cap_max = request.GET.get('cap_max', '').strip()
+    dia_consulta = request.GET.get('dia', '').strip()
+    hi_str = request.GET.get('hora_inicio', '').strip()
+    hf_str = request.GET.get('hora_fin', '').strip()
+    solo_libres = request.GET.get('solo_libres', '').strip() in ('1', 'true', 'on')
 
-    espacios_qs = EspacioFisico.objects.filter(activo=True).select_related('sede')
+    hi_obj = hf_obj = None
+    franja_valida = False
+    if dia_consulta and hi_str and hf_str:
+        try:
+            hi_obj = datetime.strptime(hi_str, '%H:%M').time()
+            hf_obj = datetime.strptime(hf_str, '%H:%M').time()
+            if hi_obj < hf_obj:
+                franja_valida = True
+        except ValueError:
+            franja_valida = False
+
+    espacios_qs = EspacioFisico.objects.filter(activo=True).select_related('sede').prefetch_related('disponibilidades')
     if tipo:
         espacios_qs = espacios_qs.filter(tipo=tipo)
     if sede_id:
@@ -1263,26 +1436,64 @@ def horario_espacios(request):
     if cap_max.isdigit():
         espacios_qs = espacios_qs.filter(capacidad__lte=int(cap_max))
 
-    periodos = list(
-        Asignacion.objects.values_list('periodo', flat=True).distinct().order_by('-periodo')
+    periodos = sorted(
+        set(Asignacion.objects.values_list('periodo', flat=True).distinct()) | ({periodo_activo} if periodo_activo else set()),
+        reverse=True,
     )
 
     resumen = []
+    tot_libres_franja = 0
+    tot_ocupados_franja = 0
+    tot_inhabilitados = 0
+
     for esp in espacios_qs:
         qs = Asignacion.objects.filter(espacio=esp, activa=True).select_related('materia', 'profesor')
         if periodo:
             qs = qs.filter(periodo=periodo)
         asigs = list(qs)
         horas, minutos, _ = calcular_horas_asignaciones(asigs)
-        h_acad = sum((a.horas_academicas() for a in asigs), Decimal('0.00')).quantize(Decimal('0.01'))
-        h_acad_txt = f"{int(h_acad)}" if h_acad == int(h_acad) else f"{h_acad}"
+        matriz_tmp = construir_matriz_horario(asigs, espacio=esp)
+
+        estado_franja = ''
+        detalle_franja = ''
+        if franja_valida:
+            hab, motivo_nh = esp.esta_habilitado_en_franja(dia_consulta, hi_obj, hf_obj)
+            if not hab:
+                estado_franja = 'no_habilitado'
+                detalle_franja = motivo_nh
+                tot_inhabilitados += 1
+            else:
+                choques = [
+                    a for a in asigs
+                    if a.dia_semana == dia_consulta and a.hora_inicio < hf_obj and a.hora_fin > hi_obj
+                ]
+                if choques:
+                    estado_franja = 'ocupado'
+                    detalle_franja = f"{choques[0].materia.codigo} {choques[0].materia.nombre} ({choques[0].profesor.nombres})"
+                    tot_ocupados_franja += 1
+                else:
+                    estado_franja = 'libre'
+                    detalle_franja = 'Disponible para asignar'
+                    tot_libres_franja += 1
+            if solo_libres and estado_franja != 'libre':
+                continue
+        elif solo_libres:
+            if not esp.disponible_para_asignacion or matriz_tmp['bloques_libres'] <= 0:
+                continue
+
         resumen.append({
             'espacio': esp,
             'total_asignaciones': len(asigs),
             'total_horas': horas,
             'total_minutos': minutos,
-            'total_horas_acad_txt': h_acad_txt,
+            'total_horas_acad_txt': matriz_tmp['total_horas_acad_txt'],
             'dias_ocupados': len({a.dia_semana for a in asigs}),
+            'bloques_habilitados': matriz_tmp['bloques_habilitados'],
+            'bloques_ocupados': matriz_tmp['bloques_ocupados'],
+            'bloques_libres': matriz_tmp['bloques_libres'],
+            'pct_ocupacion': matriz_tmp['pct_ocupacion'],
+            'estado_franja': estado_franja,
+            'detalle_franja': detalle_franja,
         })
 
     return render(request, 'asignaciones/horario_espacios.html', {
@@ -1293,16 +1504,31 @@ def horario_espacios(request):
         'sede_filtro': sede_id,
         'cap_min_filtro': cap_min,
         'cap_max_filtro': cap_max,
+        'dia_filtro': dia_consulta,
+        'hora_inicio_filtro': hi_str,
+        'hora_fin_filtro': hf_str,
+        'solo_libres_filtro': solo_libres,
+        'franja_valida': franja_valida,
+        'tot_libres_franja': tot_libres_franja,
+        'tot_ocupados_franja': tot_ocupados_franja,
+        'tot_inhabilitados': tot_inhabilitados,
+        'dias_choices': Asignacion.DIA_CHOICES[:6],
         'sedes': Sede.objects.filter(activa=True),
         'tipos': EspacioFisico.TIPO_CHOICES,
     })
 
 
-@asignacion_required
+@login_required_custom
 def horario_espacio_detalle(request, espacio_id):
-    """Detalle del horario semanal ocupado en un Aula o Laboratorio específico."""
-    espacio = get_object_or_404(EspacioFisico.objects.select_related('sede'), pk=espacio_id)
+    """Detalle en tiempo real de ocupación y disponibilidad semanal de un Aula o Laboratorio para todos los roles."""
+    espacio = get_object_or_404(
+        EspacioFisico.objects.select_related('sede').prefetch_related('disponibilidades'),
+        pk=espacio_id,
+    )
+    periodo_activo = ConfiguracionSistema.get_periodo_activo()
     periodo = request.GET.get('periodo', '').strip()
+    if 'periodo' not in request.GET and periodo_activo:
+        periodo = periodo_activo
 
     qs = Asignacion.objects.filter(espacio=espacio, activa=True).select_related(
         'materia', 'materia__programa', 'profesor', 'creado_por'
@@ -1311,8 +1537,10 @@ def horario_espacio_detalle(request, espacio_id):
         qs = qs.filter(periodo=periodo)
     asignaciones = list(qs)
 
-    periodos = list(
-        Asignacion.objects.filter(espacio=espacio).values_list('periodo', flat=True).distinct().order_by('-periodo')
+    periodos = sorted(
+        set(Asignacion.objects.filter(espacio=espacio).values_list('periodo', flat=True).distinct())
+        | ({periodo_activo} if periodo_activo else set()),
+        reverse=True,
     )
 
     horario_semanal = []
@@ -1330,7 +1558,7 @@ def horario_espacio_detalle(request, espacio_id):
         })
 
     horas_total, minutos_total, _ = calcular_horas_asignaciones(asignaciones)
-    matriz_horario = construir_matriz_horario(asignaciones)
+    matriz_horario = construir_matriz_horario(asignaciones, espacio=espacio)
     return render(request, 'asignaciones/horario_espacio_detalle.html', {
         'espacio': espacio,
         'horario_semanal': horario_semanal,

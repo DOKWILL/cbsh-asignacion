@@ -56,13 +56,11 @@
                     <i class="fas fa-project-diagram"></i> Horario por Programa
                 </a>
             </li>
-            {% if user.puede_asignar %}
             <li class="menu-item">
-                <a href="{% url 'asignaciones:horario_espacios' %}" class="{% if request.resolver_match.url_name == 'horario_espacios' or request.resolver_match.url_name == 'horario_espacio_detalle' %}active{% endif %}">
-                    <i class="fas fa-flask"></i> Horario Aulas y Labs
+                <a href="{% url 'asignaciones:horario_espacios' %}" class="{% if request.resolver_match.url_name == 'horario_espacios' or request.resolver_match.url_name == 'horario_espacio_detalle' or request.resolver_match.url_name == 'espacio_disponibilidad' %}active{% endif %}">
+                    <i class="fas fa-flask"></i> Disponibilidad Aulas y Labs
                 </a>
             </li>
-            {% endif %}
             <li class="menu-item">
                 <a href="{% url 'funciones_adicionales:lista' %}" class="{% if request.resolver_match.app_name == 'funciones_adicionales' %}active{% endif %}">
                     <i class="fas fa-tasks"></i> Funciones Adicionales

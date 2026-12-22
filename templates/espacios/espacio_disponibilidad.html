@@ -1,0 +1,313 @@
+{% extends "base.html" %}
+{% block title %}Disponibilidad — {{ espacio.nombre }}{% endblock %}
+{% block page_title %}Configurar Disponibilidad — {{ espacio.nombre }}{% endblock %}
+
+{% block content %}
+<style>
+    .modo-card {
+        cursor: pointer;
+        border: 2px solid #e2e8f0;
+        border-radius: 12px;
+        transition: all 0.15s ease;
+    }
+    .modo-card.activo-total { border-color: #10b981; background: #ecfdf5; }
+    .modo-card.activo-parcial { border-color: #0d6efd; background: #eff6ff; }
+    .modo-card.activo-bloqueado { border-color: #ef4444; background: #fef2f2; }
+    [data-theme="dark"] .modo-card.activo-total { background: rgba(16,185,129,0.14); }
+    [data-theme="dark"] .modo-card.activo-parcial { background: rgba(13,110,253,0.14); }
+    [data-theme="dark"] .modo-card.activo-bloqueado { background: rgba(239,68,68,0.14); }
+
+    .disp-grid th.col-dia-btn {
+        cursor: pointer;
+        background: linear-gradient(135deg, #09843B, #23987E);
+        color: #fff;
+        user-select: none;
+    }
+    .disp-grid th.col-dia-btn:hover { filter: brightness(1.08); }
+    .disp-grid td.col-hora-btn {
+        cursor: pointer;
+        background: #f8fafc;
+        font-weight: 600;
+        font-size: 0.78rem;
+        white-space: nowrap;
+        user-select: none;
+    }
+    [data-theme="dark"] .disp-grid td.col-hora-btn { background: #1e293b; color: #e2e8f0; }
+    .disp-cell {
+        cursor: pointer;
+        text-align: center;
+        vertical-align: middle;
+        padding: 6px !important;
+        transition: background 0.12s ease;
+        user-select: none;
+        min-width: 112px;
+    }
+    .disp-cell.habilitada {
+        background: #dcfce7;
+        color: #166534;
+    }
+    .disp-cell.inhabilitada {
+        background: #f1f5f9;
+        color: #94a3b8;
+    }
+    [data-theme="dark"] .disp-cell.habilitada { background: rgba(16, 185, 129, 0.22); color: #6ee7b7; }
+    [data-theme="dark"] .disp-cell.inhabilitada { background: #0f172a; color: #64748b; }
+    .disp-cell:hover { filter: brightness(0.95); }
+</style>
+
+<div class="page-header">
+    <div>
+        <h2>
+            <i class="fas {% if espacio.es_laboratorio %}fa-flask text-warning{% else %}fa-door-open text-success{% endif %}"></i>
+            Disponibilidad — {{ espacio.nombre }}
+        </h2>
+        <small class="text-muted">{{ espacio.get_tipo_display }} · {{ espacio.sede.nombre }} · Capacidad: {{ espacio.capacidad }} personas</small>
+    </div>
+    <div class="d-flex gap-2">
+        <a href="{% url 'asignaciones:horario_espacio_detalle' espacio.pk %}" class="btn btn-outline-primary btn-sm">
+            <i class="fas fa-calendar-alt me-1"></i> Ver Ocupación
+        </a>
+        <a href="{% url 'asignaciones:horario_espacios' %}" class="btn btn-outline-secondary btn-sm">
+            <i class="fas fa-arrow-left me-1"></i> Volver
+        </a>
+    </div>
+</div>
+
+<form method="post" id="form-disponibilidad-espacio">
+    {% csrf_token %}
+    {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
+
+    <!-- Paso 1: Estado / Modo de disponibilidad -->
+    <div class="card mb-3">
+        <div class="card-header fw-bold">
+            <i class="fas fa-sliders-h text-success me-2"></i>1. Seleccione el modo de disponibilidad del espacio
+        </div>
+        <div class="card-body">
+            <div class="row g-3 mb-3">
+                <div class="col-md-4">
+                    <label class="card modo-card h-100 p-3 {% if modo_actual == 'total' %}activo-total{% endif %}" data-modo="total">
+                        <div class="d-flex align-items-start gap-2">
+                            <input type="radio" name="modo_disponibilidad" value="total" class="form-check-input mt-1" {% if modo_actual == 'total' %}checked{% endif %}>
+                            <div>
+                                <div class="fw-bold text-success"><i class="fas fa-check-circle me-1"></i>Disponible total</div>
+                                <small class="text-muted">Puede asignarse en cualquier franja horaria institucional que no esté ocupada.</small>
+                            </div>
+                        </div>
+                    </label>
+                </div>
+                <div class="col-md-4">
+                    <label class="card modo-card h-100 p-3 {% if modo_actual == 'parcial' %}activo-parcial{% endif %}" data-modo="parcial">
+                        <div class="d-flex align-items-start gap-2">
+                            <input type="radio" name="modo_disponibilidad" value="parcial" class="form-check-input mt-1" {% if modo_actual == 'parcial' %}checked{% endif %}>
+                            <div>
+                                <div class="fw-bold text-primary"><i class="fas fa-calendar-check me-1"></i>Disponible por franjas</div>
+                                <small class="text-muted">Seleccione exactamente qué días y horas está habilitado este espacio.</small>
+                            </div>
+                        </div>
+                    </label>
+                </div>
+                <div class="col-md-4">
+                    <label class="card modo-card h-100 p-3 {% if modo_actual == 'no_disponible' %}activo-bloqueado{% endif %}" data-modo="no_disponible">
+                        <div class="d-flex align-items-start gap-2">
+                            <input type="radio" name="modo_disponibilidad" value="no_disponible" class="form-check-input mt-1" {% if modo_actual == 'no_disponible' %}checked{% endif %}>
+                            <div>
+                                <div class="fw-bold text-danger"><i class="fas fa-ban me-1"></i>No disponible</div>
+                                <small class="text-muted">Bloqueado temporalmente (mantenimiento, reserva externa o cierre).</small>
+                            </div>
+                        </div>
+                    </label>
+                </div>
+            </div>
+
+            <div class="row g-2 align-items-end">
+                <div class="col-md-9">
+                    <label class="form-label small fw-semibold mb-1">Nota u observación de disponibilidad (visible para todos los roles)</label>
+                    <input type="text" name="nota_disponibilidad" value="{{ espacio.nota_disponibilidad }}" class="form-control form-control-sm" placeholder="Ej: Disponible lunes a viernes en la mañana · Sábados en mantenimiento">
+                </div>
+                <div class="col-md-3">
+                    <button type="submit" class="btn btn-success btn-sm w-100 fw-semibold">
+                        <i class="fas fa-save me-1"></i> Guardar Disponibilidad
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Paso 2: Matriz interactiva de franjas horarias -->
+    <div class="card mb-4 {% if modo_actual != 'parcial' %}d-none{% endif %}" id="panel-matriz-franjas">
+        <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div>
+                <span class="fw-bold"><i class="fas fa-th text-primary me-2"></i>2. Marque las franjas habilitadas (Días × Horas)</span>
+                <span class="badge bg-success ms-2" id="contador-franjas-hab">0 bloques habilitados</span>
+            </div>
+            <div class="d-flex flex-wrap gap-1">
+                <button type="button" class="btn btn-outline-success btn-sm" id="btn-marcar-todo">Todo</button>
+                <button type="button" class="btn btn-outline-primary btn-sm" data-marcar-sec="manana">Solo Mañana</button>
+                <button type="button" class="btn btn-outline-info btn-sm" data-marcar-sec="tarde">Solo Tarde</button>
+                <button type="button" class="btn btn-outline-dark btn-sm" data-marcar-sec="noche">Solo Noche</button>
+                <button type="button" class="btn btn-outline-secondary btn-sm" id="btn-marcar-lv">Lun–Vie</button>
+                <button type="button" class="btn btn-outline-danger btn-sm" id="btn-limpiar-todo">Limpiar</button>
+            </div>
+        </div>
+        <div class="card-body p-0">
+            <div class="px-3 py-2 bg-light border-bottom small text-muted">
+                <i class="fas fa-lightbulb text-warning me-1"></i>
+                Haz clic en cualquier celda para activar/desactivar, en el nombre del <strong>día</strong> para alternar la columna completa, o en la <strong>hora</strong> para alternar toda la fila.
+                Las celdas con <span class="badge bg-primary-subtle text-primary-emphasis border border-primary-subtle">Clase {{ periodo_activo }}</span> ya tienen una asignación activa.
+            </div>
+            <div class="table-responsive">
+                <table class="table table-bordered mb-0 disp-grid">
+                    <thead>
+                        <tr>
+                            <th class="text-center" style="background:#065C28; color:#fff; width:130px;">HORA</th>
+                            {% for dk, dlbl in dias_cols %}
+                            <th class="text-center col-dia-btn" data-toggle-dia="{{ dk }}" title="Clic para alternar todo el {{ dlbl }}">
+                                {{ dlbl|upper }}
+                                <div class="small fw-normal opacity-75" style="font-size:0.68rem;">clic alternar</div>
+                            </th>
+                            {% endfor %}
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for sec in secciones %}
+                        <tr style="background:#e8f5e9;">
+                            <td colspan="7" class="fw-bold small text-success py-1 px-3">
+                                <i class="fas fa-clock me-1"></i>{{ sec.titulo }}
+                            </td>
+                        </tr>
+                        {% for fila in sec.filas %}
+                        <tr data-sec="{{ sec.key }}">
+                            <td class="col-hora-btn text-center" data-toggle-row="{{ forloop.parentloop.counter0 }}-{{ forloop.counter0 }}" title="Clic para alternar toda esta fila">
+                                {{ fila.etiqueta }}
+                            </td>
+                            {% for c in fila.celdas %}
+                            <td class="disp-cell {% if c.checked %}habilitada{% else %}inhabilitada{% endif %}"
+                                data-dia="{{ c.dia_key }}" data-sec="{{ sec.key }}">
+                                <input type="checkbox" class="d-none chk-franja" name="franjas" value="{{ c.val_key }}" {% if c.checked %}checked{% endif %}>
+                                <div class="disp-estado-lbl fw-bold small">
+                                    {% if c.checked %}<i class="fas fa-check-circle me-1"></i>Disponible{% else %}<i class="fas fa-minus-circle me-1"></i>No disp.{% endif %}
+                                </div>
+                                {% if c.ocupado %}
+                                <div class="mt-1">
+                                    <span class="badge bg-primary-subtle text-primary-emphasis border border-primary-subtle" style="font-size:0.65rem;" title="{{ c.ocupante_txt }}">
+                                        <i class="fas fa-chalkboard-teacher me-1"></i>Clase {{ periodo_activo }}
+                                    </span>
+                                </div>
+                                {% endif %}
+                            </td>
+                            {% endfor %}
+                        </tr>
+                        {% endfor %}
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        <div class="card-footer d-flex justify-content-end gap-2">
+            <a href="{% url 'asignaciones:horario_espacio_detalle' espacio.pk %}" class="btn btn-outline-secondary">Cancelar</a>
+            <button type="submit" class="btn btn-success fw-semibold">
+                <i class="fas fa-save me-1"></i> Guardar Disponibilidad
+            </button>
+        </div>
+    </div>
+</form>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const panelMatriz = document.getElementById('panel-matriz-franjas');
+    const contadorEl = document.getElementById('contador-franjas-hab');
+
+    function actualizarEstadoCelda(td, checked) {
+        const chk = td.querySelector('.chk-franja');
+        const lbl = td.querySelector('.disp-estado-lbl');
+        if (!chk) return;
+        chk.checked = checked;
+        td.classList.toggle('habilitada', checked);
+        td.classList.toggle('inhabilitada', !checked);
+        if (lbl) {
+            lbl.innerHTML = checked
+                ? '<i class="fas fa-check-circle me-1"></i>Disponible'
+                : '<i class="fas fa-minus-circle me-1"></i>No disp.';
+        }
+    }
+
+    function actualizarContador() {
+        const total = document.querySelectorAll('.chk-franja:checked').length;
+        if (contadorEl) contadorEl.textContent = `${total} bloque(s) habilitado(s)`;
+    }
+
+    function actualizarModoUI() {
+        const sel = document.querySelector('input[name="modo_disponibilidad"]:checked');
+        const modo = sel ? sel.value : 'total';
+        document.querySelectorAll('.modo-card').forEach(c => {
+            c.classList.remove('activo-total', 'activo-parcial', 'activo-bloqueado');
+            if (c.dataset.modo === modo) {
+                c.classList.add(modo === 'total' ? 'activo-total' : (modo === 'parcial' ? 'activo-parcial' : 'activo-bloqueado'));
+            }
+        });
+        panelMatriz.classList.toggle('d-none', modo !== 'parcial');
+    }
+
+    document.querySelectorAll('input[name="modo_disponibilidad"]').forEach(r => {
+        r.addEventListener('change', actualizarModoUI);
+    });
+
+    document.querySelectorAll('.disp-cell').forEach(td => {
+        td.addEventListener('click', () => {
+            const chk = td.querySelector('.chk-franja');
+            actualizarEstadoCelda(td, !chk.checked);
+            actualizarContador();
+        });
+    });
+
+    document.querySelectorAll('[data-toggle-dia]').forEach(th => {
+        th.addEventListener('click', () => {
+            const dia = th.dataset.toggleDia;
+            const celdas = Array.from(document.querySelectorAll(`.disp-cell[data-dia="${dia}"]`));
+            const allChecked = celdas.every(c => c.querySelector('.chk-franja').checked);
+            celdas.forEach(c => actualizarEstadoCelda(c, !allChecked));
+            actualizarContador();
+        });
+    });
+
+    document.querySelectorAll('.col-hora-btn').forEach(tdHora => {
+        tdHora.addEventListener('click', () => {
+            const tr = tdHora.closest('tr');
+            const celdas = Array.from(tr.querySelectorAll('.disp-cell'));
+            const allChecked = celdas.every(c => c.querySelector('.chk-franja').checked);
+            celdas.forEach(c => actualizarEstadoCelda(c, !allChecked));
+            actualizarContador();
+        });
+    });
+
+    document.getElementById('btn-marcar-todo').addEventListener('click', () => {
+        document.querySelectorAll('.disp-cell').forEach(c => actualizarEstadoCelda(c, true));
+        actualizarContador();
+    });
+    document.getElementById('btn-limpiar-todo').addEventListener('click', () => {
+        document.querySelectorAll('.disp-cell').forEach(c => actualizarEstadoCelda(c, false));
+        actualizarContador();
+    });
+    document.getElementById('btn-marcar-lv').addEventListener('click', () => {
+        document.querySelectorAll('.disp-cell').forEach(c => {
+            actualizarEstadoCelda(c, c.dataset.dia !== 'sabado');
+        });
+        actualizarContador();
+    });
+    document.querySelectorAll('[data-marcar-sec]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const sec = btn.dataset.marcarSec;
+            document.querySelectorAll('.disp-cell').forEach(c => {
+                actualizarEstadoCelda(c, c.dataset.sec === sec);
+            });
+            actualizarContador();
+        });
+    });
+
+    actualizarModoUI();
+    actualizarContador();
+});
+</script>
+{% endblock %}

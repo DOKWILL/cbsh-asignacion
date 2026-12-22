@@ -33,6 +33,7 @@
                         <th>Tipo</th>
                         <th>Sede</th>
                         <th>Capacidad</th>
+                        <th>Disponibilidad</th>
                         <th>Descripción / Equipamiento</th>
                         <th>Estado</th>
                         <th>Acciones</th>
@@ -52,10 +53,25 @@
                         </td>
                         <td>{{ e.sede.nombre }}</td>
                         <td>{{ e.capacidad }} personas</td>
+                        <td>
+                            {% if not e.disponible_para_asignacion %}
+                            <span class="badge bg-danger"><i class="fas fa-ban me-1"></i>No disponible</span>
+                            {% elif e.controlar_disponibilidad %}
+                            <span class="badge bg-primary"><i class="fas fa-calendar-check me-1"></i>Por franjas ({{ e.disponibilidades.count }})</span>
+                            {% else %}
+                            <span class="badge bg-success"><i class="fas fa-check-circle me-1"></i>Disponible total</span>
+                            {% endif %}
+                            {% if e.nota_disponibilidad %}
+                            <br><small class="text-muted">{{ e.nota_disponibilidad }}</small>
+                            {% endif %}
+                        </td>
                         <td><small class="text-muted">{{ e.descripcion|default:"-" }}</small></td>
                         <td>{% if e.activo %}<span class="badge-activo">Activo</span>{% else %}<span class="badge-inactivo">Inactivo</span>{% endif %}</td>
-                        <td>
-                            <a href="{% url 'asignaciones:horario_espacio_detalle' e.pk %}" class="btn btn-sm btn-outline-success btn-icon" title="Ver ocupación"><i class="fas fa-calendar-alt"></i></a>
+                        <td class="text-nowrap">
+                            <a href="{% url 'asignaciones:horario_espacio_detalle' e.pk %}" class="btn btn-sm btn-outline-success btn-icon" title="Ver ocupación y disponibilidad"><i class="fas fa-calendar-alt"></i></a>
+                            {% if user.puede_gestionar_disponibilidad_espacios %}
+                            <a href="{% url 'espacios:espacio_disponibilidad' e.pk %}?next={% url 'espacios:espacio_lista' %}" class="btn btn-sm btn-outline-info btn-icon" title="Configurar disponibilidad"><i class="fas fa-sliders-h"></i></a>
+                            {% endif %}
                             {% if user.es_admin %}
                             <a href="{% url 'espacios:espacio_editar' e.pk %}" class="btn btn-sm btn-outline-primary btn-icon" title="Editar"><i class="fas fa-edit"></i></a>
                             <a href="{% url 'espacios:espacio_eliminar' e.pk %}" class="btn btn-sm btn-outline-danger btn-icon" title="Eliminar"><i class="fas fa-trash"></i></a>
@@ -63,7 +79,7 @@
                         </td>
                     </tr>
                     {% empty %}
-                    <tr><td colspan="8" class="text-center text-muted py-4">No hay espacios físicos registrados.</td></tr>
+                    <tr><td colspan="9" class="text-center text-muted py-4">No hay espacios físicos registrados.</td></tr>
                     {% endfor %}
                 </tbody>
             </table>
