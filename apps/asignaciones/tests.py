@@ -2826,6 +2826,163 @@ class AsignacionAcademicaTests(TestCase):
         self.assertIn(f'programa={self.prog_med.pk}', url_prog)
         self.assertTrue(self.client.get(url_prog).content.startswith(b'%PDF'))
 
+    def test_jarvis_historial_max_tres_consultas_y_nueva_conversacion(self):
+        import json
+
+        # prof1 (Exactas) tiene clase el lunes 08:00-10:00; prof2 (Naturales) tiene clase el martes 08:00-10:00
+        Asignacion.objects.create(
+            materia=self.mat_calc,
+            profesor=self.prof1,
+            espacio=self.aula1,
+            area_coordinacion=Asignacion.AREA_EXACTAS,
+            periodo='2027-1',
+            grupo='T01',
+            dia_semana='lunes',
+            hora_inicio=time(8, 0),
+            hora_fin=time(10, 0),
+            activa=True,
+        )
+        Asignacion.objects.create(
+            materia=self.mat_bio,
+            profesor=self.prof2,
+            espacio=self.lab1,
+            area_coordinacion=Asignacion.AREA_NATURALES,
+            periodo='2027-1',
+            grupo='T01',
+            dia_semana='martes',
+            hora_inicio=time(8, 0),
+            hora_fin=time(10, 0),
+            activa=True,
+        )
+
+        self.client.force_login(self.admin)
+        chat_url = reverse('dashboard:chat_api')
+        hist_url = reverse('dashboard:chat_historial')
+        nueva_url = reverse('dashboard:chat_nueva')
+
+        # 0. Verificar controles de UI presentes en la página
+        r_dash = self.client.get(reverse('dashboard:index'))
+        self.assertEqual(r_dash.status_code, 200)
+        self.assertContains(r_dash, 'Nueva conversación')
+        self.assertContains(r_dash, 'Hilo: 0/3 consultas')
+
+        # 1. Hilo de disponibilidad de profesores (4 consultas consecutivas -> máximo 3 en historial)
+        r1 = self.client.post(
+            chat_url,
+            data=json.dumps({'pregunta': '¿A qué profesores se les puede asignar un curso el lunes de 8 a 10?', 'periodo': '2027-1'}),
+            content_type='application/json',
+        ).json()
+        self.assertEqual(r1['historial_count'], 1)
+        self.assertEqual(r1['max_historial'], 3)
+        noms1 = [f[0]['texto'] for f in r1['data']['filas']]
+        self.assertNotIn(self.prof1.nombres, noms1)
+        self.assertIn(self.prof2.nombres, noms1)
+
+        # Turno 2: "¿Y el martes?" -> hereda 08:00-10:00 y disponibilidad, ahora prof1 libre y prof2 ocupado
+        r2 = self.client.post(
+            chat_url,
+            data=json.dumps({'pregunta': '¿Y el martes?', 'periodo': '2027-1'}),
+            content_type='application/json',
+        ).json()
+        self.assertEqual(r2['historial_count'], 2)
+        self.assertTrue(r2['data'].get('contexto_usado'))
+        self.assertIn('Profesores Disponibles', r2['data']['titulo'])
+        self.assertIn('Martes 08:00 - 10:00', r2['data']['respuesta'])
+        noms2 = [f[0]['texto'] for f in r2['data']['filas']]
+        self.assertIn(self.prof1.nombres, noms2)
+        self.assertNotIn(self.prof2.nombres, noms2)
+
+        # Turno 3: "Solo de Ciencias Exactas" -> mantiene Martes 08:00-10:00 y filtra área Exactas
+        r3 = self.client.post(
+            chat_url,
+            data=json.dumps({'pregunta': 'Solo de Ciencias Exactas', 'periodo': '2027-1'}),
+            content_type='application/json',
+        ).json()
+        self.assertEqual(r3['historial_count'], 3)
+        self.assertIn('CIENCIAS EXACTAS', r3['data']['respuesta'].upper())
+        self.assertIn('Martes 08:00 - 10:00', r3['data']['respuesta'])
+
+        # Turno 4: "Y con menos de 20 horas" -> sigue en el hilo y el historial se mantiene en máximo 3
+        r4 = self.client.post(
+            chat_url,
+            data=json.dumps({'pregunta': 'Y con menos de 20 horas', 'periodo': '2027-1'}),
+            content_type='application/json',
+        ).json()
+        self.assertEqual(r4['historial_count'], 3)
+        self.assertIn('Profesores Disponibles', r4['data']['titulo'])
+        self.assertIn(self.prof1.nombres, [f[0]['texto'] for f in r4['data']['filas']])
+
+        # Verificar GET /dashboard/api/chat/historial/ -> exactamente 3 consultas (turnos 2, 3 y 4)
+        r_hist = self.client.get(hist_url).json()
+        self.assertTrue(r_hist['ok'])
+        self.assertEqual(r_hist['historial_count'], 3)
+        self.assertEqual(len(r_hist['historial']), 3)
+        self.assertEqual(
+            [h['pregunta'] for h in r_hist['historial']],
+            ['¿Y el martes?', 'Solo de Ciencias Exactas', 'Y con menos de 20 horas'],
+        )
+
+        # 2. Botón "Nueva conversación" borra el historial completamente
+        r_reset = self.client.post(nueva_url, data=json.dumps({}), content_type='application/json').json()
+        self.assertTrue(r_reset['ok'])
+        self.assertTrue(r_reset['reset'])
+        self.assertEqual(r_reset['historial_count'], 0)
+        self.assertEqual(self.client.get(hist_url).json()['historial_count'], 0)
+
+        # 3. Hilo cruzado de Programa -> Horarios -> Informe PDF de ese programa
+        r_p1 = self.client.post(
+            chat_url,
+            data=json.dumps({'pregunta': 'Cursos de Medicina', 'periodo': '2027-1'}),
+            content_type='application/json',
+        ).json()
+        self.assertIn('Cursos de Medicina', r_p1['data']['titulo'])
+
+        r_p2 = self.client.post(
+            chat_url,
+            data=json.dumps({'pregunta': '¿Y sus horarios?', 'periodo': '2027-1'}),
+            content_type='application/json',
+        ).json()
+        self.assertIn('Horarios Programados', r_p2['data']['titulo'])
+        self.assertIn('Medicina', r_p2['data']['respuesta'])
+        self.assertIn('Medicina', r_p2['data'].get('contexto_usado', ''))
+
+        r_p3 = self.client.post(
+            chat_url,
+            data=json.dumps({'pregunta': 'Crea un informe en PDF de ese programa', 'periodo': '2027-1'}),
+            content_type='application/json',
+        ).json()
+        self.assertIn('Informe Ejecutivo PDF', r_p3['data']['titulo'])
+        pdf_urls = [e['url'] for e in r_p3['data']['enlaces'] if e.get('estilo') == 'pdf']
+        self.assertEqual(len(pdf_urls), 1)
+        self.assertIn(f'programa={self.prog_med.pk}', pdf_urls[0])
+
+        # 4. Comando por texto/voz "Nueva conversación" también reinicia el hilo
+        r_cmd = self.client.post(
+            chat_url,
+            data=json.dumps({'pregunta': 'Nueva conversación', 'periodo': '2027-1'}),
+            content_type='application/json',
+        ).json()
+        self.assertTrue(r_cmd['ok'])
+        self.assertTrue(r_cmd['reset'])
+        self.assertEqual(r_cmd['historial_count'], 0)
+
+        # 5. Hilo sobre un profesor específico -> seguimiento de disponibilidad
+        r_doc1 = self.client.post(
+            chat_url,
+            data=json.dumps({'pregunta': f'Horario de {self.prof1.nombres}', 'periodo': '2027-1'}),
+            content_type='application/json',
+        ).json()
+        self.assertIn(self.prof1.nombres, r_doc1['data']['titulo'])
+
+        r_doc2 = self.client.post(
+            chat_url,
+            data=json.dumps({'pregunta': '¿Está disponible el viernes de 10 a 12?', 'periodo': '2027-1'}),
+            content_type='application/json',
+        ).json()
+        self.assertIn(self.prof1.nombres, r_doc2['data']['titulo'])
+        self.assertIn('SÍ está disponible el Viernes', r_doc2['data']['respuesta'])
+        self.assertIn(self.prof1.nombres, r_doc2['data'].get('contexto_usado', ''))
+
 
 
 

@@ -17,7 +17,11 @@ from apps.asignaciones.models import Asignacion
 from apps.asignaciones.jornadas import JORNADA_FILTER_CHOICES, JORNADAS_BY_CODE
 from apps.asignaciones.views import detectar_cruces_en_lista, DIAS_SEMANA_ORDEN
 from apps.funciones_adicionales.models import FuncionAdicional, ProyeccionAsignacion
-from .chat_engine import responder_pregunta_chat
+from .chat_engine import (
+    MAX_HISTORIAL_CHAT,
+    es_comando_nueva_conversacion,
+    responder_pregunta_chat,
+)
 from .informe_pdf import construir_contexto_informe, generar_informe_ejecutivo_pdf
 
 
@@ -433,24 +437,125 @@ def datos_api(request):
     })
 
 
+def _chat_session_key(request):
+    return f'jarvis_chat_historial_u{getattr(request.user, "pk", 0)}'
+
+
+def _compactar_respuesta_historial(data):
+    """Guarda una versión compacta y serializable de la respuesta para restaurar el hilo (máx. 3 consultas)."""
+    return {
+        'titulo': data.get('titulo', ''),
+        'respuesta': data.get('respuesta', ''),
+        'periodo': data.get('periodo', ''),
+        'columnas': data.get('columnas', []),
+        'filas': (data.get('filas') or [])[:40],
+        'enlaces': data.get('enlaces', []),
+        'nota': data.get('nota', ''),
+        'contexto_usado': data.get('contexto_usado', ''),
+    }
+
+
 @login_required_custom
 @require_POST
 def chat_api(request):
-    """Endpoint JSON del Chat Asistente CBSH."""
+    """Endpoint JSON del Chat JARVIS CBSH con memoria de hilo de hasta 3 consultas."""
     try:
         payload = json.loads(request.body.decode('utf-8')) if request.body else {}
     except (ValueError, UnicodeDecodeError):
         payload = request.POST
 
+    skey = _chat_session_key(request)
     pregunta = (payload.get('pregunta') or '').strip()
+    desde_voz = bool(payload.get('desde_voz', False))
     periodo = payload.get('periodo')
     if periodo is None:
         periodo = ConfiguracionSistema.get_periodo_activo()
     else:
         periodo = str(periodo).strip()
 
-    resultado = responder_pregunta_chat(pregunta, periodo_ui=periodo, usuario=request.user)
-    return JsonResponse({'ok': True, 'data': resultado})
+    if payload.get('nueva_conversacion') or es_comando_nueva_conversacion(pregunta):
+        request.session.pop(skey, None)
+        request.session.modified = True
+        return JsonResponse({
+            'ok': True,
+            'reset': True,
+            'historial_count': 0,
+            'max_historial': MAX_HISTORIAL_CHAT,
+            'data': {
+                'titulo': 'Nueva conversación iniciada',
+                'respuesta': 'He limpiado el hilo anterior. ¿Sobre qué deseas consultar ahora?',
+                'periodo': periodo or 'Todos los periodos',
+                'columnas': [],
+                'filas': [],
+                'enlaces': [],
+                'nota': f'JARVIS conservará hasta {MAX_HISTORIAL_CHAT} consultas del nuevo hilo para dar continuidad.',
+            },
+        })
+
+    historial = list(request.session.get(skey, []))[-MAX_HISTORIAL_CHAT:]
+    resultado = responder_pregunta_chat(
+        pregunta,
+        periodo_ui=periodo,
+        usuario=request.user,
+        historial=historial,
+    )
+    ctx_turno = resultado.pop('_contexto', None)
+
+    if pregunta and ctx_turno:
+        historial.append({
+            'pregunta': pregunta,
+            'desde_voz': desde_voz,
+            'contexto': ctx_turno,
+            'data': _compactar_respuesta_historial(resultado),
+        })
+        historial = historial[-MAX_HISTORIAL_CHAT:]
+        request.session[skey] = historial
+        request.session.modified = True
+
+    return JsonResponse({
+        'ok': True,
+        'reset': False,
+        'historial_count': len(historial),
+        'max_historial': MAX_HISTORIAL_CHAT,
+        'data': resultado,
+    })
+
+
+@login_required_custom
+def chat_historial_api(request):
+    """Devuelve el historial activo del hilo de JARVIS (máximo 3 consultas)."""
+    skey = _chat_session_key(request)
+    historial = list(request.session.get(skey, []))[-MAX_HISTORIAL_CHAT:]
+    items = [
+        {
+            'pregunta': h.get('pregunta', ''),
+            'desde_voz': bool(h.get('desde_voz', False)),
+            'data': h.get('data') or {},
+        }
+        for h in historial
+        if h.get('pregunta') and isinstance(h.get('data'), dict)
+    ]
+    return JsonResponse({
+        'ok': True,
+        'historial': items,
+        'historial_count': len(items),
+        'max_historial': MAX_HISTORIAL_CHAT,
+    })
+
+
+@login_required_custom
+@require_POST
+def chat_nueva_conversacion_api(request):
+    """Reinicia el hilo conversacional de JARVIS CBSH borrando el historial en sesión."""
+    skey = _chat_session_key(request)
+    request.session.pop(skey, None)
+    request.session.modified = True
+    return JsonResponse({
+        'ok': True,
+        'reset': True,
+        'historial_count': 0,
+        'max_historial': MAX_HISTORIAL_CHAT,
+    })
 
 
 @login_required_custom

@@ -411,6 +411,9 @@ def _buscar_profesor_en_pregunta(texto_norm):
         'JUNIO', 'JULIO', 'AGOSTO', 'SEPTIEMBRE', 'OCTUBRE', 'NOVIEMBRE', 'DICIEMBRE',
         'TODOS', 'TODAS', 'ACTUAL', 'ACTUALMENTE', 'MOMENTO', 'HASTA', 'CANTIDAD', 'CARGA',
         'HORARIA', 'PUEDE', 'PUEDEN', 'PUEDO', 'DICTAR', 'DICTA', 'DAR', 'ORIENTAR', 'ORIENTA',
+        'INFORME', 'INFORMES', 'EJECUTIVO', 'DOCUMENTO', 'SOLO', 'SOLAMENTE', 'UNICAMENTE',
+        'AHORA', 'TAMBIEN', 'ADEMAS', 'PERO', 'MISMO', 'MISMA', 'MISMOS', 'MISMAS',
+        'CONVERSACION', 'NUEVA', 'REINICIAR', 'HISTORIAL', 'LIMPIAR', 'CHAT',
     }
     tokens_utiles = tokens_q - ruido
     if not tokens_utiles:
@@ -558,7 +561,9 @@ def _buscar_cursos_en_pregunta(texto_norm, programa_filtrar=None):
         'CUPO', 'ACTUAL', 'ACTUALMENTE', 'MENOS', 'MENOR', 'MENORES', 'INFERIOR', 'INFERIORES',
         'MAYOR', 'MAYORES', 'SUPERIOR', 'SUPERIORES', 'EXACTAS', 'NATURALES', 'CIENCIAS',
         'TODOS', 'TODAS', 'REPORTE', 'REPORTES', 'EXCEL', 'DESCARGAR', 'FUNCIONES', 'ADICIONALES',
-        'ACTIVIDADES', 'OTRAS', 'CUMPLEANOS', 'INGENIERIA',
+        'ACTIVIDADES', 'OTRAS', 'CUMPLEANOS', 'INGENIERIA', 'INFORME', 'INFORMES', 'EJECUTIVO',
+        'SOLO', 'SOLAMENTE', 'UNICAMENTE', 'AHORA', 'TAMBIEN', 'ADEMAS', 'PERO', 'MISMO', 'MISMA',
+        'CONVERSACION', 'NUEVA', 'NUEVO', 'REINICIAR', 'HISTORIAL', 'LIMPIAR', 'CHAT', 'PDF',
     }
     if programa_filtrar is not None:
         ruido = ruido | set(tokens_nombre(programa_filtrar.nombre)) | {normalizar_nombre(programa_filtrar.codigo)}
@@ -582,6 +587,241 @@ def _buscar_cursos_en_pregunta(texto_norm, programa_filtrar=None):
     return [m for e, s, _, m in matches if (e, s) == best_key]
 
 
+MAX_HISTORIAL_CHAT = 3
+
+_COMANDO_NUEVA_CONV_RE = re.compile(
+    r'^(?:'
+    r'NUEVA\s+CONVERSACION|'
+    r'NUEVO\s+CHAT|'
+    r'NUEVO\s+HILO|'
+    r'REINICIAR(?:\s+(?:LA\s+)?(?:CONVERSACION|CHAT|HILO|HISTORIAL))?|'
+    r'BORRAR\s+(?:EL\s+)?HISTORIAL|'
+    r'LIMPIAR\s+(?:EL\s+)?(?:CHAT|HISTORIAL|CONVERSACION)|'
+    r'EMPEZAR\s+DE\s+NUEVO|'
+    r'INICIAR\s+NUEVA\s+CONVERSACION'
+    r')$'
+)
+
+_REF_HILO_RE = re.compile(
+    r'\b(?:'
+    r'ESE|ESA|ESOS|ESAS|ESTE|ESTA|ESTOS|ESTAS|'
+    r'EL\s+MISMO|LA\s+MISMA|LOS\s+MISMOS|LAS\s+MISMAS|'
+    r'MISMO\s+(?:DIA|HORARIO|PROFESOR|PROGRAMA|CURSO|SALON|AULA|PERIODO)|'
+    r'MISMA\s+(?:FRANJA|HORA|AULA|AREA|COORDINACION|MALLA)|'
+    r'DE\s+(?:ESE|ESA|ESTE|ESTA|EL|ELLA|ESO|ESTO|AHI|ALLI)|'
+    r'DEL\s+MISMO|DE\s+LA\s+MISMA|'
+    r'A\s+(?:EL|ELLA)|'
+    r'SU\s+(?:HORARIO|CARGA|CUMPLEANOS|INFORME|CORREO|TELEFONO|ESPECIALIDAD|DISPONIBILIDAD)|'
+    r'SUS\s+(?:HORARIOS|HORAS|CLASES|CURSOS|CODIGOS|ASIGNACIONES|FUNCIONES|ACTIVIDADES)|'
+    r'CON\s+(?:ESO|ESTO|EL|ELLA)|'
+    r'QUIEN\s+(?:LO|LA)\s+(?:DICTA|DA|ORIENTA)|'
+    r'SE\s+(?:LO|LA)\s+PUED[AE]\s+ASIGNAR|'
+    r'HAY\s+AHI|LIBRE\s+AHI'
+    r')\b'
+)
+
+_CONECTOR_CONT_RE = re.compile(
+    r'^(?:'
+    r'Y\b|'
+    r'AHORA\b|'
+    r'PERO\b|'
+    r'SOLO\b|'
+    r'SOLAMENTE\b|'
+    r'UNICAMENTE\b|'
+    r'TAMBIEN\b|'
+    r'ADEMAS\b|'
+    r'QUE\s+(?:TENGAN|SEAN|ESTEN|PERTENEZCAN|CUMPLAN)\b|'
+    r'CON\s+(?:MENOS|MAS|CAPACIDAD|HORAS|CARGA|MENOR|MAYOR|INFERIOR|SUPERIOR)\b|'
+    r'PARA\s+\d+\b|'
+    r'EN\s+(?:EL\s+|LA\s+)?(?:PERIODO|MALLA|SEMESTRE|MANANA|TARDE|NOCHE|MEDIODIA|'
+    r'ENERO|FEBRERO|MARZO|ABRIL|MAYO|JUNIO|JULIO|AGOSTO|SEPTIEMBRE|SETIEMBRE|OCTUBRE|NOVIEMBRE|DICIEMBRE|'
+    r'20\d{2})\b|'
+    r'DEL?\s+(?:PERIODO|SEMESTRE|MALLA|LUNES|MARTES|MIERCOLES|JUEVES|VIERNES|SABADO|DOMINGO|20\d{2})\b|'
+    r'(?:EL|LA|LOS|LAS)\s+(?:LUNES|MARTES|MIERCOLES|JUEVES|VIERNES|SABADO|DOMINGO|'
+    r'DE\s+CIENCIAS|DE\s+EXACTAS|DE\s+NATURALES|DE\s+CATEDRA|DE\s+PLANTA|DOCTORES|MAGISTER|MALLA|SEMESTRE)\b'
+    r')'
+)
+
+
+def es_comando_nueva_conversacion(texto):
+    """Detecta si el usuario escribió o dictó un comando para iniciar una nueva conversación."""
+    q = normalizar_nombre(texto or '')
+    return bool(q and _COMANDO_NUEVA_CONV_RE.match(q))
+
+
+def _extraer_periodo_explicito(texto_raw_norm):
+    m = re.search(r'\b(20\d{2}\s*-\s*[12])\b', texto_raw_norm)
+    if m:
+        return m.group(1).replace(' ', ''), True
+    if 'TODOS LOS PERIODOS' in texto_raw_norm or 'HISTORICO' in texto_raw_norm:
+        return '', True
+    return None, False
+
+
+def _time_a_str(t):
+    return t.strftime('%H:%M') if t else None
+
+
+def _str_a_time(s):
+    if not s or not isinstance(s, str) or ':' not in s:
+        return None
+    try:
+        hh, mm = s.split(':', 1)
+        return time(int(hh), int(mm))
+    except (ValueError, TypeError):
+        return None
+
+
+def _serializar_val_horas(op_horas, val_horas):
+    if op_horas is None or val_horas is None:
+        return None
+    if op_horas == 'between' and isinstance(val_horas, (tuple, list)) and len(val_horas) == 2:
+        return [str(val_horas[0]), str(val_horas[1])]
+    return str(val_horas)
+
+
+def _deserializar_val_horas(op_horas, val_raw):
+    if op_horas is None or val_raw is None:
+        return None
+    try:
+        if op_horas == 'between' and isinstance(val_raw, (list, tuple)) and len(val_raw) == 2:
+            return (Decimal(str(val_raw[0])), Decimal(str(val_raw[1])))
+        return Decimal(str(val_raw))
+    except Exception:
+        return None
+
+
+def _buscar_en_historial(historial, campo):
+    """Busca el valor más reciente (dentro de las últimas 3 consultas) de un campo en el historial."""
+    for item in reversed(historial[-MAX_HISTORIAL_CHAT:]):
+        ctx = item.get('contexto') or {}
+        val = ctx.get(campo)
+        if val not in (None, '', []):
+            return val, ctx
+    return None, {}
+
+
+def _coordinacion_desde_area(area_cod):
+    if area_cod == Profesor.AREA_CIENCIAS_EXACTAS:
+        return Asignacion.AREA_EXACTAS
+    if area_cod == Profesor.AREA_CIENCIAS_NATURALES:
+        return Asignacion.AREA_NATURALES
+    return ''
+
+
+def _etiqueta_intent(intent):
+    return {
+        'disponibilidad_profesores': 'Disponibilidad de profesores',
+        'profesor_detalle': 'Consulta de profesor',
+        'espacio_detalle': 'Consulta de salón/lab',
+        'espacios_disponibles': 'Aulas y laboratorios disponibles',
+        'horarios': 'Horarios programados',
+        'horas_profesores': 'Carga horaria de profesores',
+        'cursos_programa': 'Cursos de programa',
+        'cursos_catalogo': 'Catálogo de cursos',
+        'funciones_adicionales': 'Funciones adicionales',
+        'cumpleanos': 'Cumpleaños de profesores',
+        'informe_pdf': 'Informe ejecutivo PDF',
+        'sin_salon': 'Bloques sin salón',
+        'cruces': 'Control de cruces',
+        'directorio_profesores': 'Directorio de profesores',
+        'reportes': 'Reportes y descargas',
+        'resumen': 'Resumen general',
+    }.get(intent, 'Consulta anterior')
+
+
+def _extraer_espacio_filtros(q_norm, q_raw_norm):
+    tipo_espacio = ''
+    if re.search(r'\bLABORATORIO|\bLABS?\b', q_norm) and not re.search(r'\bAULA|\bSALON', q_norm):
+        tipo_espacio = EspacioFisico.TIPO_LABORATORIO
+    elif re.search(r'\bAULA|\bSALON', q_norm) and not re.search(r'\bLABORATORIO|\bLABS?\b', q_norm):
+        tipo_espacio = EspacioFisico.TIPO_AULA
+
+    m_cap = re.search(
+        r'(?:CAPACIDAD(?:\s+MINIMA|\s+MAYOR(?:\s+A|\s+DE)?|\s+DE|\s*>=)?|PARA)\s+(\d+)\s*(?:ESTUDIANTE|PERSONA|ALUMNO|PUESTO)?',
+        q_raw_norm,
+    )
+    cap_min = int(m_cap.group(1)) if m_cap else None
+
+    sede_obj = None
+    for s in Sede.objects.filter(activa=True):
+        if normalizar_nombre(s.nombre) in q_norm:
+            sede_obj = s
+            break
+    return tipo_espacio, cap_min, sede_obj
+
+
+def _construir_contexto_turno(
+    intent,
+    *,
+    periodo='',
+    periodo_explicito=False,
+    dia_key=None,
+    dia_lbl=None,
+    h_ini=None,
+    h_fin=None,
+    horario_lbl='',
+    tiene_hora_num=False,
+    area_cod='',
+    area_lbl='',
+    coordinacion='',
+    vinc_cod='',
+    vinc_lbl='',
+    form_cod='',
+    form_lbl='',
+    mes_num=None,
+    mes_lbl='',
+    malla_num='',
+    semestre_num=None,
+    op_horas=None,
+    val_horas=None,
+    prof_encontrado=None,
+    espacio_encontrado=None,
+    programa_encontrado=None,
+    cursos_encontrados=None,
+    tipo_espacio='',
+    cap_min=None,
+    sede_obj=None,
+    consulta_disp_prof=False,
+):
+    return {
+        'intent': intent,
+        'periodo': periodo or '',
+        'periodo_explicito': bool(periodo_explicito),
+        'dia_key': dia_key,
+        'dia_lbl': dia_lbl,
+        'h_ini': _time_a_str(h_ini),
+        'h_fin': _time_a_str(h_fin),
+        'horario_lbl': horario_lbl or '',
+        'tiene_hora_num': bool(tiene_hora_num),
+        'area_cod': area_cod or '',
+        'area_lbl': area_lbl or '',
+        'coordinacion': coordinacion or _coordinacion_desde_area(area_cod),
+        'vinc_cod': vinc_cod or '',
+        'vinc_lbl': vinc_lbl or '',
+        'form_cod': form_cod or '',
+        'form_lbl': form_lbl or '',
+        'mes_num': mes_num,
+        'mes_lbl': mes_lbl or '',
+        'malla_num': malla_num or '',
+        'semestre_num': semestre_num,
+        'op_horas': op_horas,
+        'val_horas': _serializar_val_horas(op_horas, val_horas),
+        'profesor_id': prof_encontrado.pk if prof_encontrado else None,
+        'profesor_nombre': prof_encontrado.nombres if prof_encontrado else '',
+        'espacio_id': espacio_encontrado.pk if espacio_encontrado else None,
+        'espacio_nombre': espacio_encontrado.nombre if espacio_encontrado else '',
+        'programa_id': programa_encontrado.pk if programa_encontrado else None,
+        'programa_nombre': programa_encontrado.nombre if programa_encontrado else '',
+        'curso_ids': [c.pk for c in (cursos_encontrados or [])[:15]],
+        'curso_nombre': cursos_encontrados[0].nombre if cursos_encontrados else '',
+        'tipo_espacio': tipo_espacio or '',
+        'cap_min': cap_min,
+        'sede_id': sede_obj.pk if sede_obj else None,
+        'consulta_disp_prof': bool(consulta_disp_prof),
+    }
+
+
 def _ordenar_asignaciones_crono(asigs):
     return sorted(
         asigs,
@@ -589,7 +829,7 @@ def _ordenar_asignaciones_crono(asigs):
     )
 
 
-def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
+def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None, historial=None):
     """
     Procesa una pregunta en lenguaje natural para JARVIS CBSH y retorna un dict estructurado:
       {
@@ -600,6 +840,8 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
         'filas': [[...], ...],
         'enlaces': [{'texto': '...', 'url': '...'}],
         'nota': '...',
+        'contexto_usado': '...' (opcional, si continuó el hilo anterior),
+        '_contexto': {...} (metadatos internos del turno para conservar hasta 3 consultas),
       }
     """
     pregunta = (pregunta_raw or '').strip()
@@ -607,6 +849,7 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
     periodo_base = periodo_ui if periodo_ui is not None else periodo_activo
     puede_asignar = bool(getattr(usuario, 'puede_asignar', True)) if usuario is not None else True
     puede_editar_func = bool(getattr(usuario, 'puede_editar_funciones_adicionales', True)) if usuario is not None else True
+    historial_valido = [h for h in (historial or []) if isinstance(h, dict) and isinstance(h.get('contexto'), dict)][-MAX_HISTORIAL_CHAT:]
 
     if not pregunta:
         return {
@@ -621,7 +864,8 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
 
     q_raw_norm = _normalizar_consulta(pregunta)
     q_norm = normalizar_nombre(pregunta)
-    periodo = _extraer_periodo(q_raw_norm, periodo_base)
+    periodo_expl, periodo_fue_explicito = _extraer_periodo_explicito(q_raw_norm)
+    periodo = periodo_expl if periodo_fue_explicito else periodo_base
     periodo_lbl = periodo or 'Todos los periodos'
     h_ini, h_fin, horario_lbl, tiene_hora_num = _extraer_rango_horario(q_raw_norm)
     dia_key, dia_lbl = _extraer_dia(q_norm, tiene_hora_numerica=tiene_hora_num)
@@ -632,13 +876,16 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
     malla_num = _extraer_malla(q_norm)
     semestre_num = _extraer_semestre(q_norm)
     op_horas, val_horas = _extraer_filtro_horas(q_raw_norm)
+    tipo_espacio, cap_min, sede_obj = _extraer_espacio_filtros(q_norm, q_raw_norm)
 
-    # Intenciones clave
+    # Intenciones clave (extraídas de la pregunta actual antes de evaluar historial)
     es_por_asignar_espacio = bool(
         re.search(r'SIN\s+(?:AULA|SALON|ESPACIO)|POR\s+ASIGNAR|ASIGNAR\s+(?:UN\s+|EL\s+)?(?:AULA|SALON|ESPACIO)', q_norm)
     )
     menciona_profesor = bool(re.search(r'\b(PROFESOR|PROFESORES|DOCENTE|DOCENTES)\b', q_norm))
+    menciona_profesor_plural = bool(re.search(r'\b(PROFESORES|DOCENTES)\b', q_norm))
     habla_de_espacios = bool(re.search(r'\b(AULA|AULAS|SALON|SALONES|LABORATORIO|LABORATORIOS|LAB|LABS|ESPACIO|ESPACIOS)\b', q_norm))
+    es_horario_de_labs = bool(re.search(r'(?:HORARIOS?|CLASES?)\s+(?:DE\s+|EN\s+)?LABORATORIO', q_norm))
     pide_horarios = bool(
         re.search(
             r'\b(HORARIO|HORARIOS|CLASE|CLASES|ASIGNACION|ASIGNACIONES|PROGRAMACION)\b|'
@@ -663,15 +910,6 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
             q_norm,
         )
     )
-
-    # Entidades específicas mencionadas
-    prof_encontrado = _buscar_profesor_en_pregunta(q_norm)
-    espacio_encontrado = _buscar_espacio_en_pregunta(q_norm)
-    programa_encontrado = _buscar_programa_en_pregunta(q_norm)
-
-    # =========================================================================
-    # 0. GENERAR INFORME EJECUTIVO EN PDF (PLANTILLA INSTITUCIONAL)
-    # =========================================================================
     pide_informe_pdf = bool(
         re.search(
             r'\b(INFORME|INFORMES)\b|'
@@ -680,7 +918,406 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
             q_norm,
         )
     )
-    if pide_informe_pdf:
+    pide_cruces = bool(re.search(r'\bCRUCE|CRUCES|SOLAPAM|CONFLICTO', q_norm))
+    pide_sin_salon = bool(
+        re.search(r'SIN\s+(?:AULA|SALON|ESPACIO)|POR\s+ASIGNAR|PENDIENTE(?:S)?\s+(?:DE\s+)?(?:AULA|SALON)', q_norm)
+        and not pide_profesores_asignar
+    )
+    pide_provisionales = bool(re.search(r'POR\s+CONTRATAR|PROVISIONAL|PROFESOR\s+NUEVO', q_norm))
+    pide_cumpleanos = bool(re.search(r'CUMPLEAN|CUMPLE\s+ANOS|FECHA\s+DE\s+NACIMIENTO', q_norm))
+    pide_funciones = bool(re.search(r'FUNCION(?:ES)?\s+ADICIONAL|OTRAS\s+ACTIVIDAD|ESTUDIANTES?\s+PROYECTAD', q_norm))
+    pide_reportes = bool(re.search(r'\b(REPORTE|REPORTES|DESCARGA|DESCARGAR|EXPORTAR|EXCEL|PDF)\b', q_norm))
+    pide_listado_horas = bool(
+        op_horas is not None
+        or re.search(r'CARGA\s+HORARIA|CANTIDAD\s+DE\s+HORA|HORAS\s+ASIGNADAS|RANKING\s+DE\s+HORAS', q_norm)
+    )
+    pide_resumen_general = bool(re.search(r'\b(RESUMEN|GENERAL|KPIS?|ESTADISTICAS?|ESTADO\s+ACTUAL|PANORAMA)\b', q_norm))
+    pide_disp_palabra = bool(re.search(r'DISPONIBIL|DISPONIBLE|LIBRE(?:S)?|QUIEN(?:ES)?\s+PUEDE|CUPO', q_norm))
+    pide_lista_programas = bool(re.search(r'\b(?:QUE|CUALES|LISTADO\s+DE|LISTA\s+DE|MOSTRAR|MUESTRAME|VER)\s+PROGRAMAS\b', q_norm))
+    pide_cursos_palabra = bool(re.search(r'\b(CURSO|CURSOS|MATERIA|MATERIAS|CODIGO|CODIGOS)\b', q_norm))
+
+    # Entidades específicas mencionadas
+    prof_encontrado = _buscar_profesor_en_pregunta(q_norm)
+    espacio_encontrado = _buscar_espacio_en_pregunta(q_norm)
+    programa_encontrado = _buscar_programa_en_pregunta(q_norm)
+    cursos_encontrados = _buscar_cursos_en_pregunta(q_norm, programa_filtrar=programa_encontrado)
+
+    # =========================================================================
+    # CONTINUIDAD CONVERSACIONAL (HISTORIAL DE MÁXIMO 3 CONSULTAS EN EL MISMO HILO)
+    # =========================================================================
+    contexto_usado = ''
+    intent_heredado = ''
+    coord_inf_heredada = ''
+    forzar_consulta_disp_prof = False
+
+    if historial_valido:
+        ultimo_ctx = historial_valido[-1]['contexto']
+        prev_intent = ultimo_ctx.get('intent', '')
+        tiene_ref_hilo = bool(_REF_HILO_RE.search(q_norm))
+        tiene_conector = bool(_CONECTOR_CONT_RE.search(q_norm))
+        palabras_q = q_norm.split()
+        es_pregunta_corta = len(palabras_q) <= 8
+
+        algun_filtro_nuevo = any([
+            dia_key is not None,
+            h_ini is not None,
+            bool(area_cod),
+            bool(vinc_cod),
+            bool(form_cod),
+            mes_num is not None,
+            bool(malla_num),
+            semestre_num is not None,
+            op_horas is not None,
+            periodo_fue_explicito,
+            bool(tipo_espacio),
+            cap_min is not None,
+            sede_obj is not None,
+            programa_encontrado is not None,
+            bool(cursos_encontrados),
+        ])
+
+        tiene_nuevo_tema_explicito = any([
+            pide_cruces and prev_intent != 'cruces',
+            pide_sin_salon and prev_intent != 'sin_salon',
+            pide_provisionales and prev_intent != 'provisionales',
+            pide_cumpleanos and prev_intent != 'cumpleanos',
+            pide_funciones and prev_intent != 'funciones_adicionales',
+            pide_informe_pdf and prev_intent != 'informe_pdf',
+            pide_reportes and not pide_informe_pdf and prev_intent != 'reportes',
+            pide_resumen_general,
+            pide_lista_programas,
+            pide_profesores_asignar and prev_intent not in ('disponibilidad_profesores', 'profesor_detalle'),
+            (habla_de_espacios and not re.search(r'\bHORAS\s+AULA\b', q_norm) and not es_horario_de_labs
+             and prev_intent not in ('espacios_disponibles', 'espacio_detalle')),
+            (menciona_profesor and not tiene_ref_hilo and not tiene_conector
+             and prev_intent not in ('disponibilidad_profesores', 'horas_profesores', 'directorio_profesores', 'profesor_detalle')),
+        ])
+
+        def _heredar_periodo(ctx_src):
+            nonlocal periodo, periodo_lbl, periodo_fue_explicito
+            if not periodo_fue_explicito and ctx_src.get('periodo_explicito'):
+                periodo = ctx_src.get('periodo', '')
+                periodo_lbl = periodo or 'Todos los periodos'
+                periodo_fue_explicito = True
+
+        # --- A. Continuación cruzada sobre un PROFESOR específico del hilo ---
+        if (
+            not prof_encontrado
+            and not espacio_encontrado
+            and not menciona_profesor_plural
+            and not pide_lista_programas
+            and not pide_cruces
+            and not pide_provisionales
+            and not pide_informe_pdf
+            and not pide_reportes
+            and not pide_resumen_general
+            and (prev_intent == 'profesor_detalle' or (tiene_ref_hilo and _buscar_en_historial(historial_valido, 'profesor_id')[0]))
+        ):
+            prev_pid, ctx_p = _buscar_en_historial(historial_valido, 'profesor_id')
+            pide_horario_general_plural = bool(
+                re.search(r'\b(?:LOS\s+HORARIOS|HORARIOS\s+DEL|HORARIOS\s+DE\s+LA|CLASES\s+DEL|CLASES\s+DE\s+LA)\b', q_norm)
+            ) and not tiene_ref_hilo
+            pide_horario_del_prof = bool(
+                re.search(r'\b(?:QUE\s+CLASES?\s+TIENE|TIENE\s+CLASES?|SU\s+HORARIO|SUS\s+(?:HORARIOS|CLASES)|QUE\s+DICTA|QUE\s+ORIENTA)\b', q_norm)
+            )
+            pregunta_sobre_prof = (not pide_horario_general_plural) and (
+                tiene_ref_hilo
+                or tiene_conector
+                or pide_disp_palabra
+                or pide_horario_del_prof
+                or pide_cumpleanos
+                or pide_funciones
+                or bool(re.search(r'CUANTAS?\s+HORAS?|CARGA|CORREO|TELEFONO|CELULAR|ESPECIALIDAD|CUMPLE|OTRAS\s+ACTIVIDAD', q_norm))
+                or (algun_filtro_nuevo and not pide_horarios and not habla_de_espacios and not programa_encontrado and not cursos_encontrados)
+            )
+            if prev_pid and pregunta_sobre_prof and not (habla_de_espacios and not tiene_ref_hilo):
+                p_obj = Profesor.objects.filter(pk=prev_pid).first()
+                if p_obj:
+                    prof_encontrado = p_obj
+                    _heredar_periodo(ctx_p)
+                    # Si solo cambió día o solo cambió franja horaria, heredar el complemento
+                    if dia_key and not h_ini and ctx_p.get('h_ini') and ctx_p.get('h_fin'):
+                        h_ini = _str_a_time(ctx_p['h_ini'])
+                        h_fin = _str_a_time(ctx_p['h_fin'])
+                        horario_lbl = ctx_p.get('horario_lbl', '')
+                        tiene_hora_num = bool(ctx_p.get('tiene_hora_num'))
+                        forzar_consulta_disp_prof = bool(ctx_p.get('consulta_disp_prof'))
+                    elif h_ini and not dia_key and ctx_p.get('dia_key'):
+                        dia_key = ctx_p['dia_key']
+                        dia_lbl = ctx_p.get('dia_lbl')
+                        forzar_consulta_disp_prof = bool(ctx_p.get('consulta_disp_prof'))
+                    contexto_usado = f"Profesor: {p_obj.nombres}"
+
+        # --- B. Continuación cruzada sobre un SALÓN / LABORATORIO específico del hilo ---
+        if (
+            not contexto_usado
+            and not prof_encontrado
+            and not espacio_encontrado
+            and not menciona_profesor
+            and not pide_cruces
+            and not pide_provisionales
+            and not pide_informe_pdf
+            and not pide_reportes
+            and not pide_resumen_general
+            and (prev_intent == 'espacio_detalle' or (tiene_ref_hilo and _buscar_en_historial(historial_valido, 'espacio_id')[0]))
+        ):
+            prev_eid, ctx_e = _buscar_en_historial(historial_valido, 'espacio_id')
+            habla_esp_plural = bool(re.search(r'\b(AULAS|SALONES|LABORATORIOS|LABS|ESPACIOS)\b', q_norm))
+            pide_hor_gen_esp = bool(
+                re.search(r'\b(?:LOS\s+HORARIOS|HORARIOS\s+DEL|HORARIOS\s+DE\s+LA|CLASES\s+DEL|CLASES\s+DE\s+LA)\b', q_norm)
+            ) and not tiene_ref_hilo
+            if prev_eid and not habla_esp_plural and not pide_hor_gen_esp and (tiene_ref_hilo or tiene_conector or pide_disp_palabra or (dia_key and not pide_horarios) or (h_ini and not pide_horarios) or periodo_fue_explicito):
+                e_obj = EspacioFisico.objects.select_related('sede').filter(pk=prev_eid, activo=True).first()
+                if e_obj:
+                    espacio_encontrado = e_obj
+                    _heredar_periodo(ctx_e)
+                    if dia_key and not h_ini and ctx_e.get('h_ini') and ctx_e.get('h_fin'):
+                        h_ini = _str_a_time(ctx_e['h_ini'])
+                        h_fin = _str_a_time(ctx_e['h_fin'])
+                        horario_lbl = ctx_e.get('horario_lbl', '')
+                    elif h_ini and not dia_key and ctx_e.get('dia_key'):
+                        dia_key = ctx_e['dia_key']
+                        dia_lbl = ctx_e.get('dia_lbl')
+                    contexto_usado = f"Espacio: {e_obj.nombre}"
+
+        # --- C. Continuación cruzada hacia INFORME PDF desde el hilo (programa o coordinación) ---
+        if not contexto_usado and pide_informe_pdf:
+            pide_general_explicito = bool(re.search(r'\b(GENERAL|COMPLETO|TODOS|DEPARTAMENTO)\b', q_norm))
+            coord_actual = ''
+            if re.search(r'\bEXACTAS\b', q_norm):
+                coord_actual = Asignacion.AREA_EXACTAS
+            elif re.search(r'\bNATURALES\b', q_norm):
+                coord_actual = Asignacion.AREA_NATURALES
+            elif re.search(r'\bLABORATORIOS?\b', q_norm) and not re.search(r'\bAULAS?\s+Y\s+LABORATORIOS?\b', q_norm):
+                coord_actual = Asignacion.AREA_LABORATORIOS
+
+            if not programa_encontrado and not coord_actual and not pide_general_explicito:
+                if prev_intent == 'informe_pdf' or tiene_ref_hilo or (tiene_conector and es_pregunta_corta):
+                    prev_prog_id, ctx_pr = _buscar_en_historial(historial_valido, 'programa_id')
+                    prev_coord, ctx_co = _buscar_en_historial(historial_valido, 'coordinacion')
+                    if prev_intent == 'informe_pdf':
+                        _heredar_periodo(ultimo_ctx)
+                        if ultimo_ctx.get('programa_id'):
+                            programa_encontrado = Programa.objects.filter(pk=ultimo_ctx['programa_id'], activo=True).first()
+                        elif ultimo_ctx.get('coordinacion'):
+                            coord_inf_heredada = ultimo_ctx['coordinacion']
+                        if programa_encontrado or coord_inf_heredada or periodo_fue_explicito:
+                            contexto_usado = 'Informe ejecutivo PDF'
+                    elif prev_prog_id:
+                        programa_encontrado = Programa.objects.filter(pk=prev_prog_id, activo=True).first()
+                        if programa_encontrado:
+                            _heredar_periodo(ctx_pr)
+                            contexto_usado = f"Programa: {programa_encontrado.nombre}"
+                    elif prev_coord:
+                        coord_inf_heredada = prev_coord
+                        _heredar_periodo(ctx_co)
+                        contexto_usado = f"Coordinación: {dict(Asignacion.AREA_CHOICES).get(prev_coord, prev_coord)}"
+
+        # --- D. Continuación cruzada hacia HORARIOS o DISPONIBILIDAD usando PROGRAMA o CURSO del hilo ---
+        if not contexto_usado and (tiene_ref_hilo or (tiene_conector and es_pregunta_corta)):
+            if not programa_encontrado and (pide_horarios or pide_cursos_palabra or malla_num or semestre_num):
+                prev_prog_id, ctx_pr = _buscar_en_historial(historial_valido, 'programa_id')
+                if prev_prog_id and not cursos_encontrados:
+                    programa_encontrado = Programa.objects.filter(pk=prev_prog_id, activo=True).first()
+                    if programa_encontrado:
+                        _heredar_periodo(ctx_pr)
+                        if not malla_num and ctx_pr.get('malla_num'):
+                            malla_num = ctx_pr['malla_num']
+                        if not semestre_num and ctx_pr.get('semestre_num'):
+                            semestre_num = ctx_pr['semestre_num']
+                        contexto_usado = f"Programa: {programa_encontrado.nombre}"
+            if not cursos_encontrados and (pide_horarios or pide_profesores_asignar):
+                prev_cids, ctx_cu = _buscar_en_historial(historial_valido, 'curso_ids')
+                if prev_cids and not programa_encontrado:
+                    cursos_encontrados = list(Materia.objects.select_related('programa').filter(pk__in=prev_cids, activo=True))
+                    if cursos_encontrados:
+                        _heredar_periodo(ctx_cu)
+                        contexto_usado = f"Curso: {cursos_encontrados[0].nombre}"
+
+        # --- E. Refinamiento dentro del MISMO HILO (mismo intent que la consulta inmediatamente anterior) ---
+        if (
+            not contexto_usado
+            and not tiene_nuevo_tema_explicito
+            and not prof_encontrado
+            and not espacio_encontrado
+            and prev_intent in (
+                'disponibilidad_profesores', 'espacios_disponibles', 'horarios',
+                'horas_profesores', 'cursos_programa', 'cursos_catalogo',
+                'cumpleanos', 'funciones_adicionales', 'directorio_profesores',
+                'informe_pdf', 'sin_salon',
+            )
+            and (tiene_conector or tiene_ref_hilo or (algun_filtro_nuevo and es_pregunta_corta))
+        ):
+            def _heredar_dia_y_hora(ctx_src):
+                nonlocal dia_key, dia_lbl, h_ini, h_fin, horario_lbl, tiene_hora_num
+                if not dia_key and ctx_src.get('dia_key'):
+                    dia_key = ctx_src['dia_key']
+                    dia_lbl = ctx_src.get('dia_lbl')
+                if not h_ini and ctx_src.get('h_ini') and ctx_src.get('h_fin'):
+                    h_ini = _str_a_time(ctx_src['h_ini'])
+                    h_fin = _str_a_time(ctx_src['h_fin'])
+                    horario_lbl = ctx_src.get('horario_lbl', '')
+                    tiene_hora_num = bool(ctx_src.get('tiene_hora_num'))
+
+            def _heredar_filtros_prof(ctx_src):
+                nonlocal area_cod, area_lbl, vinc_cod, vinc_lbl, form_cod, form_lbl
+                if not area_cod and ctx_src.get('area_cod'):
+                    area_cod = ctx_src['area_cod']
+                    area_lbl = ctx_src.get('area_lbl', '')
+                if not vinc_cod and ctx_src.get('vinc_cod'):
+                    vinc_cod = ctx_src['vinc_cod']
+                    vinc_lbl = ctx_src.get('vinc_lbl', '')
+                if not form_cod and ctx_src.get('form_cod'):
+                    form_cod = ctx_src['form_cod']
+                    form_lbl = ctx_src.get('form_lbl', '')
+
+            if prev_intent == 'disponibilidad_profesores' and not pide_horarios and not pide_cursos_palabra:
+                intent_heredado = 'disponibilidad_profesores'
+                _heredar_periodo(ultimo_ctx)
+                _heredar_dia_y_hora(ultimo_ctx)
+                _heredar_filtros_prof(ultimo_ctx)
+                if op_horas is None and ultimo_ctx.get('op_horas'):
+                    op_horas = ultimo_ctx['op_horas']
+                    val_horas = _deserializar_val_horas(op_horas, ultimo_ctx.get('val_horas'))
+                if not cursos_encontrados and ultimo_ctx.get('curso_ids'):
+                    cursos_encontrados = list(Materia.objects.select_related('programa').filter(pk__in=ultimo_ctx['curso_ids'], activo=True))
+                contexto_usado = _etiqueta_intent(prev_intent)
+
+            elif prev_intent == 'espacios_disponibles' and not pide_horarios and not menciona_profesor:
+                intent_heredado = 'espacios_disponibles'
+                _heredar_periodo(ultimo_ctx)
+                _heredar_dia_y_hora(ultimo_ctx)
+                if not tipo_espacio and ultimo_ctx.get('tipo_espacio'):
+                    tipo_espacio = ultimo_ctx['tipo_espacio']
+                if cap_min is None and ultimo_ctx.get('cap_min') is not None:
+                    cap_min = ultimo_ctx['cap_min']
+                if sede_obj is None and ultimo_ctx.get('sede_id'):
+                    sede_obj = Sede.objects.filter(pk=ultimo_ctx['sede_id'], activa=True).first()
+                contexto_usado = _etiqueta_intent(prev_intent)
+
+            elif prev_intent == 'horarios' and not pide_cursos_palabra and not pide_disp_palabra:
+                intent_heredado = 'horarios'
+                _heredar_periodo(ultimo_ctx)
+                _heredar_dia_y_hora(ultimo_ctx)
+                if not area_cod and ultimo_ctx.get('area_cod'):
+                    area_cod = ultimo_ctx['area_cod']
+                    area_lbl = ultimo_ctx.get('area_lbl', '')
+                if not programa_encontrado and ultimo_ctx.get('programa_id') and not cursos_encontrados:
+                    programa_encontrado = Programa.objects.filter(pk=ultimo_ctx['programa_id'], activo=True).first()
+                if not cursos_encontrados and ultimo_ctx.get('curso_ids') and not programa_encontrado:
+                    cursos_encontrados = list(Materia.objects.select_related('programa').filter(pk__in=ultimo_ctx['curso_ids'], activo=True))
+                if not malla_num and ultimo_ctx.get('malla_num'):
+                    malla_num = ultimo_ctx['malla_num']
+                if not semestre_num and ultimo_ctx.get('semestre_num'):
+                    semestre_num = ultimo_ctx['semestre_num']
+                contexto_usado = _etiqueta_intent(prev_intent)
+
+            elif prev_intent == 'horas_profesores' and not pide_horarios and not pide_disp_palabra:
+                intent_heredado = 'horas_profesores'
+                _heredar_periodo(ultimo_ctx)
+                _heredar_filtros_prof(ultimo_ctx)
+                if op_horas is None and ultimo_ctx.get('op_horas'):
+                    op_horas = ultimo_ctx['op_horas']
+                    val_horas = _deserializar_val_horas(op_horas, ultimo_ctx.get('val_horas'))
+                contexto_usado = _etiqueta_intent(prev_intent)
+
+            elif prev_intent in ('cursos_programa', 'cursos_catalogo') and not pide_horarios and not pide_disp_palabra and not menciona_profesor:
+                # Si mencionó un nuevo curso sin conector, es búsqueda nueva; si refinó malla/semestre/programa, continúa
+                if not cursos_encontrados or tiene_conector or tiene_ref_hilo:
+                    intent_heredado = prev_intent
+                    _heredar_periodo(ultimo_ctx)
+                    if not programa_encontrado and ultimo_ctx.get('programa_id'):
+                        programa_encontrado = Programa.objects.filter(pk=ultimo_ctx['programa_id'], activo=True).first()
+                    if not malla_num and ultimo_ctx.get('malla_num'):
+                        malla_num = ultimo_ctx['malla_num']
+                    if not semestre_num and ultimo_ctx.get('semestre_num'):
+                        semestre_num = ultimo_ctx['semestre_num']
+                    contexto_usado = (
+                        f"Programa: {programa_encontrado.nombre}"
+                        if programa_encontrado else _etiqueta_intent(prev_intent)
+                    )
+
+            elif prev_intent == 'cumpleanos' and (mes_num is not None or area_cod or tiene_conector or tiene_ref_hilo):
+                intent_heredado = 'cumpleanos'
+                if not area_cod and ultimo_ctx.get('area_cod'):
+                    area_cod = ultimo_ctx['area_cod']
+                    area_lbl = ultimo_ctx.get('area_lbl', '')
+                if mes_num is None and ultimo_ctx.get('mes_num') and not re.search(r'\bHOY\b|\bTODOS\b', q_norm):
+                    mes_num = ultimo_ctx['mes_num']
+                    mes_lbl = ultimo_ctx.get('mes_lbl', '')
+                contexto_usado = _etiqueta_intent(prev_intent)
+
+            elif prev_intent == 'funciones_adicionales' and not pide_horarios:
+                intent_heredado = 'funciones_adicionales'
+                _heredar_periodo(ultimo_ctx)
+                _heredar_filtros_prof(ultimo_ctx)
+                contexto_usado = _etiqueta_intent(prev_intent)
+
+            elif prev_intent == 'directorio_profesores' and not pide_horarios and not pide_disp_palabra:
+                intent_heredado = 'directorio_profesores'
+                _heredar_periodo(ultimo_ctx)
+                _heredar_filtros_prof(ultimo_ctx)
+                contexto_usado = _etiqueta_intent(prev_intent)
+
+            elif prev_intent == 'informe_pdf' and (periodo_fue_explicito or area_cod or programa_encontrado or re.search(r'\bLABORATORIOS?\b', q_norm)):
+                intent_heredado = 'informe_pdf'
+                _heredar_periodo(ultimo_ctx)
+                # Si especificó nuevo programa, no arrastrar coordinación previa; y viceversa
+                if not programa_encontrado and not area_cod and not re.search(r'\bLABORATORIOS?\b', q_norm):
+                    if ultimo_ctx.get('programa_id'):
+                        programa_encontrado = Programa.objects.filter(pk=ultimo_ctx['programa_id'], activo=True).first()
+                    elif ultimo_ctx.get('coordinacion'):
+                        coord_inf_heredada = ultimo_ctx['coordinacion']
+                contexto_usado = _etiqueta_intent(prev_intent)
+
+            elif prev_intent == 'sin_salon' and (dia_key or periodo_fue_explicito):
+                intent_heredado = 'sin_salon'
+                _heredar_periodo(ultimo_ctx)
+                if not dia_key and ultimo_ctx.get('dia_key'):
+                    dia_key = ultimo_ctx['dia_key']
+                    dia_lbl = ultimo_ctx.get('dia_lbl')
+                contexto_usado = _etiqueta_intent(prev_intent)
+
+    def _finalizar(resp, intent_res, **extra_ctx):
+        if contexto_usado:
+            resp['contexto_usado'] = contexto_usado
+        ctx_kwargs = {
+            'periodo': periodo,
+            'periodo_explicito': periodo_fue_explicito,
+            'dia_key': dia_key,
+            'dia_lbl': dia_lbl,
+            'h_ini': h_ini,
+            'h_fin': h_fin,
+            'horario_lbl': horario_lbl,
+            'tiene_hora_num': tiene_hora_num,
+            'area_cod': area_cod,
+            'area_lbl': area_lbl,
+            'vinc_cod': vinc_cod,
+            'vinc_lbl': vinc_lbl,
+            'form_cod': form_cod,
+            'form_lbl': form_lbl,
+            'mes_num': mes_num,
+            'mes_lbl': mes_lbl,
+            'malla_num': malla_num,
+            'semestre_num': semestre_num,
+            'op_horas': op_horas,
+            'val_horas': val_horas,
+            'prof_encontrado': prof_encontrado,
+            'espacio_encontrado': espacio_encontrado,
+            'programa_encontrado': programa_encontrado,
+            'cursos_encontrados': cursos_encontrados,
+            'tipo_espacio': tipo_espacio,
+            'cap_min': cap_min,
+            'sede_obj': sede_obj,
+        }
+        ctx_kwargs.update(extra_ctx)
+        resp['_contexto'] = _construir_contexto_turno(intent_res, **ctx_kwargs)
+        return resp
+
+    # =========================================================================
+    # 0. GENERAR INFORME EJECUTIVO EN PDF (PLANTILLA INSTITUCIONAL)
+    # =========================================================================
+    if pide_informe_pdf or intent_heredado == 'informe_pdf':
         from urllib.parse import urlencode
         from .informe_pdf import construir_contexto_informe
 
@@ -691,6 +1328,8 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
             coord_inf = Asignacion.AREA_NATURALES
         elif re.search(r'\bLABORATORIOS?\b', q_norm) and not re.search(r'\bAULAS?\s+Y\s+LABORATORIOS?\b', q_norm):
             coord_inf = Asignacion.AREA_LABORATORIOS
+        elif coord_inf_heredada and not programa_encontrado:
+            coord_inf = coord_inf_heredada
 
         ctx_inf = construir_contexto_informe(
             periodo=periodo,
@@ -720,7 +1359,7 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
             'Incluye plantilla institucional completa de Universidad Simón Bolívar (encabezado con escudo, numeración Página X de Y, '
             '8 secciones ejecutivas, 6 tablas consolidadas, 5 gráficas vectoriales, conclusiones, recomendaciones y bloque de firma).'
         )
-        return {
+        return _finalizar({
             'titulo': f"Informe Ejecutivo PDF Listo — {ctx_inf['periodo_lbl']}",
             'respuesta': (
                 f"He preparado el Informe de Asignación Académica ({ctx_inf['alcance_txt']}) "
@@ -735,18 +1374,18 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
                 {'texto': 'Ver Dashboard Analítico', 'url': reverse('dashboard:index')},
             ],
             'nota': secciones_txt + ' También puedes pedirlo filtrado, ej: "Crear informe de Ciencias Exactas" o "Crear informe de Ingeniería de Sistemas".',
-        }
+        }, 'informe_pdf', coordinacion=coord_inf)
 
     # =========================================================================
     # 1. CRUCES DE HORARIO
     # =========================================================================
-    if re.search(r'\bCRUCE|CRUCES|SOLAPAM|CONFLICTO', q_norm):
+    if pide_cruces:
         qs = Asignacion.objects.filter(activa=True).select_related('profesor', 'materia', 'espacio', 'espacio__sede')
         if periodo:
             qs = qs.filter(periodo=periodo)
         cruces, _ = detectar_cruces_en_lista(list(qs))
         if not cruces:
-            return {
+            return _finalizar({
                 'titulo': f'Control de Cruces ({periodo_lbl})',
                 'respuesta': f'¡Excelente! No existen cruces de horario (ni de profesor ni de espacio físico) en {periodo_lbl}.',
                 'periodo': periodo_lbl,
@@ -757,7 +1396,7 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
                     if puede_asignar else [{'texto': 'Ver Horarios', 'url': reverse('asignaciones:horario_docentes')}]
                 ),
                 'nota': '',
-            }
+            }, 'cruces')
         filas = []
         for c in cruces[:30]:
             if c['tipo'] == 'profesor':
@@ -766,7 +1405,7 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
                 filas.append(['Curso', f"{c['curso']} (Grp {c['grupo']})", c['dia'], f"{c['profesor1']} ({c['horario1']})", f"{c['profesor2']} ({c['horario2']})"])
             else:
                 filas.append(['Espacio', c['espacio'], c['dia'], f"{c['materia1']} ({c['horario1']})", f"{c['materia2']} ({c['horario2']})"])
-        return {
+        return _finalizar({
             'titulo': f'Cruces Detectados ({len(cruces)}) — {periodo_lbl}',
             'respuesta': f'Se detectaron {len(cruces)} cruce(s) activo(s) en {periodo_lbl}:',
             'periodo': periodo_lbl,
@@ -777,15 +1416,12 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
                 if puede_asignar else [{'texto': 'Ver Reportes', 'url': reverse('reportes:panel')}]
             ),
             'nota': '',
-        }
+        }, 'cruces')
 
     # =========================================================================
     # 2. CLASES SIN AULA / POR ASIGNAR
     # =========================================================================
-    if (
-        re.search(r'SIN\s+(?:AULA|SALON|ESPACIO)|POR\s+ASIGNAR|PENDIENTE(?:S)?\s+(?:DE\s+)?(?:AULA|SALON)', q_norm)
-        and not pide_profesores_asignar
-    ):
+    if pide_sin_salon or intent_heredado == 'sin_salon':
         qs = Asignacion.objects.filter(activa=True, espacio__isnull=True).select_related('profesor', 'materia')
         if periodo:
             qs = qs.filter(periodo=periodo)
@@ -809,7 +1445,7 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
             [{'texto': 'Ver todos en Asignaciones', 'url': f"{reverse('asignaciones:lista')}?tipo_espacio=por_asignar&periodo={periodo}"}]
             if puede_asignar else [{'texto': 'Ver en Reportes', 'url': reverse('reportes:panel')}]
         )
-        return {
+        return _finalizar({
             'titulo': f'Bloques sin Salón (Por asignar) — {periodo_lbl}',
             'respuesta': f'Hay {len(asigs)} bloque(s) de clase pendientes por asignar salón en {periodo_lbl}.',
             'periodo': periodo_lbl,
@@ -817,12 +1453,12 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
             'filas': filas,
             'enlaces': enlaces_sin_salon,
             'nota': 'Mostrando hasta 40 bloques.' if len(asigs) > 40 else '',
-        }
+        }, 'sin_salon')
 
     # =========================================================================
     # 3. PROFESORES POR CONTRATAR (PROVISIONALES)
     # =========================================================================
-    if re.search(r'POR\s+CONTRATAR|PROVISIONAL|PROFESOR\s+NUEVO', q_norm):
+    if pide_provisionales:
         provs = Profesor.objects.filter(es_por_contratar=True).order_by('nombres')
         metricas = {m['profesor'].pk: m for m in _cargar_metricas_profesores(periodo)}
         filas = []
@@ -836,7 +1472,7 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
                 f"{_fmt_dec(m['total_horas'])} / 40 h" if m else '0 / 40 h',
                 {'texto': 'Editar / Reemplazar', 'url': reverse('profesores:editar', args=[p.pk])},
             ])
-        return {
+        return _finalizar({
             'titulo': f'Profesores Provisionales (Por contratar) — {periodo_lbl}',
             'respuesta': f'Se encontraron {len(filas)} profesor(es) provisional(es) por contratar.',
             'periodo': periodo_lbl,
@@ -844,18 +1480,20 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
             'filas': filas,
             'enlaces': [{'texto': 'Ir a Profesores', 'url': f"{reverse('profesores:lista')}?provisionales=1"}],
             'nota': '',
-        }
+        }, 'provisionales')
 
     # =========================================================================
     # 4. CONSULTA POR UN PROFESOR ESPECÍFICO (HORARIO, HORAS, DISPONIBILIDAD, DATOS)
     # =========================================================================
-    if prof_encontrado and not re.search(r'\b(PROFESORES|DOCENTES)\b', q_norm):
+    if prof_encontrado and not menciona_profesor_plural:
         metricas = _cargar_metricas_profesores(periodo)
         info = next((m for m in metricas if m['profesor'].pk == prof_encontrado.pk), None)
         asigs_all = _ordenar_asignaciones_crono(info['asignaciones'] if info else [])
 
         # Si consultó por un día/franja puntual, verificar disponibilidad o filtrar el horario
-        consulta_disp_prof = bool(re.search(r'DISPONIBIL|DISPONIBLE|LIBRE|PUEDE\s+(?:DAR|DICTAR|ORIENTAR|ASIGNAR)', q_norm))
+        consulta_disp_prof = forzar_consulta_disp_prof or bool(
+            re.search(r'DISPONIBIL|DISPONIBLE|LIBRE|PUEDE\s+(?:DAR|DICTAR|ORIENTAR|ASIGNAR)', q_norm)
+        )
         mensaje_disp = ''
         asigs_mostrar = asigs_all
         if dia_key and h_ini and h_fin:
@@ -907,7 +1545,7 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
         contacto = ' · '.join(x for x in [prof_encontrado.documento_completo, prof_encontrado.correo, prof_encontrado.telefono] if x)
         nota_otras = f"Otras actividades: {info['descripcion_otras'].replace(chr(10), ' | ')}" if (info and info['descripcion_otras']) else ''
 
-        return {
+        return _finalizar({
             'titulo': f'{prof_encontrado.nombres} — {periodo_lbl}',
             'respuesta': (
                 f"{mensaje_disp}"
@@ -927,7 +1565,7 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
                 ),
             ],
             'nota': nota_otras,
-        }
+        }, 'profesor_detalle', consulta_disp_prof=consulta_disp_prof)
 
     # =========================================================================
     # 5. CONSULTA POR UN AULA O LABORATORIO ESPECÍFICO (HORARIO O DISPONIBILIDAD)
@@ -964,7 +1602,7 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
             ]
             for a in asigs_mostrar[:50]
         ]
-        return {
+        return _finalizar({
             'titulo': f'Horario de {espacio_encontrado.nombre} ({espacio_encontrado.sede.nombre}) — {periodo_lbl}',
             'respuesta': (
                 f"{mensaje_esp}"
@@ -978,21 +1616,23 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
                 {'texto': f'Abrir Matriz de {espacio_encontrado.nombre}', 'url': f"{reverse('asignaciones:horario_espacio_detalle', args=[espacio_encontrado.pk])}?periodo={periodo}"},
             ],
             'nota': '',
-        }
+        }, 'espacio_detalle')
 
     # =========================================================================
     # 6. DISPONIBILIDAD DE PROFESORES (PARA ASIGNAR UN CURSO O EN UN HORARIO)
     # =========================================================================
     pide_disp_espacio = habla_de_espacios and not re.search(r'\bHORAS\s+AULA\b', q_norm) and not pide_profesores_asignar and not menciona_profesor
     if (
-        pide_profesores_asignar
+        intent_heredado == 'disponibilidad_profesores'
+        or pide_profesores_asignar
         or (
             not pide_disp_espacio
-            and re.search(r'DISPONIBIL|DISPONIBLE|LIBRE(?:S)?|QUIEN(?:ES)?\s+PUEDE|CUPO', q_norm)
+            and not intent_heredado
+            and pide_disp_palabra
         )
     ):
         metricas = _cargar_metricas_profesores(periodo, area=area_cod, vinculacion=vinc_cod, formacion=form_cod)
-        cursos_rel = _buscar_cursos_en_pregunta(q_norm)
+        cursos_rel = cursos_encontrados or _buscar_cursos_en_pregunta(q_norm)
 
         m_req = re.search(r'(?:CURSO|CLASE|MATERIA|BLOQUE)\s+DE\s+(\d+(?:\.\d+)?)\s*(?:HORAS|HORA|H\b)', q_raw_norm)
         if not m_req:
@@ -1115,7 +1755,7 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
             if puede_asignar else [{'texto': 'Ver Horarios por Profesor', 'url': reverse('asignaciones:horario_docentes')}]
         )
 
-        return {
+        return _finalizar({
             'titulo': f'Profesores Disponibles ({len(disponibles)}) — {periodo_lbl}',
             'respuesta': (
                 f'Hay {len(disponibles)} profesor(es) disponible(s) en {periodo_lbl}{ctx_txt}, '
@@ -1126,31 +1766,22 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
             'filas': filas,
             'enlaces': enlaces_disp,
             'nota': nota_extra,
-        }
+        }, 'disponibilidad_profesores', cursos_encontrados=cursos_rel)
 
     # =========================================================================
     # 7. DISPONIBILIDAD Y LISTADO DE AULAS Y LABORATORIOS
     # =========================================================================
-    es_horario_de_labs = bool(re.search(r'(?:HORARIOS?|CLASES?)\s+(?:DE\s+|EN\s+)?LABORATORIO', q_norm))
-    if habla_de_espacios and not re.search(r'\bHORAS\s+AULA\b', q_norm) and not es_horario_de_labs:
+    if (
+        intent_heredado == 'espacios_disponibles'
+        or (habla_de_espacios and not re.search(r'\bHORAS\s+AULA\b', q_norm) and not es_horario_de_labs)
+    ):
         espacios_qs = EspacioFisico.objects.filter(activo=True).select_related('sede').order_by('sede__nombre', 'tipo', 'nombre')
-        if re.search(r'\bLABORATORIO|\bLABS?\b', q_norm) and not re.search(r'\bAULA|\bSALON', q_norm):
-            espacios_qs = espacios_qs.filter(tipo=EspacioFisico.TIPO_LABORATORIO)
-        elif re.search(r'\bAULA|\bSALON', q_norm) and not re.search(r'\bLABORATORIO|\bLABS?\b', q_norm):
-            espacios_qs = espacios_qs.filter(tipo=EspacioFisico.TIPO_AULA)
-
-        m_cap = re.search(
-            r'(?:CAPACIDAD(?:\s+MINIMA|\s+MAYOR(?:\s+A|\s+DE)?|\s+DE|\s*>=)?|PARA)\s+(\d+)\s*(?:ESTUDIANTE|PERSONA|ALUMNO|PUESTO)?',
-            q_raw_norm,
-        )
-        cap_min = int(m_cap.group(1)) if m_cap else None
+        if tipo_espacio:
+            espacios_qs = espacios_qs.filter(tipo=tipo_espacio)
         if cap_min is not None:
             espacios_qs = espacios_qs.filter(capacidad__gte=cap_min)
-
-        for s in Sede.objects.filter(activa=True):
-            if normalizar_nombre(s.nombre) in q_norm:
-                espacios_qs = espacios_qs.filter(sede=s)
-                break
+        if sede_obj is not None:
+            espacios_qs = espacios_qs.filter(sede=sede_obj)
 
         espacios = list(espacios_qs)
         if dia_key and h_ini and h_fin:
@@ -1187,7 +1818,7 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
             [{'texto': 'Abrir Horario Aulas y Labs', 'url': reverse('asignaciones:horario_espacios')}]
             if puede_asignar else [{'texto': 'Ver Reportes', 'url': reverse('reportes:panel')}]
         )
-        return {
+        return _finalizar({
             'titulo': f'Aulas y Laboratorios Disponibles ({len(espacios)}) — {periodo_lbl}',
             'respuesta': f'Encontré {len(espacios)} espacio(s) físico(s){detalle_txt} en {periodo_lbl}.',
             'periodo': periodo_lbl,
@@ -1195,12 +1826,12 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
             'filas': filas,
             'enlaces': enlaces_esp,
             'nota': 'Puedes consultar el horario de un salón específico, ej: "Horario del Aula 201", o disponibilidad: "Aulas disponibles el lunes de 8 a 10 para 40 estudiantes".',
-        }
+        }, 'espacios_disponibles')
 
     # =========================================================================
     # 8. CUMPLEAÑOS DE PROFESORES
     # =========================================================================
-    if re.search(r'CUMPLEAN|CUMPLE\s+ANOS|FECHA\s+DE\s+NACIMIENTO', q_norm):
+    if pide_cumpleanos or intent_heredado == 'cumpleanos':
         profs_qs = Profesor.objects.filter(activo=True, fecha_cumpleanos__isnull=False)
         if area_cod:
             profs_qs = profs_qs.filter(area=area_cod)
@@ -1225,7 +1856,7 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
             for p in profs_list[:60]
         ]
         ctx_c = f' {filtro_lbl}' if filtro_lbl else ''
-        return {
+        return _finalizar({
             'titulo': f'Cumpleaños de Profesores ({len(profs_list)}){ctx_c}',
             'respuesta': (
                 f'Se encontraron {len(profs_list)} profesor(es) con fecha de cumpleaños registrada{ctx_c}.'
@@ -1236,16 +1867,12 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
             'filas': filas,
             'enlaces': [{'texto': 'Ir a Profesores', 'url': reverse('profesores:lista')}],
             'nota': 'Puedes preguntar por un mes específico, ej: "Cumpleaños de profesores en mayo" o "Cumpleaños este mes".',
-        }
+        }, 'cumpleanos')
 
     # =========================================================================
     # 9. PROFESORES FILTRADOS POR CANTIDAD DE HORAS (< 24, > 20, SIN HORAS, ETC.)
     # =========================================================================
-    pide_listado_horas = (
-        op_horas is not None
-        or re.search(r'CARGA\s+HORARIA|CANTIDAD\s+DE\s+HORA|HORAS\s+ASIGNADAS|RANKING\s+DE\s+HORAS', q_norm)
-    )
-    if pide_listado_horas:
+    if pide_listado_horas or intent_heredado == 'horas_profesores':
         metricas = _cargar_metricas_profesores(periodo, area=area_cod, vinculacion=vinc_cod, formacion=form_cod)
 
         if 'TOTAL' in q_norm or '40' in q_norm:
@@ -1304,7 +1931,7 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
         extra_filtros = ' · '.join(x for x in [area_lbl, vinc_lbl, form_lbl] if x)
         extra_txt = f" ({extra_filtros})" if extra_filtros else ''
 
-        return {
+        return _finalizar({
             'titulo': f'Profesores con {cond_txt} ({len(filtrados)})',
             'respuesta': f'En {periodo_lbl}{extra_txt}, hay {len(filtrados)} profesor(es) con {cond_txt}:',
             'periodo': periodo_lbl,
@@ -1315,12 +1942,12 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
                 {'texto': 'Descargar Excel Horarios', 'url': f"{reverse('reportes:todos_profesores_excel')}?periodo={periodo}"},
             ],
             'nota': f'Mostrando los primeros 60 de {len(filtrados)} profesores.' if len(filtrados) > 60 else '',
-        }
+        }, 'horas_profesores')
 
     # =========================================================================
     # 10. FUNCIONES ADICIONALES / OTRAS ACTIVIDADES / ESTUDIANTES PROYECTADOS
     # =========================================================================
-    if re.search(r'FUNCION(?:ES)?\s+ADICIONAL|OTRAS\s+ACTIVIDAD|ESTUDIANTES?\s+PROYECTAD', q_norm):
+    if pide_funciones or intent_heredado == 'funciones_adicionales':
         metricas = _cargar_metricas_profesores(periodo, area=area_cod, vinculacion=vinc_cod, formacion=form_cod)
         proys_qs = ProyeccionAsignacion.objects.select_related('asignacion')
         if periodo:
@@ -1350,7 +1977,7 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
             ]
             for m in con_datos[:50]
         ]
-        return {
+        return _finalizar({
             'titulo': f'Funciones Adicionales ({len(con_datos)} profesores) — {periodo_lbl}',
             'respuesta': (
                 f'Totales en {periodo_lbl}: {_fmt_dec(tot_clase)} h aula + {_fmt_dec(tot_otras)} h otras actividades '
@@ -1364,13 +1991,17 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
                 {'texto': 'Descargar Excel General', 'url': f"{reverse('funciones_adicionales:general_excel')}?periodo={periodo}"},
             ],
             'nota': f'Mostrando los primeros 50 de {len(con_datos)} profesores.' if len(con_datos) > 50 else '',
-        }
+        }, 'funciones_adicionales')
 
     # =========================================================================
     # 11. HORARIOS / CLASES / ASIGNACIONES (POR DÍA, FRANJA, CURSO, PROGRAMA, ÁREA, MALLA, SEMESTRE O GENERAL)
     # =========================================================================
-    cursos_encontrados = _buscar_cursos_en_pregunta(q_norm, programa_filtrar=programa_encontrado)
-    if pide_horarios or (dia_key and not menciona_profesor) or (h_ini and h_fin and not menciona_profesor):
+    if (
+        intent_heredado == 'horarios'
+        or pide_horarios
+        or (not intent_heredado and dia_key and not menciona_profesor)
+        or (not intent_heredado and h_ini and h_fin and not menciona_profesor)
+    ):
         asigs_qs = Asignacion.objects.filter(activa=True).select_related(
             'profesor', 'materia', 'materia__programa', 'espacio', 'espacio__sede'
         ).prefetch_related('materias_fusionadas__programa')
@@ -1459,7 +2090,7 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
         elif puede_asignar:
             enlaces_hor.insert(0, {'texto': 'Ir a Asignaciones', 'url': f"{reverse('asignaciones:lista')}?periodo={periodo}"})
 
-        return {
+        return _finalizar({
             'titulo': f'Horarios Programados ({len(asigs_list)} bloques) — {periodo_lbl}',
             'respuesta': (
                 f'Encontré {len(asigs_list)} bloque(s) de horario ({_fmt_dec(tot_h)} h) en {periodo_lbl}{ctx_h}:'
@@ -1474,12 +2105,12 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
                 if len(asigs_list) > 50 else
                 'Puedes consultar también "Horario de [nombre del profesor]", "Horario del Aula 201" o "Horarios del lunes de 8 a 10".'
             ),
-        }
+        }, 'horarios')
 
     # =========================================================================
     # 12. REPORTES / DESCARGAS (EXCEL / PDF)
     # =========================================================================
-    if re.search(r'\b(REPORTE|REPORTES|DESCARGA|DESCARGAR|EXPORTAR|EXCEL|PDF)\b', q_norm):
+    if pide_reportes:
         filas = [
             ['Horarios de Todos los Profesores (1 hoja por profesor)', 'Excel (.xlsx)', {'texto': 'Descargar Excel', 'url': f"{reverse('reportes:todos_profesores_excel')}?periodo={periodo}"}],
             ['Consolidado de Profesores', 'Excel (.xlsx)', {'texto': 'Descargar Excel', 'url': reverse('reportes:profesores_excel')}],
@@ -1489,7 +2120,7 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
             ['Funciones Adicionales (General)', 'Excel (.xlsx)', {'texto': 'Descargar Excel', 'url': f"{reverse('funciones_adicionales:general_excel')}?periodo={periodo}"}],
             ['Funciones Adicionales (General)', 'PDF (.pdf)', {'texto': 'Descargar PDF', 'url': f"{reverse('funciones_adicionales:general_pdf')}?periodo={periodo}"}],
         ]
-        return {
+        return _finalizar({
             'titulo': f'Reportes y Descargas Disponibles — {periodo_lbl}',
             'respuesta': f'Aquí tienes los enlaces directos para descargar los reportes en Excel y PDF del periodo {periodo_lbl}:',
             'periodo': periodo_lbl,
@@ -1497,7 +2128,7 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
             'filas': filas,
             'enlaces': [{'texto': 'Abrir Panel de Reportes', 'url': reverse('reportes:panel')}],
             'nota': '',
-        }
+        }, 'reportes')
 
     # =========================================================================
     # 13. CÓDIGOS Y CURSOS DE UN PROGRAMA O DE UN CURSO ESPECÍFICO
@@ -1527,7 +2158,7 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
             ]
             for m in cursos_prog
         ]
-        return {
+        return _finalizar({
             'titulo': f'Cursos de {programa_encontrado.nombre}{ctx_cp} ({len(cursos_prog)})',
             'respuesta': f'Se encontraron {len(cursos_prog)} curso(s) de {programa_encontrado.nombre}{ctx_cp}:',
             'periodo': periodo_lbl,
@@ -1535,7 +2166,7 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
             'filas': filas,
             'enlaces': [{'texto': 'Ver Reportes', 'url': reverse('reportes:panel')}],
             'nota': f'Para ver las clases programadas de este programa pregunta: "Horarios de {programa_encontrado.nombre}".',
-        }
+        }, 'cursos_programa')
 
     if cursos_encontrados:
         cursos_filtrados = list(cursos_encontrados)
@@ -1559,7 +2190,7 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
             ]
             for m in cursos_filtrados
         ]
-        return {
+        return _finalizar({
             'titulo': f'Cursos Encontrados ({len(cursos_filtrados)}){ctx_c}',
             'respuesta': (
                 f'Se encontraron {len(cursos_filtrados)} curso(s) coincidente(s){ctx_c}:'
@@ -1573,13 +2204,14 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
                 if puede_asignar else [{'texto': 'Ver Reportes', 'url': reverse('reportes:panel')}]
             ),
             'nota': 'Para ver horarios o qué profesor dicta este curso pregunta: "Horarios de [nombre del curso]" o "¿Quién dicta [nombre del curso]?".',
-        }
+        }, 'cursos_catalogo')
 
     # =========================================================================
     # 14. LISTADO GENERAL DE PROGRAMAS O CATÁLOGO GENERAL DE CURSOS
     # =========================================================================
-    if re.search(r'\b(CURSO|CURSOS|MATERIA|MATERIAS|CODIGO|CODIGOS|MALLA|SEMESTRE)\b', q_norm) and not re.search(
-        r'\b(?:QUE|CUALES|LISTADO\s+DE|LISTA\s+DE|MOSTRAR|MUESTRAME|VER)\s+PROGRAMAS\b', q_norm
+    if (
+        intent_heredado == 'cursos_catalogo'
+        or (re.search(r'\b(CURSO|CURSOS|MATERIA|MATERIAS|CODIGO|CODIGOS|MALLA|SEMESTRE)\b', q_norm) and not pide_lista_programas)
     ):
         mats_qs = Materia.objects.filter(activo=True).select_related('programa').order_by('programa__nombre', 'tipo_malla', 'codigo', 'nombre')
         filtros_m = []
@@ -1600,7 +2232,7 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
             ]
             for m in mats
         ]
-        return {
+        return _finalizar({
             'titulo': f'Cursos Registrados ({len(mats)}){ctx_m}',
             'respuesta': f'Se encontraron {len(mats)} curso(s) activo(s){ctx_m}:',
             'periodo': periodo_lbl,
@@ -1608,7 +2240,7 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
             'filas': filas,
             'enlaces': [{'texto': 'Ver Reportes', 'url': reverse('reportes:panel')}],
             'nota': 'Puedes filtrar por programa o malla, ej: "Códigos de Ingeniería de Sistemas" o "Cursos de Malla 14".',
-        }
+        }, 'cursos_catalogo')
 
     if re.search(r'\bPROGRAMAS?\b', q_norm) and not menciona_profesor:
         progs = list(Programa.objects.filter(activo=True).order_by('nombre'))
@@ -1619,7 +2251,7 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
             if periodo:
                 asigs_pr = asigs_pr.filter(periodo=periodo)
             filas.append([pr.codigo, pr.nombre, str(n_cur), str(asigs_pr.count())])
-        return {
+        return _finalizar({
             'titulo': f'Programas Académicos Activos ({len(progs)})',
             'respuesta': f'Hay {len(progs)} programa(s) académico(s) activo(s) en el sistema:',
             'periodo': periodo_lbl,
@@ -1627,12 +2259,12 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
             'filas': filas,
             'enlaces': [{'texto': 'Ver Reportes', 'url': reverse('reportes:panel')}],
             'nota': 'Puedes consultar "Códigos de [programa]", "Cursos de [programa]" o "Horarios de [programa]".',
-        }
+        }, 'programas')
 
     # =========================================================================
     # 15. LISTADO / DIRECTORIO DE PROFESORES (POR ÁREA, VINCULACIÓN, FORMACIÓN O GENERAL)
     # =========================================================================
-    if menciona_profesor or area_cod or vinc_cod or form_cod:
+    if intent_heredado == 'directorio_profesores' or menciona_profesor or area_cod or vinc_cod or form_cod:
         metricas = _cargar_metricas_profesores(periodo, area=area_cod, vinculacion=vinc_cod, formacion=form_cod)
         filtros_p = ' · '.join(x for x in [area_lbl, vinc_lbl, form_lbl] if x)
         ctx_p = f' ({filtros_p})' if filtros_p else ''
@@ -1648,7 +2280,7 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
             ]
             for m in metricas[:60]
         ]
-        return {
+        return _finalizar({
             'titulo': f'Directorio de Profesores ({len(metricas)}){ctx_p}',
             'respuesta': f'Hay {len(metricas)} profesor(es) activo(s){ctx_p} en el sistema:',
             'periodo': periodo_lbl,
@@ -1659,7 +2291,7 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
                 {'texto': 'Descargar Consolidado Excel', 'url': reverse('reportes:profesores_excel')},
             ],
             'nota': f'Mostrando los primeros 60 de {len(metricas)} profesores.' if len(metricas) > 60 else '',
-        }
+        }, 'directorio_profesores')
 
     # =========================================================================
     # 16. RESUMEN GENERAL / KPIs / FALLBACK DE AYUDA
@@ -1695,7 +2327,7 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
         ['Gran Total Horas (Aula + Otras)', f"{_fmt_dec(h_aula_tot + h_otras_tot)} h"],
     ]
 
-    return {
+    return _finalizar({
         'titulo': f'Resumen General del Sistema — {periodo_lbl}',
         'respuesta': (
             f'Aquí tienes el estado actual del sistema CBSH para {periodo_lbl}. '
@@ -1713,4 +2345,4 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
             'Ejemplos: "Horarios del lunes", "Horario del Aula 201", "¿A qué profesores se les puede asignar Cálculo el lunes de 8 a 10?", '
             '"Profesores con menos de 24 horas", "Cumpleaños en mayo", "Funciones adicionales", "Descargar reportes".'
         ),
-    }
+    }, 'resumen')

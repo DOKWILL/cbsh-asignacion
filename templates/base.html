@@ -289,6 +289,65 @@
             background: #09843B;
             color: #fff;
         }
+        .chat-cbsh-threadbar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            padding: 6px 12px;
+            background: #f1f5f9;
+            border-bottom: 1px solid #e2e8f0;
+            font-size: 0.74rem;
+            color: #475569;
+        }
+        [data-theme="dark"] .chat-cbsh-threadbar {
+            background: #162235;
+            border-color: #334155;
+            color: #cbd5e1;
+        }
+        .chat-hilo-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            padding: 2px 8px;
+            border-radius: 999px;
+            background: #ffffff;
+            border: 1px solid #cbd5e1;
+            font-weight: 600;
+            color: #334155;
+        }
+        .chat-hilo-pill.activo {
+            background: #ecfdf5;
+            border-color: #09843B;
+            color: #065C28;
+        }
+        [data-theme="dark"] .chat-hilo-pill {
+            background: #1e293b;
+            border-color: #475569;
+            color: #e2e8f0;
+        }
+        [data-theme="dark"] .chat-hilo-pill.activo {
+            background: #064e3b;
+            border-color: #10b981;
+            color: #d1fae5;
+        }
+        .chat-contexto-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            font-size: 0.71rem;
+            font-weight: 600;
+            padding: 2px 8px;
+            border-radius: 999px;
+            background: #eff6ff;
+            color: #1d4ed8;
+            border: 1px solid #bfdbfe;
+        }
+        [data-theme="dark"] .chat-contexto-badge {
+            background: #1e3a5f;
+            color: #93c5fd;
+            border-color: #2563eb;
+        }
         .chat-cbsh-footer {
             padding: 10px;
             border-top: 1px solid #e2e8f0;
@@ -342,10 +401,20 @@
             </div>
         </div>
 
+        <div class="chat-cbsh-threadbar">
+            <span class="chat-hilo-pill" id="jarvis-hilo-pill" title="JARVIS conserva hasta 3 consultas recientes para continuar el mismo hilo de conversación">
+                <i class="fas fa-history text-success"></i>
+                <span id="jarvis-hilo-contador">Hilo: 0/3 consultas</span>
+            </span>
+            <button type="button" id="btn-chat-nueva" class="btn btn-sm btn-outline-success py-0 px-2 fw-semibold" style="font-size:0.73rem;" title="Limpiar historial e iniciar una nueva conversación desde cero">
+                <i class="fas fa-plus-circle me-1"></i>Nueva conversación
+            </button>
+        </div>
+
         <div class="chat-cbsh-body" id="chat-cbsh-mensajes">
-            <div class="chat-msg-bot">
+            <div class="chat-msg-bot" id="jarvis-bienvenida">
                 <div class="fw-bold text-success mb-1"><i class="fas fa-sparkles me-1"></i>¡Hola! Soy JARVIS CBSH</div>
-                <div class="mb-2">Pregúntame (por texto o voz) sobre horarios, profesores disponibles, horas asignadas, aulas, cursos, programas, funciones adicionales, cumpleaños o reportes.</div>
+                <div class="mb-2">Pregúntame (por texto o voz) sobre horarios, profesores disponibles, horas asignadas, aulas, cursos, programas, funciones adicionales, cumpleaños o reportes. Conservo hasta <strong>3 consultas</strong> del mismo hilo para que puedas refinar tus preguntas.</div>
                 <div class="d-flex flex-wrap gap-1">
                     <button type="button" class="chat-chip fw-bold" data-q="Crea un informe ejecutivo en PDF"><i class="fas fa-file-pdf text-danger me-1"></i>Crear informe PDF</button>
                     <button type="button" class="chat-chip" data-q="Horarios del lunes">Horarios del lunes</button>
@@ -392,6 +461,9 @@
         const panel = document.getElementById('panel-chat-cbsh');
         const btnCerrar = document.getElementById('btn-chat-cerrar');
         const btnExpandir = document.getElementById('btn-chat-expandir');
+        const btnNueva = document.getElementById('btn-chat-nueva');
+        const hiloPill = document.getElementById('jarvis-hilo-pill');
+        const hiloContador = document.getElementById('jarvis-hilo-contador');
         const btnAudio = document.getElementById('btn-chat-audio');
         const icoAudio = document.getElementById('ico-chat-audio');
         const btnVoz = document.getElementById('btn-voz-chat');
@@ -403,12 +475,96 @@
         const inputPeriodo = document.getElementById('chat-periodo-input');
         const cont = document.getElementById('chat-cbsh-mensajes');
         const chatUrl = '{% url "dashboard:chat_api" %}';
+        const chatHistorialUrl = '{% url "dashboard:chat_historial" %}';
+        const chatNuevaUrl = '{% url "dashboard:chat_nueva" %}';
 
         if (!btnAbrir || !panel || !form) return;
 
+        const bienvenidaHtmlInicial = cont.innerHTML;
+        let historialCargado = false;
         let vozRespuestaActiva = true;
         let escuchando = false;
         let recognition = null;
+
+        function actualizarIndicadorHilo(count, max) {
+            const c = Math.max(0, Number(count) || 0);
+            const m = Number(max) || 3;
+            if (hiloContador) {
+                hiloContador.textContent = `Hilo: ${c}/${m} ${c === 1 ? 'consulta' : 'consultas'}`;
+            }
+            if (hiloPill) {
+                hiloPill.classList.toggle('activo', c > 0);
+            }
+        }
+
+        function enlazarChips() {
+            cont.querySelectorAll('.chat-chip').forEach(chip => {
+                chip.addEventListener('click', () => enviarPregunta(chip.dataset.q, false));
+            });
+        }
+
+        function restaurarVistaLimpia(mostrarAviso) {
+            cont.innerHTML = bienvenidaHtmlInicial;
+            enlazarChips();
+            if (mostrarAviso) {
+                const aviso = document.createElement('div');
+                aviso.className = 'text-center small text-muted py-1';
+                aviso.innerHTML = '<span class="badge bg-success-subtle text-success border border-success-subtle"><i class="fas fa-check-circle me-1"></i>Nueva conversación iniciada</span>';
+                cont.appendChild(aviso);
+            }
+            cont.scrollTop = cont.scrollHeight;
+        }
+
+        function cargarHistorialInicial() {
+            if (historialCargado) return;
+            historialCargado = true;
+            fetch(chatHistorialUrl, { method: 'GET', credentials: 'same-origin' })
+                .then(r => r.json())
+                .then(res => {
+                    if (!res.ok) return;
+                    actualizarIndicadorHilo(res.historial_count || 0, res.max_historial || 3);
+                    if (Array.isArray(res.historial) && res.historial.length > 0) {
+                        const sep = document.createElement('div');
+                        sep.className = 'text-center small text-muted my-1';
+                        sep.innerHTML = `<span class="badge bg-light text-secondary border"><i class="fas fa-history me-1"></i>Conversación activa (${res.historial.length}/${res.max_historial || 3})</span>`;
+                        cont.appendChild(sep);
+                        res.historial.forEach(item => {
+                            agregarMensajeUsuario(item.desde_voz ? `🎤 ${item.pregunta}` : item.pregunta);
+                            agregarRespuestaBot(item.data || {}, false);
+                        });
+                    }
+                })
+                .catch(() => {});
+        }
+
+        function iniciarNuevaConversacion(anunciarPorVoz) {
+            detenerLecturaVoz();
+            if (escuchando && recognition) recognition.stop();
+            const csrf = form.querySelector('input[name="csrfmiddlewaretoken"]')?.value || '';
+            fetch(chatNuevaUrl, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRFToken': csrf,
+                },
+                body: JSON.stringify({}),
+            })
+            .then(r => r.json())
+            .then(res => {
+                actualizarIndicadorHilo(0, (res && res.max_historial) || 3);
+                restaurarVistaLimpia(true);
+                input.value = '';
+                input.focus();
+                if (anunciarPorVoz && vozRespuestaActiva) {
+                    leerEnVozAlta('Nueva conversación iniciada. ¿En qué puedo ayudarte?');
+                }
+            })
+            .catch(() => {
+                actualizarIndicadorHilo(0, 3);
+                restaurarVistaLimpia(true);
+                input.focus();
+            });
+        }
 
         function detenerLecturaVoz() {
             if ('speechSynthesis' in window) {
@@ -455,7 +611,11 @@
             const div = document.createElement('div');
             div.className = 'chat-msg-bot';
             const textoLectura = `${data.titulo || ''}. ${data.respuesta || ''}`;
-            let html = `<div class="d-flex justify-content-between align-items-center mb-1 gap-1">
+            let html = '';
+            if (data.contexto_usado) {
+                html += `<div class="mb-1"><span class="chat-contexto-badge"><i class="fas fa-link"></i>Continuando hilo: ${escHtml(data.contexto_usado)}</span></div>`;
+            }
+            html += `<div class="d-flex justify-content-between align-items-center mb-1 gap-1">
                 <strong class="text-success">${escHtml(data.titulo)}</strong>
                 <div class="d-flex align-items-center gap-1">
                     <span class="badge bg-light text-dark border">${escHtml(data.periodo)}</span>
@@ -528,7 +688,7 @@
 
             const csrf = form.querySelector('input[name="csrfmiddlewaretoken"]')?.value || '';
             const perVal = inputPeriodo.value.trim();
-            const bodyObj = { pregunta: q };
+            const bodyObj = { pregunta: q, desde_voz: !!desdeVoz };
             if (perVal) bodyObj.periodo = perVal;
 
             fetch(chatUrl, {
@@ -542,7 +702,18 @@
             .then(r => r.json())
             .then(res => {
                 loading.remove();
+                if (res.ok && res.reset) {
+                    actualizarIndicadorHilo(0, res.max_historial || 3);
+                    restaurarVistaLimpia(true);
+                    if (desdeVoz && vozRespuestaActiva && res.data) {
+                        leerEnVozAlta(`${res.data.titulo}. ${res.data.respuesta}`);
+                    }
+                    return;
+                }
                 if (res.ok && res.data) {
+                    if (typeof res.historial_count !== 'undefined') {
+                        actualizarIndicadorHilo(res.historial_count, res.max_historial || 3);
+                    }
                     agregarRespuestaBot(res.data, desdeVoz);
                 } else {
                     agregarRespuestaBot({ titulo: 'Aviso', periodo: '', respuesta: 'No se pudo procesar la consulta.' }, desdeVoz);
@@ -644,7 +815,10 @@
 
         btnAbrir.addEventListener('click', () => {
             panel.classList.toggle('d-none');
-            if (!panel.classList.contains('d-none')) input.focus();
+            if (!panel.classList.contains('d-none')) {
+                cargarHistorialInicial();
+                input.focus();
+            }
         });
         btnCerrar.addEventListener('click', () => {
             detenerLecturaVoz();
@@ -652,15 +826,16 @@
             panel.classList.add('d-none');
         });
         btnExpandir.addEventListener('click', () => panel.classList.toggle('chat-expandido'));
+        if (btnNueva) {
+            btnNueva.addEventListener('click', () => iniciarNuevaConversacion(false));
+        }
 
         form.addEventListener('submit', e => {
             e.preventDefault();
             enviarPregunta(input.value, false);
         });
 
-        cont.querySelectorAll('.chat-chip').forEach(chip => {
-            chip.addEventListener('click', () => enviarPregunta(chip.dataset.q, false));
-        });
+        enlazarChips();
     })();
     </script>
     {% endif %}
