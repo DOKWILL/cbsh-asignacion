@@ -8,7 +8,7 @@ from django.db.models import Q, Sum
 from django.views.decorators.http import require_POST
 
 from apps.auth_app.decorators import login_required_custom
-from apps.auth_app.models import ConfiguracionSistema
+from apps.auth_app.models import ConfiguracionSistema, PeriodoAcademico
 from apps.profesores.models import Profesor
 from apps.materias.models import Materia, Programa
 from apps.espacios.models import Sede, EspacioFisico
@@ -325,11 +325,7 @@ def _construir_datos_dashboard(request):
 def index(request):
     datos = _construir_datos_dashboard(request)
 
-    periodos = sorted(
-        set(Asignacion.objects.values_list('periodo', flat=True).distinct())
-        | set(FuncionAdicional.objects.values_list('periodo', flat=True).distinct()),
-        reverse=True,
-    )
+    periodos = PeriodoAcademico.todos_los_periodos()
     programas = Programa.objects.filter(activo=True).order_by('nombre')
     sedes = Sede.objects.filter(activa=True).order_by('nombre')
     semestres_db = set(Materia.objects.values_list('semestre', flat=True).distinct())

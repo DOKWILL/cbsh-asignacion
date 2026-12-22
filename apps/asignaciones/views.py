@@ -24,7 +24,7 @@ from apps.profesores.models import Profesor
 from apps.profesores.unificador import normalizar_nombre
 from apps.materias.models import Materia, Programa
 from apps.espacios.models import EspacioFisico, Sede
-from apps.auth_app.models import ConfiguracionSistema
+from apps.auth_app.models import ConfiguracionSistema, PeriodoAcademico
 from apps.auth_app.decorators import login_required_custom, asignacion_required
 
 
@@ -356,9 +356,7 @@ def asignacion_lista(request):
     for asig in asignaciones_list:
         asig.tiene_cruce = asig.pk in ids_con_cruce
 
-    periodos = list(
-        Asignacion.objects.values_list('periodo', flat=True).distinct().order_by('-periodo')
-    )
+    periodos = PeriodoAcademico.todos_los_periodos()
     mallas = list(
         Materia.objects.exclude(tipo_malla='').values_list('tipo_malla', flat=True).distinct().order_by('tipo_malla')
     )
@@ -1291,9 +1289,7 @@ def horario_docentes(request):
     """Lista de todos los profesores con su resumen de carga horaria semanal."""
     periodo = request.GET.get('periodo', '').strip()
     profesores = Profesor.objects.filter(activo=True).order_by('nombres')
-    periodos = list(
-        Asignacion.objects.values_list('periodo', flat=True).distinct().order_by('-periodo')
-    )
+    periodos = PeriodoAcademico.todos_los_periodos()
 
     resumen = []
     for profesor in profesores:
@@ -1436,10 +1432,7 @@ def horario_espacios(request):
     if cap_max.isdigit():
         espacios_qs = espacios_qs.filter(capacidad__lte=int(cap_max))
 
-    periodos = sorted(
-        set(Asignacion.objects.values_list('periodo', flat=True).distinct()) | ({periodo_activo} if periodo_activo else set()),
-        reverse=True,
-    )
+    periodos = PeriodoAcademico.todos_los_periodos()
 
     resumen = []
     tot_libres_franja = 0
@@ -1582,9 +1575,7 @@ def horario_programas(request):
     if query:
         programas_qs = programas_qs.filter(Q(nombre__icontains=query) | Q(codigo__icontains=query))
 
-    periodos = list(
-        Asignacion.objects.values_list('periodo', flat=True).distinct().order_by('-periodo')
-    )
+    periodos = PeriodoAcademico.todos_los_periodos()
 
     asigs_qs = Asignacion.objects.filter(activa=True).select_related(
         'materia', 'materia__programa', 'profesor', 'espacio'

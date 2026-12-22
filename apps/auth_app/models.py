@@ -148,3 +148,65 @@ class ConfiguracionSistema(models.Model):
             return config.valor.strip() or '2026-2'
         except cls.DoesNotExist:
             return '2026-2'
+
+    @classmethod
+    def set_periodo_activo(cls, codigo):
+        """Define el periodo académico activo del sistema."""
+        codigo_limpio = (codigo or '').strip()
+        if not codigo_limpio:
+            return
+        cls.objects.update_or_create(
+            clave='periodo_activo',
+            defaults={
+                'valor': codigo_limpio,
+                'descripcion': 'Periodo académico activo por defecto (ej. 2027-1)',
+            },
+        )
+
+
+class PeriodoAcademico(models.Model):
+    """Catálogo oficial de periodos académicos (ej. 2027-1, 2027-2, 2028-1)."""
+    codigo = models.CharField(
+        max_length=20,
+        unique=True,
+        verbose_name='Código del periodo',
+        help_text='Ej: 2027-1, 2027-2, 2028-1',
+    )
+    nombre = models.CharField(
+        max_length=120,
+        blank=True,
+        verbose_name='Nombre / Descripción',
+        help_text='Ej: Segundo Semestre 2027',
+    )
+    fecha_inicio = models.DateField(null=True, blank=True, verbose_name='Fecha de inicio')
+    fecha_fin = models.DateField(null=True, blank=True, verbose_name='Fecha de fin')
+    activo = models.BooleanField(default=True, verbose_name='Habilitado')
+    fecha_creacion = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'periodos_academicos'
+        verbose_name = 'Periodo Académico'
+        verbose_name_plural = 'Periodos Académicos'
+        ordering = ['-codigo']
+
+    def __str__(self):
+        return f"{self.codigo} — {self.nombre}" if self.nombre else self.codigo
+
+    @classmethod
+    def todos_los_periodos(cls, incluir_extra=None):
+        """
+        Retorna la lista ordenada descendentemente de todos los códigos de periodos disponibles:
+        catálogo PeriodoAcademico + periodo activo + periodos con asignaciones o funciones adicionales.
+        """
+        from apps.asignaciones.models import Asignacion
+        from apps.funciones_adicionales.models import FuncionAdicional
+
+        cods = set(cls.objects.filter(activo=True).values_list('codigo', flat=True))
+        cods |= set(Asignacion.objects.values_list('periodo', flat=True).distinct())
+        cods |= set(FuncionAdicional.objects.values_list('periodo', flat=True).distinct())
+        activo = ConfiguracionSistema.get_periodo_activo()
+        if activo:
+            cods.add(activo)
+        if incluir_extra:
+            cods.add(incluir_extra)
+        return sorted((c.strip() for c in cods if c and c.strip()), reverse=True)

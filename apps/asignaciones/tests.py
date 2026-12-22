@@ -2641,6 +2641,107 @@ class AsignacionAcademicaTests(TestCase):
             self.assertEqual(r_det.status_code, 200)
             self.assertContains(r_det, 'No habilitado')
 
+    def test_periodos_academicos_y_migracion_asignaciones(self):
+        from decimal import Decimal
+        from apps.auth_app.models import PeriodoAcademico, ConfiguracionSistema
+        from apps.funciones_adicionales.models import FuncionAdicional, ProyeccionAsignacion
+
+        # Crear asignación en 2027-1 con curso fusionado, aula, proyección de estudiantes y función adicional
+        mat_fus = Materia.objects.create(
+            codigo='11901', nombre='CÁLCULO I MED', programa=self.prog_med, semestre=1, tipo_malla='Malla 22, 9 semestres'
+        )
+        asig_orig = Asignacion.objects.create(
+            materia=self.mat_calc,
+            profesor=self.prof1,
+            espacio=self.aula1,
+            area_coordinacion=Asignacion.AREA_EXACTAS,
+            periodo='2027-1',
+            grupo='T01',
+            dia_semana='lunes',
+            hora_inicio=time(8, 0),
+            hora_fin=time(10, 0),
+            observaciones='Observación inicial',
+            activa=True,
+        )
+        asig_orig.materias_fusionadas.add(mat_fus)
+        ProyeccionAsignacion.objects.create(asignacion=asig_orig, estudiantes_proyectados=38)
+        FuncionAdicional.objects.create(
+            profesor=self.prof1,
+            periodo='2027-1',
+            horas_otras_actividades=Decimal('6.00'),
+            descripcion_actividad='Comité curricular',
+        )
+
+        # 1. Coordinador no tiene permiso para crear periodos ni migrar
+        self.client.force_login(self.coord_exactas)
+        self.assertEqual(self.client.post(reverse('auth_app:periodo_crear'), {'codigo': '2027-2'}).status_code, 302)
+        self.assertFalse(PeriodoAcademico.objects.filter(codigo='2027-2').exists())
+
+        # 2. Administrador crea periodo 2027-2 con fechas y verifica que aparece en todos los módulos
+        self.client.force_login(self.admin)
+        r_new = self.client.post(reverse('auth_app:periodo_crear'), {
+            'codigo': '2027-2',
+            'nombre': 'Segundo Semestre 2027',
+            'fecha_inicio': '2027-08-02',
+            'fecha_fin': '2027-11-30',
+        })
+        self.assertEqual(r_new.status_code, 302)
+        self.assertTrue(PeriodoAcademico.objects.filter(codigo='2027-2').exists())
+        self.assertIn('2027-2', PeriodoAcademico.todos_los_periodos())
+
+        # 3. Migrar todas las asignaciones de 2027-1 -> 2027-2 (con fusiones, salones, proyecciones y funciones)
+        r_mig = self.client.post(reverse('auth_app:migrar_periodo'), {
+            'periodo_origen': '2027-1',
+            'periodo_destino': '2027-2',
+            'coordinacion': '',
+            'copiar_fusionadas': '1',
+            'mantener_espacios': '1',
+            'copiar_proyecciones': '1',
+            'copiar_funciones': '1',
+            'activar_destino': '1',
+        })
+        self.assertEqual(r_mig.status_code, 302)
+
+        # Verificar periodo activo actualizado y origen intacto
+        self.assertEqual(ConfiguracionSistema.get_periodo_activo(), '2027-2')
+        self.assertEqual(Asignacion.objects.filter(periodo='2027-1').count(), 1)
+        asigs_dest = list(Asignacion.objects.filter(periodo='2027-2'))
+        self.assertEqual(len(asigs_dest), 1)
+        a_dest = asigs_dest[0]
+        self.assertEqual(a_dest.profesor_id, self.prof1.pk)
+        self.assertEqual(a_dest.espacio_id, self.aula1.pk)
+        self.assertIn(mat_fus, a_dest.cursos_fusionados_lista())
+        self.assertEqual(ProyeccionAsignacion.objects.get(asignacion=a_dest).estudiantes_proyectados, 38)
+        fa_dest = FuncionAdicional.objects.get(profesor=self.prof1, periodo='2027-2')
+        self.assertEqual(fa_dest.horas_otras_actividades, Decimal('6.00'))
+
+        # 4. Re-ejecutar sin reemplazar omite duplicados (sigue habiendo exactamente 1 en 2027-2)
+        self.client.post(reverse('auth_app:migrar_periodo'), {
+            'periodo_origen': '2027-1',
+            'periodo_destino': '2027-2',
+            'copiar_fusionadas': '1',
+            'mantener_espacios': '1',
+        })
+        self.assertEqual(Asignacion.objects.filter(periodo='2027-2').count(), 1)
+
+        # 5. Migrar a 2028-1 sin mantener espacios -> crea asignación con espacio=None (Por asignar)
+        self.client.post(reverse('auth_app:migrar_periodo'), {
+            'periodo_origen': '2027-1',
+            'periodo_destino': '2028-1',
+            'copiar_fusionadas': '1',
+        })
+        a_2028 = Asignacion.objects.get(periodo='2028-1')
+        self.assertIsNone(a_2028.espacio)
+
+        # 6. Eliminar periodo vacío no activo funciona; periodo con asignaciones o activo está protegido
+        p_vacio = PeriodoAcademico.objects.create(codigo='2028-2', nombre='Vacío')
+        self.client.post(reverse('auth_app:periodo_eliminar', args=[p_vacio.pk]))
+        self.assertFalse(PeriodoAcademico.objects.filter(codigo='2028-2').exists())
+
+        p_activo_obj = PeriodoAcademico.objects.get(codigo='2027-2')
+        self.client.post(reverse('auth_app:periodo_eliminar', args=[p_activo_obj.pk]))
+        self.assertTrue(PeriodoAcademico.objects.filter(codigo='2027-2').exists())
+
 
 
 

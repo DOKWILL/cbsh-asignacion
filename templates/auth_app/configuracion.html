@@ -1,21 +1,265 @@
 {% extends "base.html" %}
-{% block title %}Configuración{% endblock %}
-{% block page_title %}Configuración del Sistema{% endblock %}
+{% block title %}Periodos Académicos y Migración{% endblock %}
+{% block page_title %}Configuración — Periodos Académicos y Migración{% endblock %}
+
 {% block content %}
 <div class="page-header">
-    <h2><i class="fas fa-cog"></i> Configuración General</h2>
+    <div>
+        <h2><i class="fas fa-calendar-alt text-success"></i> Periodos Académicos y Migración de Asignaciones</h2>
+        <small class="text-muted">Periodo activo actual del sistema: <strong class="text-success">{{ periodo_activo }}</strong></small>
+    </div>
+    <a href="{% url 'asignaciones:lista' %}?periodo={{ periodo_activo|urlencode }}" class="btn btn-outline-primary btn-sm">
+        <i class="fas fa-calendar-check me-1"></i> Ir a Asignaciones ({{ periodo_activo }})
+    </a>
 </div>
-<div class="card" style="max-width:560px;">
-    <div class="card-body">
-        <form method="post" novalidate>{% csrf_token %}
-            <div class="mb-3">
-                <label class="form-label fw-semibold">{{ form.periodo_activo.label }}</label>
-                {{ form.periodo_activo }}
-                <div class="form-text">{{ form.periodo_activo.help_text }}</div>
-                {% if form.periodo_activo.errors %}<div class="text-danger small">{{ form.periodo_activo.errors.0 }}</div>{% endif %}
+
+<div class="row g-4 mb-4">
+    <!-- Panel 1: Agregar Nuevo Periodo Académico -->
+    <div class="col-lg-5">
+        <div class="card h-100 border-success shadow-sm">
+            <div class="card-header bg-light fw-bold text-success">
+                <i class="fas fa-plus-circle me-2"></i>1. Agregar Nuevo Periodo Académico
             </div>
-            <button type="submit" class="btn btn-primary"><i class="fas fa-save me-1"></i> Guardar Configuración</button>
-        </form>
+            <div class="card-body">
+                <form method="post" action="{% url 'auth_app:periodo_crear' %}">
+                    {% csrf_token %}
+                    <div class="row g-2 mb-3">
+                        <div class="col-md-5">
+                            <label class="form-label small fw-semibold mb-1">{{ periodo_form.codigo.label }} *</label>
+                            {{ periodo_form.codigo }}
+                        </div>
+                        <div class="col-md-7">
+                            <label class="form-label small fw-semibold mb-1">{{ periodo_form.nombre.label }}</label>
+                            {{ periodo_form.nombre }}
+                        </div>
+                    </div>
+                    <div class="row g-2 mb-3">
+                        <div class="col-md-6">
+                            <label class="form-label small fw-semibold mb-1">{{ periodo_form.fecha_inicio.label }}</label>
+                            {{ periodo_form.fecha_inicio }}
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-semibold mb-1">{{ periodo_form.fecha_fin.label }}</label>
+                            {{ periodo_form.fecha_fin }}
+                        </div>
+                    </div>
+                    <div class="form-check mb-3">
+                        {{ periodo_form.marcar_activo }}
+                        <label class="form-check-label small fw-semibold" for="{{ periodo_form.marcar_activo.id_for_label }}">
+                            {{ periodo_form.marcar_activo.label }}
+                        </label>
+                    </div>
+                    <button type="submit" class="btn btn-success w-100 fw-semibold">
+                        <i class="fas fa-calendar-plus me-1"></i> Crear Periodo Académico
+                    </button>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Panel 2: Migrar Asignaciones entre Periodos -->
+    <div class="col-lg-7">
+        <div class="card h-100 border-primary shadow-sm">
+            <div class="card-header bg-light fw-bold text-primary">
+                <i class="fas fa-exchange-alt me-2"></i>2. Migrar Asignaciones a Otro Periodo
+            </div>
+            <div class="card-body">
+                <p class="small text-muted mb-3">
+                    Copie todas las asignaciones de un periodo anterior hacia un nuevo periodo académico para realizar ajustes sin perder el historial del periodo original.
+                </p>
+                <form method="post" action="{% url 'auth_app:migrar_periodo' %}" id="form-migrar-periodo">
+                    {% csrf_token %}
+                    <div class="row g-2 mb-3">
+                        <div class="col-md-4">
+                            <label class="form-label small fw-semibold mb-1">Periodo Origen *</label>
+                            <select name="periodo_origen" id="sel-periodo-origen" class="form-select form-select-sm" required>
+                                <option value="">-- Seleccione origen --</option>
+                                {% for item in periodos_resumen %}
+                                <option value="{{ item.periodo.codigo }}" {% if item.es_activo %}selected{% endif %}>
+                                    {{ item.periodo.codigo }} ({{ item.total_asignaciones }} asig.)
+                                </option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-semibold mb-1">Periodo Destino *</label>
+                            <select name="periodo_destino" id="sel-periodo-destino" class="form-select form-select-sm" required>
+                                <option value="">-- Seleccione destino --</option>
+                                {% for item in periodos_resumen %}
+                                <option value="{{ item.periodo.codigo }}">
+                                    {{ item.periodo.codigo }} ({{ item.total_asignaciones }} asig.)
+                                </option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-semibold mb-1">Coordinación</label>
+                            <select name="coordinacion" class="form-select form-select-sm">
+                                <option value="">Todas las coordinaciones</option>
+                                {% for val, lbl in areas_coordinacion %}
+                                <option value="{{ val }}">{{ lbl }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="row g-2 mb-3 small">
+                        <div class="col-md-6">
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" name="copiar_fusionadas" value="1" id="chk-mig-fus" checked>
+                                <label class="form-check-label" for="chk-mig-fus">Copiar cursos fusionados entre programas</label>
+                            </div>
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" name="mantener_espacios" value="1" id="chk-mig-esp" checked>
+                                <label class="form-check-label" for="chk-mig-esp">Mantener aulas y laboratorios asignados</label>
+                            </div>
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" name="copiar_proyecciones" value="1" id="chk-mig-proy" checked>
+                                <label class="form-check-label" for="chk-mig-proy">Copiar N° estudiantes proyectados</label>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" name="copiar_funciones" value="1" id="chk-mig-func" checked>
+                                <label class="form-check-label" for="chk-mig-func">Copiar Funciones Adicionales (otras actividades)</label>
+                            </div>
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" name="activar_destino" value="1" id="chk-mig-act" checked>
+                                <label class="form-check-label fw-semibold text-success" for="chk-mig-act">Activar periodo destino al finalizar</label>
+                            </div>
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" name="reemplazar_destino" value="1" id="chk-mig-reemp">
+                                <label class="form-check-label text-danger" for="chk-mig-reemp">Reemplazar asignaciones ya existentes en destino</label>
+                            </div>
+                        </div>
+                    </div>
+
+                    <button type="submit" class="btn btn-primary w-100 fw-semibold">
+                        <i class="fas fa-copy me-1"></i> Migrar Asignaciones al Nuevo Periodo
+                    </button>
+                </form>
+            </div>
+        </div>
     </div>
 </div>
+
+<!-- Tabla de Periodos Registrados -->
+<div class="card shadow-sm">
+    <div class="card-header fw-bold d-flex justify-content-between align-items-center">
+        <span><i class="fas fa-list-alt text-success me-2"></i>Periodos Académicos Registrados</span>
+        <span class="badge bg-secondary">{{ periodos_resumen|length }} periodo(s)</span>
+    </div>
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead>
+                    <tr>
+                        <th>Código</th>
+                        <th>Nombre / Descripción</th>
+                        <th class="text-center">Fechas</th>
+                        <th class="text-center">Asignaciones</th>
+                        <th class="text-center">Profesores</th>
+                        <th class="text-center">Func. Adicionales</th>
+                        <th class="text-center">Estado</th>
+                        <th class="text-center">Acciones</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for item in periodos_resumen %}
+                    <tr {% if item.es_activo %}class="table-success"{% endif %}>
+                        <td><span class="badge bg-dark fs-6">{{ item.periodo.codigo }}</span></td>
+                        <td>{{ item.periodo.nombre|default:"-" }}</td>
+                        <td class="text-center small">
+                            {% if item.periodo.fecha_inicio or item.periodo.fecha_fin %}
+                            {{ item.periodo.fecha_inicio|date:"d/m/Y"|default:"?" }} – {{ item.periodo.fecha_fin|date:"d/m/Y"|default:"?" }}
+                            {% else %}
+                            <span class="text-muted">Sin fechas</span>
+                            {% endif %}
+                        </td>
+                        <td class="text-center">
+                            <a href="{% url 'asignaciones:lista' %}?periodo={{ item.periodo.codigo|urlencode }}" class="badge bg-primary text-decoration-none">
+                                {{ item.total_asignaciones }} blq.
+                            </a>
+                        </td>
+                        <td class="text-center fw-semibold">{{ item.total_profesores }}</td>
+                        <td class="text-center">{{ item.total_funciones }}</td>
+                        <td class="text-center">
+                            {% if item.es_activo %}
+                            <span class="badge bg-success"><i class="fas fa-star me-1"></i>Periodo Activo</span>
+                            {% else %}
+                            <span class="badge bg-light text-dark border">Disponible</span>
+                            {% endif %}
+                        </td>
+                        <td class="text-center text-nowrap">
+                            {% if not item.es_activo %}
+                            <form method="post" action="{% url 'auth_app:periodo_activar' item.periodo.pk %}" class="d-inline">
+                                {% csrf_token %}
+                                <button type="submit" class="btn btn-sm btn-outline-success" title="Establecer como periodo activo">
+                                    <i class="fas fa-check-circle me-1"></i>Activar
+                                </button>
+                            </form>
+                            {% endif %}
+                            {% if item.total_asignaciones > 0 %}
+                            <button type="button" class="btn btn-sm btn-outline-primary btn-prellenar-origen" data-cod="{{ item.periodo.codigo }}" title="Usar como periodo origen para migrar">
+                                <i class="fas fa-exchange-alt me-1"></i>Migrar
+                            </button>
+                            {% endif %}
+                            {% if item.puede_eliminar %}
+                            <form method="post" action="{% url 'auth_app:periodo_eliminar' item.periodo.pk %}" class="d-inline" onsubmit="return confirm('¿Eliminar el periodo {{ item.periodo.codigo }}?');">
+                                {% csrf_token %}
+                                <button type="submit" class="btn btn-sm btn-outline-danger" title="Eliminar periodo vacío">
+                                    <i class="fas fa-trash"></i>
+                                </button>
+                            </form>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% empty %}
+                    <tr><td colspan="8" class="text-center text-muted py-4">No hay periodos registrados aún.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const selOri = document.getElementById('sel-periodo-origen');
+    const selDes = document.getElementById('sel-periodo-destino');
+    const formMig = document.getElementById('form-migrar-periodo');
+
+    document.querySelectorAll('.btn-prellenar-origen').forEach(btn => {
+        btn.addEventListener('click', () => {
+            if (selOri) {
+                selOri.value = btn.dataset.cod;
+                selDes?.focus();
+                formMig?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
+        });
+    });
+
+    if (formMig) {
+        formMig.addEventListener('submit', e => {
+            const ori = selOri?.value || '';
+            const des = selDes?.value || '';
+            if (!ori || !des) return;
+            if (ori === des) {
+                e.preventDefault();
+                alert('El periodo origen y el periodo destino deben ser diferentes.');
+                return;
+            }
+            const reemp = document.getElementById('chk-mig-reemp')?.checked;
+            const msg = reemp
+                ? `¿Confirmas REEMPLAZAR las asignaciones existentes en "${des}" y migrar desde "${ori}"?`
+                : `¿Confirmas migrar todas las asignaciones de "${ori}" hacia "${des}"? El periodo origen "${ori}" se conservará intacto.`;
+            if (!confirm(msg)) {
+                e.preventDefault();
+            }
+        });
+    }
+});
+</script>
 {% endblock %}

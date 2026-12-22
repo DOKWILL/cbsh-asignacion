@@ -1,7 +1,7 @@
 """Formularios de autenticación y gestión de usuarios."""
 from django import forms
 from django.contrib.auth.forms import AuthenticationForm
-from .models import Usuario, Rol
+from .models import Usuario, Rol, PeriodoAcademico
 
 
 class LoginForm(AuthenticationForm):
@@ -134,6 +134,40 @@ class ConfiguracionForm(forms.Form):
     periodo_activo = forms.CharField(
         label='Periodo académico activo',
         max_length=20,
-        widget=forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Ej: 2026-2'}),
+        widget=forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Ej: 2027-1'}),
         help_text='Se preseleccionará por defecto al crear nuevas asignaciones y consultar reportes.'
     )
+
+
+class PeriodoAcademicoForm(forms.ModelForm):
+    marcar_activo = forms.BooleanField(
+        required=False,
+        label='Establecer como periodo activo del sistema',
+        widget=forms.CheckboxInput(attrs={'class': 'form-check-input'}),
+    )
+
+    class Meta:
+        model = PeriodoAcademico
+        fields = ['codigo', 'nombre', 'fecha_inicio', 'fecha_fin']
+        widgets = {
+            'codigo': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Ej: 2027-2, 2028-1'}),
+            'nombre': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Ej: Segundo Semestre 2027'}),
+            'fecha_inicio': forms.DateInput(format='%Y-%m-%d', attrs={'class': 'form-control', 'type': 'date'}),
+            'fecha_fin': forms.DateInput(format='%Y-%m-%d', attrs={'class': 'form-control', 'type': 'date'}),
+        }
+
+    def clean_codigo(self):
+        cod = (self.cleaned_data.get('codigo') or '').strip().upper()
+        if not cod:
+            raise forms.ValidationError('Debe indicar el código del periodo (ej. 2027-2).')
+        if PeriodoAcademico.objects.filter(codigo__iexact=cod).exclude(pk=self.instance.pk).exists():
+            raise forms.ValidationError(f'El periodo "{cod}" ya existe en el sistema.')
+        return cod
+
+    def clean(self):
+        cd = super().clean()
+        fi = cd.get('fecha_inicio')
+        ff = cd.get('fecha_fin')
+        if fi and ff and fi > ff:
+            raise forms.ValidationError('La fecha de inicio no puede ser posterior a la fecha de fin.')
+        return cd

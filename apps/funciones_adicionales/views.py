@@ -17,7 +17,7 @@ from django.contrib import messages
 from django.db import transaction
 
 from apps.auth_app.decorators import login_required_custom, funciones_adicionales_required
-from apps.auth_app.models import ConfiguracionSistema
+from apps.auth_app.models import ConfiguracionSistema, PeriodoAcademico
 from apps.profesores.models import Profesor
 from apps.asignaciones.models import Asignacion
 from apps.asignaciones.views import DIAS_SEMANA_ORDEN
@@ -44,14 +44,7 @@ def _resolver_periodo(request):
 
 
 def _periodos_disponibles(periodo_actual):
-    periodos = set(
-        Asignacion.objects.values_list('periodo', flat=True).distinct()
-    ) | set(
-        FuncionAdicional.objects.values_list('periodo', flat=True).distinct()
-    )
-    if periodo_actual:
-        periodos.add(periodo_actual)
-    return sorted(p for p in periodos if p)
+    return PeriodoAcademico.todos_los_periodos(incluir_extra=periodo_actual)
 
 
 def construir_datos_profesor(profesor, periodo, coordinacion=''):

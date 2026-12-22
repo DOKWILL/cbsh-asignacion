@@ -13,8 +13,22 @@ from openpyxl.utils import get_column_letter
 
 
 def _fechas_por_periodo(periodo_texto):
-    """Retorna (fecha_inicio, fecha_fin) institucionales para el periodo."""
+    """Retorna (fecha_inicio, fecha_fin) institucionales desde PeriodoAcademico o defaults."""
     p = (periodo_texto or '').strip()
+    if p:
+        try:
+            from apps.auth_app.models import PeriodoAcademico
+            per_obj = PeriodoAcademico.objects.filter(codigo__iexact=p).first()
+            if per_obj and (per_obj.fecha_inicio or per_obj.fecha_fin):
+                meses = [
+                    '', 'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio',
+                    'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre',
+                ]
+                fi = f"{per_obj.fecha_inicio.day} de {meses[per_obj.fecha_inicio.month]} de {per_obj.fecha_inicio.year}" if per_obj.fecha_inicio else 'Por definir'
+                ff = f"{per_obj.fecha_fin.day} de {meses[per_obj.fecha_fin.month]} de {per_obj.fecha_fin.year}" if per_obj.fecha_fin else 'Por definir'
+                return (fi, ff)
+        except Exception:
+            pass
     if p == '2027-1':
         return (
             '1 de febrero 2027 (Excepto programa de Medicina)',

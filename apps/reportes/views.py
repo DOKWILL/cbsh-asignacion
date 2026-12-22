@@ -20,6 +20,7 @@ from apps.materias.models import Materia, Programa
 from apps.espacios.models import Sede, EspacioFisico
 from apps.funciones_adicionales.models import FuncionAdicional
 from apps.auth_app.decorators import login_required_custom
+from apps.auth_app.models import PeriodoAcademico
 from .excel_generator import (
     generar_excel_general,
     generar_excel_horario_profesor,
@@ -109,9 +110,7 @@ def panel_reportes(request):
     """Panel general de reportes con filtros y accesos a descarga Excel / PDF."""
     asignaciones, filtros_texto, filtros = _filtrar_asignaciones_reporte(request)
 
-    periodos = list(
-        Asignacion.objects.values_list('periodo', flat=True).distinct().order_by('-periodo')
-    )
+    periodos = PeriodoAcademico.todos_los_periodos()
     mallas = list(
         Materia.objects.exclude(tipo_malla='').values_list('tipo_malla', flat=True).distinct().order_by('tipo_malla')
     )
@@ -579,7 +578,7 @@ def _datos_franjas_por_semestre(request):
 def reporte_franjas_semestre(request):
     """Vista previa filtrable por semestre con Código, Nombre del curso, Grupo y Horario + descarga Excel."""
     filas, filtros_texto, filtros = _datos_franjas_por_semestre(request)
-    periodos = list(Asignacion.objects.values_list('periodo', flat=True).distinct().order_by('-periodo'))
+    periodos = PeriodoAcademico.todos_los_periodos()
     mallas = list(Materia.objects.exclude(tipo_malla='').values_list('tipo_malla', flat=True).distinct().order_by('tipo_malla'))
     programas = Programa.objects.filter(activo=True).order_by('nombre')
     espacios_activos = EspacioFisico.objects.filter(activo=True).select_related('sede').order_by('sede__nombre', 'tipo', 'nombre')
