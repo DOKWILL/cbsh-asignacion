@@ -414,6 +414,8 @@ def _buscar_profesor_en_pregunta(texto_norm):
         'INFORME', 'INFORMES', 'EJECUTIVO', 'DOCUMENTO', 'SOLO', 'SOLAMENTE', 'UNICAMENTE',
         'AHORA', 'TAMBIEN', 'ADEMAS', 'PERO', 'MISMO', 'MISMA', 'MISMOS', 'MISMAS',
         'CONVERSACION', 'NUEVA', 'REINICIAR', 'HISTORIAL', 'LIMPIAR', 'CHAT',
+        'MANUAL', 'MANUALES', 'GUIA', 'INSTRUCTIVO', 'ROL', 'ROLES', 'ASISTENTE',
+        'ADMINISTRADOR', 'COORDINADOR', 'USUARIO', 'AYUDA',
     }
     tokens_utiles = tokens_q - ruido
     if not tokens_utiles:
@@ -564,6 +566,8 @@ def _buscar_cursos_en_pregunta(texto_norm, programa_filtrar=None):
         'ACTIVIDADES', 'OTRAS', 'CUMPLEANOS', 'INGENIERIA', 'INFORME', 'INFORMES', 'EJECUTIVO',
         'SOLO', 'SOLAMENTE', 'UNICAMENTE', 'AHORA', 'TAMBIEN', 'ADEMAS', 'PERO', 'MISMO', 'MISMA',
         'CONVERSACION', 'NUEVA', 'NUEVO', 'REINICIAR', 'HISTORIAL', 'LIMPIAR', 'CHAT', 'PDF',
+        'MANUAL', 'MANUALES', 'GUIA', 'INSTRUCTIVO', 'ROL', 'ROLES', 'ASISTENTE',
+        'ADMINISTRADOR', 'COORDINADOR', 'USUARIO', 'AYUDA',
     }
     if programa_filtrar is not None:
         ruido = ruido | set(tokens_nombre(programa_filtrar.nombre)) | {normalizar_nombre(programa_filtrar.codigo)}
@@ -722,12 +726,217 @@ def _etiqueta_intent(intent):
         'funciones_adicionales': 'Funciones adicionales',
         'cumpleanos': 'Cumpleaños de profesores',
         'informe_pdf': 'Informe ejecutivo PDF',
+        'manual_usuario': 'Manual de usuario PDF',
         'sin_salon': 'Bloques sin salón',
         'cruces': 'Control de cruces',
         'directorio_profesores': 'Directorio de profesores',
         'reportes': 'Reportes y descargas',
         'resumen': 'Resumen general',
     }.get(intent, 'Consulta anterior')
+
+
+def _extraer_rol_manual(q_norm):
+    """Detecta si el usuario pidió el manual de un rol específico del sistema."""
+    from apps.auth_app.models import Rol
+
+    if re.search(r'\bADMIN(?:ISTRADOR)?\b', q_norm):
+        return Rol.ADMIN
+    if re.search(r'CIENCIAS\s+EXACTAS|\bEXACTAS\b', q_norm):
+        return Rol.CIENCIAS_EXACTAS
+    if re.search(r'CIENCIAS\s+NATURALES|\bNATURALES\b', q_norm):
+        return Rol.CIENCIAS_NATURALES
+    if re.search(r'\bLABORATORIOS?\b', q_norm):
+        return Rol.LABORATORIOS
+    if re.search(r'\bASISTENTE\b', q_norm):
+        return Rol.ASISTENTE
+    if re.search(r'FUNCION(?:ES)?\s+ADICIONAL(?:ES)?', q_norm):
+        return Rol.FUNCIONES_ADICIONALES
+    return ''
+
+
+def _construir_preguntas_precision(intent_res, ctx, resp):
+    """
+    Genera una pregunta guía aclaratoria y hasta 4 respuestas rápidas sugeridas
+    para que JARVIS ayude al usuario a obtener resultados cada vez más exactos.
+    """
+    dia_key = ctx.get('dia_key')
+    h_ini = ctx.get('h_ini')
+    area_cod = ctx.get('area_cod')
+    vinc_cod = ctx.get('vinc_cod')
+    op_horas = ctx.get('op_horas')
+    tipo_esp = ctx.get('tipo_espacio')
+    cap_min = ctx.get('cap_min')
+    malla_num = ctx.get('malla_num')
+    semestre_num = ctx.get('semestre_num')
+    rol_manual = ctx.get('rol_manual', '')
+
+    otro_dia_chip = '¿Y el martes?' if dia_key != 'martes' else '¿Y el miércoles?'
+    otro_dia_disp = '¿El martes de 8 a 10?' if dia_key != 'martes' else '¿El miércoles de 8 a 10?'
+
+    if intent_res == 'disponibilidad_profesores':
+        if not dia_key and not h_ini:
+            return (
+                'Para darte un listado más exacto, ¿para qué día, franja horaria o área necesitas el profesor?',
+                ['¿El lunes de 8 a 10?', '¿El martes de 14 a 16?', 'Solo de Ciencias Exactas', 'Solo de Ciencias Naturales'],
+            )
+        if not area_cod:
+            sug = ['Solo de Ciencias Exactas', 'Solo de Ciencias Naturales']
+            if op_horas is None:
+                sug.append('Y con menos de 20 horas')
+            sug.append(otro_dia_chip)
+            return (
+                '¿Deseas filtrar estos profesores disponibles por área, tope de horas o consultar otro día?',
+                sug[:4],
+            )
+        sug = [otro_dia_chip, '¿Y en la tarde?']
+        if op_horas is None:
+            sug.append('Y con menos de 20 horas')
+        if not vinc_cod:
+            sug.append('Solo TC Planta')
+        return (
+            '¿Quieres afinar aún más por vinculación, tope de horas o probar otra franja?',
+            sug[:4],
+        )
+
+    if intent_res == 'espacios_disponibles':
+        if not dia_key or not h_ini:
+            return (
+                'Para ser más exacto, ¿para qué día, franja horaria o capacidad mínima necesitas el espacio?',
+                ['El lunes de 8 a 10', 'Para 40 estudiantes', 'Solo laboratorios', 'Solo aulas'],
+            )
+        sug = []
+        if cap_min is None:
+            sug.append('Para 40 estudiantes')
+        if tipo_esp != 'laboratorio':
+            sug.append('Solo laboratorios')
+        if tipo_esp != 'aula':
+            sug.append('Solo aulas')
+        sug.append(otro_dia_chip)
+        return (
+            '¿Deseas filtrar estos espacios por capacidad mínima, tipo o consultar otro día?',
+            sug[:4],
+        )
+
+    if intent_res == 'horarios':
+        if not h_ini:
+            sug = ['De 8 a 10', 'En la tarde']
+            if not area_cod:
+                sug.append('Solo de Ciencias Exactas')
+            if not semestre_num:
+                sug.append('Semestre 1')
+            return (
+                '¿Quieres acotar estos horarios a una franja horaria, área o semestre específico?',
+                sug[:4],
+            )
+        sug = [otro_dia_chip]
+        if not area_cod:
+            sug.extend(['Solo de Ciencias Exactas', 'Solo de Ciencias Naturales'])
+        if not malla_num:
+            sug.append('Solo Malla 22')
+        return (
+            '¿Deseas filtrar este horario por área, malla o cambiar de día?',
+            sug[:4],
+        )
+
+    if intent_res == 'horas_profesores':
+        sug = []
+        if not area_cod:
+            sug.extend(['Solo de Ciencias Exactas', 'Solo de Ciencias Naturales'])
+        if not vinc_cod:
+            sug.append('Solo TC Planta')
+        sug.append('Y menores a 16 horas')
+        return (
+            '¿Quieres afinar este listado por área, vinculación o un tope diferente de horas?',
+            sug[:4],
+        )
+
+    if intent_res == 'profesor_detalle':
+        return (
+            '¿Qué más deseas verificar sobre este profesor en el mismo hilo?',
+            ['¿Está disponible el lunes de 8 a 10?', '¿Está disponible el martes de 14 a 16?', '¿Tiene clase el viernes?'],
+        )
+
+    if intent_res == 'espacio_detalle':
+        return (
+            '¿Deseas comprobar la disponibilidad puntual de este espacio en un día u horario?',
+            ['¿Está disponible el lunes de 8 a 10?', '¿Está disponible el miércoles de 10 a 12?', '¿Y el viernes?'],
+        )
+
+    if intent_res == 'cursos_programa':
+        sug = ['¿Y sus horarios?']
+        if not malla_num:
+            sug.append('Solo Malla 22')
+        if not semestre_num:
+            sug.append('Semestre 1')
+        sug.append('Crea un informe en PDF de ese programa')
+        return (
+            '¿Deseas filtrar por malla/semestre, ver los horarios de este programa o generar su informe PDF?',
+            sug[:4],
+        )
+
+    if intent_res == 'cursos_catalogo':
+        return (
+            '¿Quieres ver quién dicta este curso o qué profesores tienen disponibilidad para orientarlo?',
+            ['¿Quién lo dicta?', '¿A qué profesores se les puede asignar el lunes de 8 a 10?', 'Solo Malla 22'],
+        )
+
+    if intent_res == 'informe_pdf':
+        coord_actual = ctx.get('coordinacion', '')
+        sug = []
+        if coord_actual != Asignacion.AREA_EXACTAS:
+            sug.append('Informe de Ciencias Exactas')
+        if coord_actual != Asignacion.AREA_NATURALES:
+            sug.append('Informe de Ciencias Naturales')
+        if coord_actual != Asignacion.AREA_LABORATORIOS:
+            sug.append('Informe de Laboratorios')
+        sug.append('Crea un informe ejecutivo general en PDF')
+        return (
+            '¿Deseas generar también el informe PDF enfocado en una coordinación específica o en otro periodo?',
+            sug[:4],
+        )
+
+    if intent_res == 'manual_usuario':
+        from .manual_pdf import ROLES_MANUAL_ORDEN
+        sug = [f'Manual del rol {nom}' for cod_r, nom in ROLES_MANUAL_ORDEN if cod_r != rol_manual][:4]
+        return (
+            '¿Deseas descargar el manual de usuario de algún otro rol del sistema?',
+            sug,
+        )
+
+    if intent_res == 'funciones_adicionales':
+        sug = []
+        if not area_cod:
+            sug.extend(['Solo de Ciencias Exactas', 'Solo de Ciencias Naturales'])
+        sug.extend(['Profesores con menos de 24 horas', 'Crea un informe ejecutivo en PDF'])
+        return (
+            '¿Deseas filtrar Funciones Adicionales por área o revisar profesores con margen libre?',
+            sug[:4],
+        )
+
+    if intent_res == 'cumpleanos':
+        return (
+            '¿Quieres consultar los cumpleaños de otro mes o filtrarlos por área?',
+            ['¿Y este mes?', '¿Y el próximo mes?', 'Solo de Ciencias Exactas', 'Solo de Ciencias Naturales'],
+        )
+
+    if intent_res == 'sin_salon':
+        return (
+            '¿Deseas filtrar los bloques sin salón por día o buscar aulas libres para asignarlos?',
+            ['Solo el lunes', 'Solo el martes', 'Aulas disponibles el lunes de 8 a 10'],
+        )
+
+    if intent_res == 'resumen':
+        return (
+            'Para darte una respuesta más exacta, ¿qué tema específico deseas consultar ahora?',
+            [
+                '¿A qué profesores se les puede asignar un curso el lunes de 8 a 10?',
+                'Profesores con menos de 24 horas',
+                'Aulas disponibles el lunes de 8 a 10',
+                'Manual de usuario en PDF',
+            ],
+        )
+
+    return '', []
 
 
 def _extraer_espacio_filtros(q_norm, q_raw_norm):
@@ -783,6 +992,7 @@ def _construir_contexto_turno(
     cap_min=None,
     sede_obj=None,
     consulta_disp_prof=False,
+    rol_manual='',
 ):
     return {
         'intent': intent,
@@ -819,6 +1029,7 @@ def _construir_contexto_turno(
         'cap_min': cap_min,
         'sede_id': sede_obj.pk if sede_obj else None,
         'consulta_disp_prof': bool(consulta_disp_prof),
+        'rol_manual': rol_manual or '',
     }
 
 
@@ -918,6 +1129,13 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None, historial
             q_norm,
         )
     )
+    pide_manual_pdf = bool(
+        re.search(
+            r'\b(MANUAL|MANUALES|INSTRUCTIVO|GUIA\s+DE\s+USO|GUIA\s+DEL\s+USUARIO|COMO\s+USAR\s+EL\s+SISTEMA|COMO\s+FUNCIONA\s+EL\s+SISTEMA)\b',
+            q_norm,
+        )
+    )
+    rol_manual_expl = _extraer_rol_manual(q_norm)
     pide_cruces = bool(re.search(r'\bCRUCE|CRUCES|SOLAPAM|CONFLICTO', q_norm))
     pide_sin_salon = bool(
         re.search(r'SIN\s+(?:AULA|SALON|ESPACIO)|POR\s+ASIGNAR|PENDIENTE(?:S)?\s+(?:DE\s+)?(?:AULA|SALON)', q_norm)
@@ -974,6 +1192,7 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None, historial
             sede_obj is not None,
             programa_encontrado is not None,
             bool(cursos_encontrados),
+            bool(rol_manual_expl),
         ])
 
         tiene_nuevo_tema_explicito = any([
@@ -981,14 +1200,15 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None, historial
             pide_sin_salon and prev_intent != 'sin_salon',
             pide_provisionales and prev_intent != 'provisionales',
             pide_cumpleanos and prev_intent != 'cumpleanos',
-            pide_funciones and prev_intent != 'funciones_adicionales',
+            pide_funciones and prev_intent not in ('funciones_adicionales', 'manual_usuario'),
             pide_informe_pdf and prev_intent != 'informe_pdf',
-            pide_reportes and not pide_informe_pdf and prev_intent != 'reportes',
+            pide_manual_pdf and prev_intent != 'manual_usuario',
+            pide_reportes and not pide_informe_pdf and not pide_manual_pdf and prev_intent != 'reportes',
             pide_resumen_general,
             pide_lista_programas,
             pide_profesores_asignar and prev_intent not in ('disponibilidad_profesores', 'profesor_detalle'),
             (habla_de_espacios and not re.search(r'\bHORAS\s+AULA\b', q_norm) and not es_horario_de_labs
-             and prev_intent not in ('espacios_disponibles', 'espacio_detalle')),
+             and prev_intent not in ('espacios_disponibles', 'espacio_detalle', 'manual_usuario', 'informe_pdf')),
             (menciona_profesor and not tiene_ref_hilo and not tiene_conector
              and prev_intent not in ('disponibilidad_profesores', 'horas_profesores', 'directorio_profesores', 'profesor_detalle')),
         ])
@@ -1009,6 +1229,7 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None, historial
             and not pide_cruces
             and not pide_provisionales
             and not pide_informe_pdf
+            and not pide_manual_pdf
             and not pide_reportes
             and not pide_resumen_general
             and (prev_intent == 'profesor_detalle' or (tiene_ref_hilo and _buscar_en_historial(historial_valido, 'profesor_id')[0]))
@@ -1057,6 +1278,7 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None, historial
             and not pide_cruces
             and not pide_provisionales
             and not pide_informe_pdf
+            and not pide_manual_pdf
             and not pide_reportes
             and not pide_resumen_general
             and (prev_intent == 'espacio_detalle' or (tiene_ref_hilo and _buscar_en_historial(historial_valido, 'espacio_id')[0]))
@@ -1144,7 +1366,7 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None, historial
                 'disponibilidad_profesores', 'espacios_disponibles', 'horarios',
                 'horas_profesores', 'cursos_programa', 'cursos_catalogo',
                 'cumpleanos', 'funciones_adicionales', 'directorio_profesores',
-                'informe_pdf', 'sin_salon',
+                'informe_pdf', 'manual_usuario', 'sin_salon',
             )
             and (tiene_conector or tiene_ref_hilo or (algun_filtro_nuevo and es_pregunta_corta))
         ):
@@ -1270,6 +1492,10 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None, historial
                         coord_inf_heredada = ultimo_ctx['coordinacion']
                 contexto_usado = _etiqueta_intent(prev_intent)
 
+            elif prev_intent == 'manual_usuario' and rol_manual_expl:
+                intent_heredado = 'manual_usuario'
+                contexto_usado = _etiqueta_intent(prev_intent)
+
             elif prev_intent == 'sin_salon' and (dia_key or periodo_fue_explicito):
                 intent_heredado = 'sin_salon'
                 _heredar_periodo(ultimo_ctx)
@@ -1311,11 +1537,50 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None, historial
             'sede_obj': sede_obj,
         }
         ctx_kwargs.update(extra_ctx)
-        resp['_contexto'] = _construir_contexto_turno(intent_res, **ctx_kwargs)
+        ctx_dict = _construir_contexto_turno(intent_res, **ctx_kwargs)
+        resp['_contexto'] = ctx_dict
+        if not resp.get('pregunta_guia'):
+            p_guia, p_sugs = _construir_preguntas_precision(intent_res, ctx_dict, resp)
+            if p_guia:
+                resp['pregunta_guia'] = p_guia
+            if p_sugs:
+                resp['preguntas_sugeridas'] = p_sugs
         return resp
 
     # =========================================================================
-    # 0. GENERAR INFORME EJECUTIVO EN PDF (PLANTILLA INSTITUCIONAL)
+    # 0A. MANUAL DE USUARIO DETALLADO EN PDF SEGÚN ROL
+    # =========================================================================
+    if pide_manual_pdf or intent_heredado == 'manual_usuario':
+        from urllib.parse import urlencode
+        from .manual_pdf import obtener_definicion_manual_rol, resolver_rol_usuario
+
+        rol_obj = rol_manual_expl or resolver_rol_usuario(usuario)
+        perfil_man = obtener_definicion_manual_rol(rol_obj)
+        manual_url = f"{reverse('dashboard:manual_pdf')}?{urlencode({'rol': perfil_man['codigo']})}"
+
+        filas_man = [
+            [mod, estado, desc]
+            for mod, estado, _lvl, desc in perfil_man['permisos']
+        ]
+        return _finalizar({
+            'titulo': f"Manual de Usuario PDF — Rol {perfil_man['nombre']}",
+            'respuesta': (
+                f"He preparado el Manual de Usuario detallado para el rol {perfil_man['titulo_rol']} "
+                f"con la plantilla institucional de informes de Universidad Simón Bolívar. "
+                f"Incluye matriz de permisos, guía paso a paso de cada módulo habilitado, reglas institucionales, "
+                f"guía de uso de JARVIS CBSH y preguntas frecuentes."
+            ),
+            'periodo': periodo_lbl,
+            'columnas': ['Módulo', 'Permiso', 'Alcance del rol'],
+            'filas': filas_man,
+            'enlaces': [
+                {'texto': f"Descargar Manual PDF ({perfil_man['nombre']})", 'url': manual_url, 'estilo': 'pdf'},
+            ],
+            'nota': 'También puedes descargar el manual en cualquier momento desde el botón "Manual de Usuario" en la barra superior o en el menú lateral.',
+        }, 'manual_usuario', rol_manual=perfil_man['codigo'])
+
+    # =========================================================================
+    # 0B. GENERAR INFORME EJECUTIVO EN PDF (PLANTILLA INSTITUCIONAL)
     # =========================================================================
     if pide_informe_pdf or intent_heredado == 'informe_pdf':
         from urllib.parse import urlencode
@@ -2119,6 +2384,7 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None, historial
             ['Reporte General de Asignaciones', 'PDF (.pdf)', {'texto': 'Descargar PDF', 'url': f"{reverse('reportes:general_pdf')}?periodo={periodo}"}],
             ['Funciones Adicionales (General)', 'Excel (.xlsx)', {'texto': 'Descargar Excel', 'url': f"{reverse('funciones_adicionales:general_excel')}?periodo={periodo}"}],
             ['Funciones Adicionales (General)', 'PDF (.pdf)', {'texto': 'Descargar PDF', 'url': f"{reverse('funciones_adicionales:general_pdf')}?periodo={periodo}"}],
+            ['Manual de Usuario del Sistema (según tu rol)', 'PDF (.pdf)', {'texto': 'Descargar Manual PDF', 'url': reverse('dashboard:manual_pdf')}],
         ]
         return _finalizar({
             'titulo': f'Reportes y Descargas Disponibles — {periodo_lbl}',

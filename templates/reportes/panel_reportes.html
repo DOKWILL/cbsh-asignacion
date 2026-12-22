@@ -6,6 +6,23 @@
 <div class="page-header">
     <h2><i class="fas fa-file-export"></i> Reportes de Asignación Académica</h2>
     <div class="d-flex flex-wrap gap-2">
+        <div class="btn-group">
+            <a href="{% url 'dashboard:manual_pdf' %}" class="btn btn-outline-success fw-semibold">
+                <i class="fas fa-book-open me-1"></i> Manual de Usuario PDF
+            </a>
+            <button type="button" class="btn btn-outline-success dropdown-toggle dropdown-toggle-split" data-bs-toggle="dropdown" aria-expanded="false" title="Elegir manual de otro rol">
+                <span class="visually-hidden">Seleccionar rol</span>
+            </button>
+            <ul class="dropdown-menu dropdown-menu-end">
+                <li><h6 class="dropdown-header">Manual PDF por rol</h6></li>
+                <li><a class="dropdown-item" href="{% url 'dashboard:manual_pdf' %}?rol=administrador">Administrador</a></li>
+                <li><a class="dropdown-item" href="{% url 'dashboard:manual_pdf' %}?rol=ciencias_exactas">Ciencias Exactas</a></li>
+                <li><a class="dropdown-item" href="{% url 'dashboard:manual_pdf' %}?rol=ciencias_naturales">Ciencias Naturales</a></li>
+                <li><a class="dropdown-item" href="{% url 'dashboard:manual_pdf' %}?rol=laboratorios">Laboratorios</a></li>
+                <li><a class="dropdown-item" href="{% url 'dashboard:manual_pdf' %}?rol=asistente">Asistente</a></li>
+                <li><a class="dropdown-item" href="{% url 'dashboard:manual_pdf' %}?rol=funciones_adicionales">Funciones Adicionales</a></li>
+            </ul>
+        </div>
         <a href="{% url 'dashboard:informe_pdf' %}{% if filtros.periodo %}?periodo={{ filtros.periodo|urlencode }}{% endif %}" class="btn btn-outline-danger fw-semibold">
             <i class="fas fa-file-pdf me-1"></i> Informe Ejecutivo PDF
         </a>

@@ -116,6 +116,13 @@
                 </a>
             </li>
             {% endif %}
+
+            <li class="menu-header">Ayuda y Documentación</li>
+            <li class="menu-item">
+                <a href="{% url 'dashboard:manual_pdf' %}" title="Descargar Manual de Usuario en PDF para tu rol actual">
+                    <i class="fas fa-book-open"></i> Manual de Usuario (PDF)
+                </a>
+            </li>
         </ul>
     </nav>
 
@@ -131,6 +138,28 @@
         </div>
 
         <div class="topbar-actions">
+            <div class="dropdown">
+                <button class="btn btn-outline-success btn-sm dropdown-toggle fw-semibold d-flex align-items-center gap-1" type="button" id="btn-manual-topbar" data-bs-toggle="dropdown" aria-expanded="false" title="Descargar Manual de Usuario detallado en PDF según el rol">
+                    <i class="fas fa-book-open"></i>
+                    <span class="d-none d-md-inline">Manual de Usuario</span>
+                </button>
+                <ul class="dropdown-menu dropdown-menu-end shadow-sm" aria-labelledby="btn-manual-topbar" style="min-width:260px; font-size:0.84rem;">
+                    <li>
+                        <a class="dropdown-item fw-semibold text-success d-flex align-items-center gap-2" href="{% url 'dashboard:manual_pdf' %}">
+                            <i class="fas fa-file-pdf text-danger"></i>
+                            <span>Mi Manual ({{ user.rol|default:"Administrador" }})</span>
+                        </a>
+                    </li>
+                    <li><hr class="dropdown-divider"></li>
+                    <li><h6 class="dropdown-header text-uppercase" style="font-size:0.7rem;">Descargar según rol seleccionado</h6></li>
+                    <li><a class="dropdown-item" href="{% url 'dashboard:manual_pdf' %}?rol=administrador"><i class="fas fa-user-shield me-2 text-dark"></i>Administrador</a></li>
+                    <li><a class="dropdown-item" href="{% url 'dashboard:manual_pdf' %}?rol=ciencias_exactas"><i class="fas fa-square-root-alt me-2 text-primary"></i>Ciencias Exactas</a></li>
+                    <li><a class="dropdown-item" href="{% url 'dashboard:manual_pdf' %}?rol=ciencias_naturales"><i class="fas fa-leaf me-2 text-success"></i>Ciencias Naturales</a></li>
+                    <li><a class="dropdown-item" href="{% url 'dashboard:manual_pdf' %}?rol=laboratorios"><i class="fas fa-flask me-2 text-warning"></i>Laboratorios</a></li>
+                    <li><a class="dropdown-item" href="{% url 'dashboard:manual_pdf' %}?rol=asistente"><i class="fas fa-user-edit me-2 text-info"></i>Asistente</a></li>
+                    <li><a class="dropdown-item" href="{% url 'dashboard:manual_pdf' %}?rol=funciones_adicionales"><i class="fas fa-tasks me-2 text-secondary"></i>Funciones Adicionales</a></li>
+                </ul>
+            </div>
             <button class="dark-mode-toggle" id="dark-mode-toggle" title="Cambiar tema">
                 <i class="fas fa-moon" id="dark-mode-icon"></i>
             </button>
@@ -348,6 +377,50 @@
             color: #93c5fd;
             border-color: #2563eb;
         }
+        .chat-guia-box {
+            margin-top: 8px;
+            padding: 8px 10px;
+            border-radius: 8px;
+            background: #f0fdf4;
+            border: 1px dashed #86efac;
+        }
+        [data-theme="dark"] .chat-guia-box {
+            background: #0b2920;
+            border-color: #15803d;
+        }
+        .chat-guia-pregunta {
+            font-size: 0.77rem;
+            font-weight: 600;
+            color: #065C28;
+            margin-bottom: 5px;
+        }
+        [data-theme="dark"] .chat-guia-pregunta {
+            color: #86efac;
+        }
+        .chat-guia-chip {
+            border: 1px solid #0E7490;
+            color: #0E7490;
+            background: #ffffff;
+            border-radius: 999px;
+            padding: 2px 9px;
+            font-size: 0.72rem;
+            font-weight: 500;
+            cursor: pointer;
+            transition: background 0.12s ease, color 0.12s ease;
+        }
+        .chat-guia-chip:hover {
+            background: #0E7490;
+            color: #ffffff;
+        }
+        [data-theme="dark"] .chat-guia-chip {
+            background: #1e293b;
+            color: #67e8f9;
+            border-color: #0891b2;
+        }
+        [data-theme="dark"] .chat-guia-chip:hover {
+            background: #0891b2;
+            color: #ffffff;
+        }
         .chat-cbsh-footer {
             padding: 10px;
             border-top: 1px solid #e2e8f0;
@@ -417,6 +490,7 @@
                 <div class="mb-2">Pregúntame (por texto o voz) sobre horarios, profesores disponibles, horas asignadas, aulas, cursos, programas, funciones adicionales, cumpleaños o reportes. Conservo hasta <strong>3 consultas</strong> del mismo hilo para que puedas refinar tus preguntas.</div>
                 <div class="d-flex flex-wrap gap-1">
                     <button type="button" class="chat-chip fw-bold" data-q="Crea un informe ejecutivo en PDF"><i class="fas fa-file-pdf text-danger me-1"></i>Crear informe PDF</button>
+                    <button type="button" class="chat-chip fw-bold" data-q="Manual de usuario en PDF"><i class="fas fa-book-open text-success me-1"></i>Manual de usuario PDF</button>
                     <button type="button" class="chat-chip" data-q="Horarios del lunes">Horarios del lunes</button>
                     <button type="button" class="chat-chip" data-q="¿A qué profesores se les puede asignar un curso el lunes de 8 a 10?">Disponibles Lun 8-10</button>
                     <button type="button" class="chat-chip" data-q="Listado de profesores con horas asignadas inferiores a 24">Profesores &lt; 24 h</button>
@@ -657,12 +731,30 @@
                 html += `</div>`;
             }
 
+            if (data.pregunta_guia || (data.preguntas_sugeridas && data.preguntas_sugeridas.length > 0)) {
+                html += `<div class="chat-guia-box">`;
+                if (data.pregunta_guia) {
+                    html += `<div class="chat-guia-pregunta"><i class="fas fa-question-circle me-1"></i>${escHtml(data.pregunta_guia)}</div>`;
+                }
+                if (data.preguntas_sugeridas && data.preguntas_sugeridas.length > 0) {
+                    html += `<div class="d-flex flex-wrap gap-1">`;
+                    data.preguntas_sugeridas.forEach(pq => {
+                        html += `<button type="button" class="chat-guia-chip" data-q="${escHtml(pq)}">${escHtml(pq)}</button>`;
+                    });
+                    html += `</div>`;
+                }
+                html += `</div>`;
+            }
+
             div.innerHTML = html;
             div.querySelector('.btn-leer-msg')?.addEventListener('click', () => {
                 const prev = vozRespuestaActiva;
                 vozRespuestaActiva = true;
                 leerEnVozAlta(textoLectura);
                 vozRespuestaActiva = prev;
+            });
+            div.querySelectorAll('.chat-guia-chip').forEach(btnGuia => {
+                btnGuia.addEventListener('click', () => enviarPregunta(btnGuia.dataset.q, false));
             });
             cont.appendChild(div);
             cont.scrollTop = cont.scrollHeight;

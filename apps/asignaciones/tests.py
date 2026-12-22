@@ -2983,6 +2983,85 @@ class AsignacionAcademicaTests(TestCase):
         self.assertIn('SÍ está disponible el Viernes', r_doc2['data']['respuesta'])
         self.assertIn(self.prof1.nombres, r_doc2['data'].get('contexto_usado', ''))
 
+    def test_manual_usuario_por_rol_pdf_jarvis_y_preguntas_guia(self):
+        import json
+        from apps.dashboard.manual_pdf import ROLES_MANUAL_ORDEN
+
+        manual_url = reverse('dashboard:manual_pdf')
+        chat_url = reverse('dashboard:chat_api')
+
+        # 1. Todos los roles pueden ver el botón visible de Manual de Usuario en topbar/sidebar y descargar su PDF
+        self.client.force_login(self.asistente)
+        r_dash = self.client.get(reverse('dashboard:index'))
+        self.assertEqual(r_dash.status_code, 200)
+        self.assertContains(r_dash, 'Manual de Usuario')
+        self.assertContains(r_dash, 'Manual de Usuario (PDF)')
+
+        r_rep = self.client.get(reverse('reportes:panel'))
+        self.assertEqual(r_rep.status_code, 200)
+        self.assertContains(r_rep, 'Manual de Usuario PDF')
+
+        # Sin parámetro rol -> genera el manual del rol actual (asistente)
+        r_auto = self.client.get(manual_url)
+        self.assertEqual(r_auto.status_code, 200)
+        self.assertEqual(r_auto['Content-Type'], 'application/pdf')
+        self.assertIn('Manual_Usuario_CBSH_asistente.pdf', r_auto['Content-Disposition'])
+        self.assertTrue(r_auto.content.startswith(b'%PDF'))
+        self.assertGreater(len(r_auto.content), 4000)
+
+        # 2. Descarga válida para CADA uno de los 6 roles seleccionables
+        for rol_cod, _rol_nom in ROLES_MANUAL_ORDEN:
+            r_rol = self.client.get(f'{manual_url}?rol={rol_cod}')
+            self.assertEqual(r_rol.status_code, 200)
+            self.assertEqual(r_rol['Content-Type'], 'application/pdf')
+            self.assertIn(f'Manual_Usuario_CBSH_{rol_cod}.pdf', r_rol['Content-Disposition'])
+            self.assertTrue(r_rol.content.startswith(b'%PDF'))
+            self.assertGreater(len(r_rol.content), 4000)
+
+        # 3. JARVIS descarga el manual del rol actual y responde preguntas guía para otros roles
+        r_j_man = self.client.post(
+            chat_url,
+            data=json.dumps({'pregunta': 'Manual de usuario en PDF', 'periodo': '2027-1'}),
+            content_type='application/json',
+        ).json()
+        self.assertIn('Manual de Usuario PDF — Rol Asistente', r_j_man['data']['titulo'])
+        enlaces_pdf = [e for e in r_j_man['data']['enlaces'] if e.get('estilo') == 'pdf']
+        self.assertEqual(len(enlaces_pdf), 1)
+        self.assertIn('rol=asistente', enlaces_pdf[0]['url'])
+        self.assertTrue(r_j_man['data'].get('pregunta_guia'))
+        self.assertGreaterEqual(len(r_j_man['data'].get('preguntas_sugeridas', [])), 3)
+
+        # Seguimiento en el mismo hilo: "¿Y el de Laboratorios?"
+        r_j_lab = self.client.post(
+            chat_url,
+            data=json.dumps({'pregunta': '¿Y el de Laboratorios?', 'periodo': '2027-1'}),
+            content_type='application/json',
+        ).json()
+        self.assertIn('Manual de Usuario PDF — Rol Laboratorios', r_j_lab['data']['titulo'])
+        self.assertIn('rol=laboratorios', r_j_lab['data']['enlaces'][0]['url'])
+
+        # 4. JARVIS formula preguntas aclaratorias (pregunta_guia + preguntas_sugeridas) para hacer más exactas las respuestas
+        self.client.post(reverse('dashboard:chat_nueva'), data=json.dumps({}), content_type='application/json')
+        r_amb = self.client.post(
+            chat_url,
+            data=json.dumps({'pregunta': '¿Qué profesores están disponibles?', 'periodo': '2027-1'}),
+            content_type='application/json',
+        ).json()
+        self.assertIn('Profesores Disponibles', r_amb['data']['titulo'])
+        self.assertIn('día', r_amb['data'].get('pregunta_guia', '').lower())
+        sugs = r_amb['data'].get('preguntas_sugeridas', [])
+        self.assertGreaterEqual(len(sugs), 2)
+
+        # Al responder usando la primera pregunta sugerida de JARVIS, la búsqueda se afina en el mismo hilo
+        r_afinado = self.client.post(
+            chat_url,
+            data=json.dumps({'pregunta': sugs[0], 'periodo': '2027-1'}),
+            content_type='application/json',
+        ).json()
+        self.assertIn('Profesores Disponibles', r_afinado['data']['titulo'])
+        self.assertTrue(r_afinado['data'].get('contexto_usado'))
+        self.assertIn('Lunes 08:00 - 10:00', r_afinado['data']['respuesta'])
+
 
 
 

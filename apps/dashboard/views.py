@@ -23,6 +23,12 @@ from .chat_engine import (
     responder_pregunta_chat,
 )
 from .informe_pdf import construir_contexto_informe, generar_informe_ejecutivo_pdf
+from .manual_pdf import (
+    ROLES_VALIDOS,
+    generar_manual_usuario_pdf,
+    obtener_definicion_manual_rol,
+    resolver_rol_usuario,
+)
 
 
 def _construir_datos_dashboard(request):
@@ -452,6 +458,8 @@ def _compactar_respuesta_historial(data):
         'enlaces': data.get('enlaces', []),
         'nota': data.get('nota', ''),
         'contexto_usado': data.get('contexto_usado', ''),
+        'pregunta_guia': data.get('pregunta_guia', ''),
+        'preguntas_sugeridas': data.get('preguntas_sugeridas', []),
     }
 
 
@@ -591,6 +599,29 @@ def descargar_informe_ejecutivo_pdf(request):
             partes_nom.append(p_clean)
     filename = '_'.join(partes_nom) + '.pdf'
 
+    response = HttpResponse(content, content_type='application/pdf')
+    response['Content-Disposition'] = f'attachment; filename="{filename}"'
+    response['Content-Length'] = len(content)
+    return response
+
+
+@login_required_custom
+def descargar_manual_usuario_pdf(request):
+    """
+    Genera y descarga el Manual de Usuario detallado en PDF según el rol seleccionado
+    (por defecto el rol del usuario autenticado), usando la plantilla institucional de informes.
+    """
+    rol_param = (request.GET.get('rol') or '').strip().lower()
+    if rol_param not in ROLES_VALIDOS:
+        rol_param = resolver_rol_usuario(request.user)
+
+    perfil = obtener_definicion_manual_rol(rol_param)
+    buffer = io.BytesIO()
+    generar_manual_usuario_pdf(rol_param, buffer=buffer)
+    content = buffer.getvalue()
+
+    rol_slug = perfil['codigo'].replace(' ', '_')
+    filename = f'Manual_Usuario_CBSH_{rol_slug}.pdf'
     response = HttpResponse(content, content_type='application/pdf')
     response['Content-Disposition'] = f'attachment; filename="{filename}"'
     response['Content-Length'] = len(content)
