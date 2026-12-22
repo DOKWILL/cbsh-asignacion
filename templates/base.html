@@ -347,6 +347,7 @@
                 <div class="fw-bold text-success mb-1"><i class="fas fa-sparkles me-1"></i>¡Hola! Soy JARVIS CBSH</div>
                 <div class="mb-2">Pregúntame (por texto o voz) sobre horarios, profesores disponibles, horas asignadas, aulas, cursos, programas, funciones adicionales, cumpleaños o reportes.</div>
                 <div class="d-flex flex-wrap gap-1">
+                    <button type="button" class="chat-chip fw-bold" data-q="Crea un informe ejecutivo en PDF"><i class="fas fa-file-pdf text-danger me-1"></i>Crear informe PDF</button>
                     <button type="button" class="chat-chip" data-q="Horarios del lunes">Horarios del lunes</button>
                     <button type="button" class="chat-chip" data-q="¿A qué profesores se les puede asignar un curso el lunes de 8 a 10?">Disponibles Lun 8-10</button>
                     <button type="button" class="chat-chip" data-q="Listado de profesores con horas asignadas inferiores a 24">Profesores &lt; 24 h</button>
@@ -487,7 +488,11 @@
             if (data.enlaces && data.enlaces.length > 0) {
                 html += `<div class="d-flex flex-wrap gap-1 mt-2">`;
                 data.enlaces.forEach(e => {
-                    html += `<a href="${escHtml(e.url)}" class="btn btn-xs btn-outline-success py-0 px-2" style="font-size:0.74rem;"><i class="fas fa-external-link-alt me-1"></i>${escHtml(e.texto)}</a>`;
+                    if (e.estilo === 'pdf') {
+                        html += `<a href="${escHtml(e.url)}" class="btn btn-sm btn-danger fw-semibold py-1 px-2" style="font-size:0.78rem;"><i class="fas fa-file-pdf me-1"></i>${escHtml(e.texto)}</a>`;
+                    } else {
+                        html += `<a href="${escHtml(e.url)}" class="btn btn-xs btn-outline-success py-0 px-2" style="font-size:0.74rem;"><i class="fas fa-external-link-alt me-1"></i>${escHtml(e.texto)}</a>`;
+                    }
                 });
                 html += `</div>`;
             }

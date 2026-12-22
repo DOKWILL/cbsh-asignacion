@@ -7,4 +7,5 @@ urlpatterns = [
     path('', views.index, name='index'),
     path('api/datos/', views.datos_api, name='datos_api'),
     path('api/chat/', views.chat_api, name='chat_api'),
+    path('api/informe-pdf/', views.descargar_informe_ejecutivo_pdf, name='informe_pdf'),
 ]

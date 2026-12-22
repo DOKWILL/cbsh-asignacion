@@ -1,9 +1,10 @@
 """Vista principal y API analítica del Dashboard de Asignación Académica."""
+import io
 import json
 from collections import defaultdict
 from decimal import Decimal
 from django.shortcuts import render
-from django.http import JsonResponse
+from django.http import HttpResponse, JsonResponse
 from django.db.models import Q, Sum
 from django.views.decorators.http import require_POST
 
@@ -17,6 +18,7 @@ from apps.asignaciones.jornadas import JORNADA_FILTER_CHOICES, JORNADAS_BY_CODE
 from apps.asignaciones.views import detectar_cruces_en_lista, DIAS_SEMANA_ORDEN
 from apps.funciones_adicionales.models import FuncionAdicional, ProyeccionAsignacion
 from .chat_engine import responder_pregunta_chat
+from .informe_pdf import construir_contexto_informe, generar_informe_ejecutivo_pdf
 
 
 def _construir_datos_dashboard(request):
@@ -449,3 +451,42 @@ def chat_api(request):
 
     resultado = responder_pregunta_chat(pregunta, periodo_ui=periodo, usuario=request.user)
     return JsonResponse({'ok': True, 'data': resultado})
+
+
+@login_required_custom
+def descargar_informe_ejecutivo_pdf(request):
+    """
+    Genera y descarga el Informe Ejecutivo de Asignación Académica en PDF
+    usando la plantilla institucional (disponible desde JARVIS CBSH y Reportes para todos los roles).
+    """
+    periodo = request.GET.get('periodo', '').strip()
+    if 'periodo' not in request.GET:
+        periodo = ConfiguracionSistema.get_periodo_activo()
+    coordinacion = request.GET.get('coordinacion', '').strip()
+    programa_id = request.GET.get('programa', '').strip()
+    firmante = (request.GET.get('firmante') or '').strip() or 'Oscar Valbuena Prada'
+
+    ctx = construir_contexto_informe(
+        periodo=periodo,
+        coordinacion=coordinacion,
+        programa_id=programa_id if programa_id.isdigit() else None,
+    )
+    buffer = io.BytesIO()
+    generar_informe_ejecutivo_pdf(ctx, buffer=buffer, firmante=firmante)
+    content = buffer.getvalue()
+
+    partes_nom = ['Informe_Asignacion_Academica']
+    if ctx['periodo_lbl'] and ctx['periodo_lbl'] != 'Todos los periodos':
+        partes_nom.append(ctx['periodo_lbl'].replace(' ', '_'))
+    if coordinacion:
+        partes_nom.append(coordinacion)
+    if ctx['programa']:
+        p_clean = ''.join(c if c.isalnum() else '_' for c in ctx['programa'].nombre)[:28].strip('_')
+        if p_clean:
+            partes_nom.append(p_clean)
+    filename = '_'.join(partes_nom) + '.pdf'
+
+    response = HttpResponse(content, content_type='application/pdf')
+    response['Content-Disposition'] = f'attachment; filename="{filename}"'
+    response['Content-Length'] = len(content)
+    return response

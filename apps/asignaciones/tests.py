@@ -2742,6 +2742,90 @@ class AsignacionAcademicaTests(TestCase):
         self.client.post(reverse('auth_app:periodo_eliminar', args=[p_activo_obj.pk]))
         self.assertTrue(PeriodoAcademico.objects.filter(codigo='2027-2').exists())
 
+    def test_jarvis_crear_y_descargar_informe_ejecutivo_pdf(self):
+        import json
+        from decimal import Decimal
+        from apps.funciones_adicionales.models import FuncionAdicional, ProyeccionAsignacion
+
+        a1 = Asignacion.objects.create(
+            materia=self.mat_calc,
+            profesor=self.prof1,
+            espacio=self.aula1,
+            area_coordinacion=Asignacion.AREA_EXACTAS,
+            periodo='2027-1',
+            grupo='T01',
+            dia_semana='lunes',
+            hora_inicio=time(8, 0),
+            hora_fin=time(10, 0),
+            activa=True,
+        )
+        Asignacion.objects.create(
+            materia=self.mat_bio,
+            profesor=self.prof2,
+            espacio=None,
+            area_coordinacion=Asignacion.AREA_NATURALES,
+            periodo='2027-1',
+            grupo='T01',
+            dia_semana='miercoles',
+            hora_inicio=time(14, 0),
+            hora_fin=time(16, 0),
+            activa=True,
+        )
+        ProyeccionAsignacion.objects.create(asignacion=a1, estudiantes_proyectados=40)
+        FuncionAdicional.objects.create(
+            profesor=self.prof1,
+            periodo='2027-1',
+            horas_otras_actividades=Decimal('8.00'),
+            descripcion_actividad='Tutorías y comité curricular',
+        )
+
+        # 1. JARVIS responde con resumen ejecutivo y botón PDF general
+        self.client.force_login(self.coord_exactas)
+        r_chat = self.client.post(
+            reverse('dashboard:chat_api'),
+            data=json.dumps({'pregunta': 'Crea un informe ejecutivo en PDF del periodo 2027-1', 'periodo': '2027-1'}),
+            content_type='application/json',
+        )
+        self.assertEqual(r_chat.status_code, 200)
+        data = r_chat.json()['data']
+        self.assertIn('Informe Ejecutivo PDF', data['titulo'])
+        enlaces_pdf = [e for e in data['enlaces'] if e.get('estilo') == 'pdf']
+        self.assertEqual(len(enlaces_pdf), 1)
+        pdf_url = enlaces_pdf[0]['url']
+        self.assertIn('/dashboard/api/informe-pdf/', pdf_url)
+        self.assertIn('periodo=2027-1', pdf_url)
+
+        # 2. Descarga real del PDF institucional -> válido, multipágina y accesible para todos los roles
+        for usr in (self.coord_exactas, self.asistente):
+            self.client.force_login(usr)
+            r_pdf = self.client.get(pdf_url)
+            self.assertEqual(r_pdf.status_code, 200)
+            self.assertEqual(r_pdf['Content-Type'], 'application/pdf')
+            self.assertTrue(r_pdf.content.startswith(b'%PDF'))
+            self.assertGreater(len(r_pdf.content), 4000)
+
+        # 3. JARVIS genera informe filtrado por coordinación y por programa
+        self.client.force_login(self.coord_exactas)
+        r_coord = self.client.post(
+            reverse('dashboard:chat_api'),
+            data=json.dumps({'pregunta': 'Genera un informe de Ciencias Exactas en PDF', 'periodo': '2027-1'}),
+            content_type='application/json',
+        )
+        url_coord = [e['url'] for e in r_coord.json()['data']['enlaces'] if e.get('estilo') == 'pdf'][0]
+        self.assertIn('coordinacion=ciencias_exactas', url_coord)
+        r_pdf_c = self.client.get(url_coord)
+        self.assertEqual(r_pdf_c.status_code, 200)
+        self.assertTrue(r_pdf_c.content.startswith(b'%PDF'))
+
+        r_prog = self.client.post(
+            reverse('dashboard:chat_api'),
+            data=json.dumps({'pregunta': 'Elabora un informe de Medicina', 'periodo': '2027-1'}),
+            content_type='application/json',
+        )
+        url_prog = [e['url'] for e in r_prog.json()['data']['enlaces'] if e.get('estilo') == 'pdf'][0]
+        self.assertIn(f'programa={self.prog_med.pk}', url_prog)
+        self.assertTrue(self.client.get(url_prog).content.startswith(b'%PDF'))
+
 
 
 

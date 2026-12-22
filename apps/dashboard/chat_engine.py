@@ -670,6 +670,74 @@ def responder_pregunta_chat(pregunta_raw, periodo_ui='', usuario=None):
     programa_encontrado = _buscar_programa_en_pregunta(q_norm)
 
     # =========================================================================
+    # 0. GENERAR INFORME EJECUTIVO EN PDF (PLANTILLA INSTITUCIONAL)
+    # =========================================================================
+    pide_informe_pdf = bool(
+        re.search(
+            r'\b(INFORME|INFORMES)\b|'
+            r'(?:CREA|CREAR|GENERA|GENERAR|ELABORA|ELABORAR|HAZ|HAZME|HACER|PREPARA|PREPARAR|REDACTA|REDACTAR|ARMA|ARMAR|DESCARGA|DESCARGAR)\s+'
+            r'(?:UN\s+|EL\s+)?(?:INFORME|DOCUMENTO\s+EJECUTIVO|REPORTE\s+EJECUTIVO)',
+            q_norm,
+        )
+    )
+    if pide_informe_pdf:
+        from urllib.parse import urlencode
+        from .informe_pdf import construir_contexto_informe
+
+        coord_inf = ''
+        if re.search(r'\bEXACTAS\b', q_norm):
+            coord_inf = Asignacion.AREA_EXACTAS
+        elif re.search(r'\bNATURALES\b', q_norm):
+            coord_inf = Asignacion.AREA_NATURALES
+        elif re.search(r'\bLABORATORIOS?\b', q_norm) and not re.search(r'\bAULAS?\s+Y\s+LABORATORIOS?\b', q_norm):
+            coord_inf = Asignacion.AREA_LABORATORIOS
+
+        ctx_inf = construir_contexto_informe(
+            periodo=periodo,
+            coordinacion=coord_inf,
+            programa_id=programa_encontrado.pk if programa_encontrado else None,
+        )
+        qs_params = {}
+        if periodo:
+            qs_params['periodo'] = periodo
+        if coord_inf:
+            qs_params['coordinacion'] = coord_inf
+        if programa_encontrado:
+            qs_params['programa'] = str(programa_encontrado.pk)
+        pdf_url = reverse('dashboard:informe_pdf') + (f'?{urlencode(qs_params)}' if qs_params else '')
+
+        filas_inf = [
+            ['Alcance del informe', ctx_inf['alcance_txt']],
+            ['Bloques asignados', f"{ctx_inf['total_bloques']} ({ctx_inf['total_cursos_asig']} cursos · {ctx_inf['total_programas_asig']} programas)"],
+            ['Profesores con carga', f"{ctx_inf['total_profs_con_carga']} de {ctx_inf['total_profesores_cat']} activos ({ctx_inf['total_menor_24']} con < 24 h aula)"],
+            ['Horas Aula / Otras Act.', f"{_fmt_dec(ctx_inf['total_horas_aula'])} h aula · {_fmt_dec(ctx_inf['total_horas_otras'])} h otras · Total: {_fmt_dec(ctx_inf['total_horas_global'])} h"],
+            ['Cursos fusionados', f"{ctx_inf['total_fusionadas']} bloque(s) fusionado(s)"],
+            ['Estudiantes proyectados', str(ctx_inf['total_estudiantes'])],
+            ['Espacios físicos', f"{ctx_inf['asig_aulas']} aulas · {ctx_inf['asig_labs']} labs · {ctx_inf['asig_sin_salon']} sin salón"],
+            ['Cruces de horario activos', str(ctx_inf['total_cruces'])],
+        ]
+        secciones_txt = (
+            'Incluye plantilla institucional completa de Universidad Simón Bolívar (encabezado con escudo, numeración Página X de Y, '
+            '8 secciones ejecutivas, 6 tablas consolidadas, 5 gráficas vectoriales, conclusiones, recomendaciones y bloque de firma).'
+        )
+        return {
+            'titulo': f"Informe Ejecutivo PDF Listo — {ctx_inf['periodo_lbl']}",
+            'respuesta': (
+                f"He preparado el Informe de Asignación Académica ({ctx_inf['alcance_txt']}) "
+                f"con los datos en tiempo real del periodo {ctx_inf['periodo_lbl']}. "
+                f"Haz clic en el botón de abajo para descargarlo en formato PDF."
+            ),
+            'periodo': ctx_inf['periodo_lbl'],
+            'columnas': ['Indicador del Informe', 'Resultado'],
+            'filas': filas_inf,
+            'enlaces': [
+                {'texto': 'Descargar Informe Ejecutivo PDF', 'url': pdf_url, 'estilo': 'pdf'},
+                {'texto': 'Ver Dashboard Analítico', 'url': reverse('dashboard:index')},
+            ],
+            'nota': secciones_txt + ' También puedes pedirlo filtrado, ej: "Crear informe de Ciencias Exactas" o "Crear informe de Ingeniería de Sistemas".',
+        }
+
+    # =========================================================================
     # 1. CRUCES DE HORARIO
     # =========================================================================
     if re.search(r'\bCRUCE|CRUCES|SOLAPAM|CONFLICTO', q_norm):
