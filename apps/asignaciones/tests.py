@@ -3009,14 +3009,22 @@ class AsignacionAcademicaTests(TestCase):
         self.assertTrue(r_auto.content.startswith(b'%PDF'))
         self.assertGreater(len(r_auto.content), 4000)
 
-        # 2. Descarga válida para CADA uno de los 6 roles seleccionables
+        # 2. Descarga válida para CADA uno de los 6 roles seleccionables (incluyendo capturas embebidas)
+        from django.conf import settings
+        from apps.dashboard.manual_pdf import CATALOGO_ILUSTRACIONES
+        for spec in CATALOGO_ILUSTRACIONES.values():
+            self.assertTrue(
+                (settings.BASE_DIR / 'static' / 'img' / 'manual' / spec['archivo']).exists(),
+                f"Falta imagen ilustrativa del manual: {spec['archivo']}",
+            )
         for rol_cod, _rol_nom in ROLES_MANUAL_ORDEN:
             r_rol = self.client.get(f'{manual_url}?rol={rol_cod}')
             self.assertEqual(r_rol.status_code, 200)
             self.assertEqual(r_rol['Content-Type'], 'application/pdf')
             self.assertIn(f'Manual_Usuario_CBSH_{rol_cod}.pdf', r_rol['Content-Disposition'])
             self.assertTrue(r_rol.content.startswith(b'%PDF'))
-            self.assertGreater(len(r_rol.content), 4000)
+            self.assertIn(b'/Subtype /Image', r_rol.content)
+            self.assertGreater(len(r_rol.content), 80000)
 
         # 3. JARVIS descarga el manual del rol actual y responde preguntas guía para otros roles
         r_j_man = self.client.post(

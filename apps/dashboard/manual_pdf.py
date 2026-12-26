@@ -10,8 +10,11 @@ Utiliza la misma plantilla editorial institucional de Universidad Simón Bolíva
   reglas institucionales, guía de JARVIS CBSH, preguntas frecuentes y bloque de firma.
 """
 import io
+import os
 from datetime import date
 
+from django.conf import settings
+from PIL import Image as PILImage
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER, TA_JUSTIFY, TA_LEFT
 from reportlab.lib.pagesizes import letter
@@ -19,6 +22,7 @@ from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import cm
 from reportlab.platypus import (
     HRFlowable,
+    Image,
     KeepTogether,
     Paragraph,
     SimpleDocTemplate,
@@ -57,6 +61,158 @@ ROLES_MANUAL_ORDEN = [
 ]
 
 ROLES_VALIDOS = {cod for cod, _ in ROLES_MANUAL_ORDEN}
+
+# Catálogo de capturas reales anotadas del sistema (ubicadas en static/img/manual/)
+CATALOGO_ILUSTRACIONES = {
+    'login': {
+        'archivo': '01_login.jpg',
+        'titulo': 'Pantalla de inicio de sesión institucional de la plataforma CBSH.',
+        'leyenda': [
+            ('1', 'Campos de usuario y contraseña institucionales.'),
+            ('2', 'Botón Iniciar Sesión para ingresar según el rol asignado.'),
+        ],
+    },
+    'dashboard': {
+        'archivo': '02_dashboard.jpg',
+        'titulo': 'Dashboard Analítico interactivo con filtros combinables, KPIs y gráficas en tiempo real.',
+        'leyenda': [
+            ('1', 'Botón visible Manual de Usuario en la barra superior (descarga por rol).'),
+            ('2', 'Barra de 8 filtros interactivos en vivo (Periodo, Coordinación, Programa, Semestre, Jornada, Sede, Espacio y Día).'),
+            ('3', 'Tarjetas KPI en tiempo real (asignaciones, profesores, horas aula, otras actividades y cruces).'),
+            ('4', 'Gráficas interactivas con clic directo para filtrar y cambio de métrica (Bloques / Horas).'),
+            ('5', 'Botón flotante JARVIS CBSH disponible en todas las vistas y roles.'),
+        ],
+    },
+    'asignaciones_nueva': {
+        'archivo': '03_asignaciones_nueva.jpg',
+        'titulo': 'Formulario de Nueva Asignación Académica con grupo T01, fusión de cursos y multi-bloque.',
+        'leyenda': [
+            ('1', 'Buscador rápido de curso (por nombre/código/malla), grupo T01 por defecto y filtro de profesor.'),
+            ('2', 'Opción de fusión con curso de otro programa (precarga automática de horario, salón y profesor sin cruces).'),
+            ('3', 'Botón "+ Agregar otro bloque / salón" para dividir un curso en distintos días o salones.'),
+            ('4', 'Selección de día, franja horaria y aula/laboratorio con validación global de cruces y disponibilidad en vivo.'),
+        ],
+    },
+    'horario_profesor': {
+        'archivo': '04_horario_profesor.jpg',
+        'titulo': 'Vista semanal horizontal (Días × Horas) del horario de un profesor.',
+        'leyenda': [
+            ('1', 'Descarga individual del horario en Excel, PDF o impresión directa.'),
+            ('2', 'Resumen de bloques asignados, horas clase, días y control de cruces.'),
+            ('3', 'Matriz semanal horizontal con cursos, códigos, grupos, programas y estado de salón.'),
+        ],
+    },
+    'disponibilidad_espacios': {
+        'archivo': '05_disponibilidad_espacios.jpg',
+        'titulo': 'Consulta en tiempo real de disponibilidad y ocupación de aulas y laboratorios.',
+        'leyenda': [
+            ('1', 'Filtros por periodo, sede, tipo (Aula/Lab), capacidad mínima/máxima, día y franja horaria.'),
+            ('2', 'Botón Consultar Disponibilidad para verificar al instante qué espacios están libres u ocupados.'),
+            ('3', 'Indicador de configuración de disponibilidad y porcentaje semanal de ocupación en tiempo real.'),
+        ],
+    },
+    'matriz_disponibilidad': {
+        'archivo': '06_matriz_disponibilidad_espacio.jpg',
+        'titulo': 'Panel de configuración de disponibilidad de un aula o laboratorio (Admin y Laboratorios).',
+        'leyenda': [
+            ('1', 'Modo Disponible total: habilita el espacio en todas las franjas libres.'),
+            ('2', 'Modo Disponible por franjas: despliega la matriz Días × Horas para habilitar o bloquear horas puntuales (y modo No disponible para cierre temporal).'),
+            ('3', 'Nota operativa visible en tiempo real para todos los roles del sistema.'),
+            ('4', 'Botón Guardar Disponibilidad con efecto inmediato en asignaciones y reportes.'),
+        ],
+    },
+    'funciones_adicionales': {
+        'archivo': '07_funciones_adicionales.jpg',
+        'titulo': 'Módulo Funciones Adicionales con cursos asignados, proyección de estudiantes y tope de 40 h.',
+        'leyenda': [
+            ('1', 'Selector de periodo y botones de descarga individual (Ver Reporte, Excel y PDF).'),
+            ('2', 'Listado automático de cursos que orienta el profesor con malla, franja horaria y horas aula.'),
+            ('3', 'Registro de horas y descripción detallada de Otras Actividades.'),
+            ('4', 'Validador automático en vivo que garantiza el tope máximo de 40 horas semanales.'),
+        ],
+    },
+    'reportes': {
+        'archivo': '08_reportes.jpg',
+        'titulo': 'Panel central de Reportes (PDF/Excel), Manual de Usuario e Informe Ejecutivo.',
+        'leyenda': [
+            ('1', 'Accesos directos a Manual de Usuario PDF (por rol), Informe Ejecutivo PDF y Reporte General.'),
+            ('2', 'Consolidado General de Profesores descargable en Excel y PDF (filtrable por área).'),
+            ('3', 'Libro Excel multi-hoja con el horario de todos los profesores (1 hoja por profesor + Resumen).'),
+            ('4', 'Reporte de Funciones Adicionales en Formato Proyección de Asignación Académica filtrable por coordinación.'),
+        ],
+    },
+    'profesores': {
+        'archivo': '09_profesores.jpg',
+        'titulo': 'Directorio de Profesores con especialidad, cumpleaños, provisionales y unificación.',
+        'leyenda': [
+            ('1', 'Consolidado Excel/PDF, botón Unificar Duplicados y creación rápida de "+ Profesor Nuevo_1" (provisional).'),
+            ('2', 'Importación masiva desde Excel y registro manual de nuevos profesores.'),
+            ('3', 'Visualización directa de documento, área, especialidad, fecha de cumpleaños, vinculación y formación.'),
+        ],
+    },
+    'periodos_migracion': {
+        'archivo': '10_periodos_migracion.jpg',
+        'titulo': 'Administración de Periodos Académicos y Motor de Migración de Asignaciones.',
+        'leyenda': [
+            ('1', 'Creación de nuevos periodos académicos con fechas de inicio/fin y activación opcional.'),
+            ('2', 'Migración de asignaciones entre periodos conservando fusiones, espacios, proyecciones y funciones adicionales.'),
+            ('3', 'Tabla de periodos registrados con conteo de bloques, profesores y botón Activar.'),
+        ],
+    },
+    'jarvis_cbsh': {
+        'archivo': '11_jarvis_cbsh.jpg',
+        'titulo': 'Asistente inteligente JARVIS CBSH con hilo de 3 consultas, voz y preguntas guía.',
+        'leyenda': [
+            ('1', 'Indicador de memoria activa del hilo (máximo 3 consultas consecutivas).'),
+            ('2', 'Botón Nueva conversación para reiniciar el hilo a 0/3 y comenzar otro tema.'),
+            ('3', 'Etiqueta "Continuando hilo" y botones directos de descarga PDF (Informe Ejecutivo o Manual).'),
+            ('4', 'Preguntas guía aclaratorias con botones interactivos para afinar y hacer más exacta cada respuesta.'),
+            ('5', 'Botón de micrófono para comandos por voz y caja de consulta en lenguaje natural.'),
+        ],
+    },
+}
+
+# Mapa de ilustraciones por subtítulo de módulo en cada rol
+ILUSTRACIONES_POR_MODULO = {
+    Rol.ADMIN: {
+        0: ['dashboard'],
+        1: ['profesores'],
+        2: ['asignaciones_nueva'],
+        3: ['matriz_disponibilidad', 'disponibilidad_espacios'],
+        4: ['funciones_adicionales'],
+        5: ['reportes', 'periodos_migracion'],
+    },
+    Rol.CIENCIAS_EXACTAS: {
+        0: ['dashboard'],
+        1: ['asignaciones_nueva'],
+        2: ['horario_profesor'],
+        3: ['disponibilidad_espacios'],
+        4: ['funciones_adicionales', 'reportes'],
+    },
+    Rol.CIENCIAS_NATURALES: {
+        0: ['dashboard'],
+        1: ['asignaciones_nueva'],
+        2: ['horario_profesor'],
+        3: ['disponibilidad_espacios'],
+        4: ['funciones_adicionales', 'reportes'],
+    },
+    Rol.LABORATORIOS: {
+        0: ['matriz_disponibilidad'],
+        1: ['disponibilidad_espacios'],
+        2: ['asignaciones_nueva'],
+        3: ['reportes'],
+    },
+    Rol.ASISTENTE: {
+        0: ['profesores'],
+        1: ['reportes'],
+        2: ['dashboard', 'horario_profesor'],
+    },
+    Rol.FUNCIONES_ADICIONALES: {
+        0: ['funciones_adicionales'],
+        1: ['reportes'],
+        2: ['dashboard', 'horario_profesor'],
+    },
+}
 
 
 def resolver_rol_usuario(usuario):
@@ -648,6 +804,64 @@ def generar_manual_usuario_pdf(rol_codigo, buffer=None, firmante='Oscar Valbuena
         ]))
         return box
 
+    figura_num = [1]  # Figura 1 es la barra de permisos; las ilustraciones comienzan en Figura 2
+    st_leg = ParagraphStyle(
+        'MLeg', fontName='Helvetica', fontSize=7.8, leading=10.8,
+        textColor=GRIS_TEXTO, alignment=TA_LEFT,
+    )
+
+    def _bloque_ilustracion(clave, max_w=16.6 * cm, max_h=10.6 * cm):
+        spec = CATALOGO_ILUSTRACIONES.get(clave)
+        if not spec:
+            return None
+        img_path = os.path.join(settings.BASE_DIR, 'static', 'img', 'manual', spec['archivo'])
+        if not os.path.exists(img_path):
+            return None
+
+        with PILImage.open(img_path) as im:
+            iw, ih = im.size
+        aspect = ih / float(iw or 1)
+        w = min(max_w, usable_w)
+        h = w * aspect
+        if h > max_h:
+            h = max_h
+            w = h / aspect
+
+        figura_num[0] += 1
+        num_fig = figura_num[0]
+
+        img_flow = Image(img_path, width=w, height=h)
+        img_flow.hAlign = 'CENTER'
+
+        # Leyenda compacta de insignias numeradas debajo de la captura
+        items_leg = [
+            f'<font color="#09843B"><b>({n})</b></font> {txt}'
+            for n, txt in spec.get('leyenda', [])
+        ]
+        leg_html = ' &nbsp;·&nbsp; '.join(items_leg)
+        leg_tbl = Table(
+            [[Paragraph(leg_html, st_leg)]],
+            colWidths=[w],
+        )
+        leg_tbl.hAlign = 'CENTER'
+        leg_tbl.setStyle(TableStyle([
+            ('BACKGROUND', (0, 0), (-1, -1), GRIS_ALT),
+            ('LINEBEFORE', (0, 0), (0, -1), 2.5, TEAL_PERIODO),
+            ('LINEBELOW', (0, 0), (-1, -1), 0.4, GRIS_BORDE),
+            ('TOPPADDING', (0, 0), (-1, -1), 4.5),
+            ('BOTTOMPADDING', (0, 0), (-1, -1), 4.5),
+            ('LEFTPADDING', (0, 0), (-1, -1), 7),
+            ('RIGHTPADDING', (0, 0), (-1, -1), 7),
+        ]))
+
+        return KeepTogether([
+            Spacer(1, 0.18 * cm),
+            img_flow,
+            Spacer(1, 0.12 * cm),
+            leg_tbl,
+            Paragraph(f"Figura {num_fig}. {spec['titulo']}", st_cap),
+        ])
+
     story = []
 
     # ---- PORTADILLA INSTITUCIONAL ----
@@ -735,14 +949,18 @@ def generar_manual_usuario_pdf(rol_codigo, buffer=None, firmante='Oscar Valbuena
         '<b>Botón flotante JARVIS CBSH:</b> ubicado en la esquina inferior derecha de todas las pantallas, disponible por texto y por comando de voz para resolver consultas en tiempo real.',
     ]:
         story.append(Paragraph(f'• {paso}', st_bullet))
+    fig_login = _bloque_ilustracion('login', max_w=13.5 * cm, max_h=8.4 * cm)
+    if fig_login:
+        story.append(fig_login)
 
     # ---- SECCIÓN 4: GUÍA PASO A PASO DE LOS MÓDULOS DEL ROL ----
     story.append(Paragraph('4. Guía operativa paso a paso por módulo', st_sec))
     story.append(Paragraph(
-        f"A continuación se describen los flujos recomendados para el desempeño diario del rol <b>{perfil['titulo_rol']}</b>:",
+        f"A continuación se describen los flujos recomendados con capturas ilustrativas reales del sistema para el rol <b>{perfil['titulo_rol']}</b>:",
         st_body,
     ))
-    for sub_tit, intro_txt, pasos in perfil['modulos_guia']:
+    mapa_ilust = ILUSTRACIONES_POR_MODULO.get(perfil['codigo'], {})
+    for mod_idx, (sub_tit, intro_txt, pasos) in enumerate(perfil['modulos_guia']):
         bloque = [
             Paragraph(sub_tit, st_sub),
             Paragraph(intro_txt, st_body),
@@ -752,6 +970,10 @@ def generar_manual_usuario_pdf(rol_codigo, buffer=None, firmante='Oscar Valbuena
         story.append(KeepTogether(bloque[:3]))
         for elem in bloque[3:]:
             story.append(elem)
+        for clave_img in mapa_ilust.get(mod_idx, []):
+            fig = _bloque_ilustracion(clave_img)
+            if fig:
+                story.append(fig)
 
     # ---- SECCIÓN 5: REGLAS DE NEGOCIO Y VALIDACIONES ----
     story.append(Paragraph('5. Reglas institucionales y validaciones automáticas', st_sec))
@@ -786,6 +1008,9 @@ def generar_manual_usuario_pdf(rol_codigo, buffer=None, firmante='Oscar Valbuena
         jarvis_rows,
         [4.8 * cm, usable_w - 4.8 * cm],
     ))
+    fig_jarvis = _bloque_ilustracion('jarvis_cbsh')
+    if fig_jarvis:
+        story.append(fig_jarvis)
 
     # ---- SECCIÓN 7: PREGUNTAS FRECUENTES ----
     sec7_hdr = Paragraph('7. Preguntas frecuentes y buenas prácticas', st_sec)
